@@ -2,6 +2,7 @@
   import L from 'leaflet'
   import 'leaflet/dist/leaflet.css'
   import type { Attachment } from 'svelte/attachments'
+  import SelectionBox from './SelectionBox.svelte'
 
   const INITIAL_CENTER: L.LatLngTuple = [40, 0]
   const INITIAL_ZOOM = 3
@@ -10,24 +11,31 @@
   const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 
-  const createMap: Attachment<HTMLDivElement> = (container) => {
-    const map = L.map(container, { center: INITIAL_CENTER, zoom: INITIAL_ZOOM })
+  let map = $state.raw<L.Map>()
 
-    L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTRIBUTION }).addTo(map)
+  const createMap: Attachment<HTMLDivElement> = (container) => {
+    const created = L.map(container, { center: INITIAL_CENTER, zoom: INITIAL_ZOOM })
+
+    L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTRIBUTION }).addTo(created)
 
     // Leaflet only listens for window resizes; this also catches the container
     // changing size because the layout around it changed (e.g. the top bar wrapping).
-    const observer = new ResizeObserver(() => map.invalidateSize())
+    const observer = new ResizeObserver(() => created.invalidateSize())
     observer.observe(container)
+    map = created
 
     return () => {
+      map = undefined
       observer.disconnect()
-      map.remove()
+      created.remove()
     }
   }
 </script>
 
 <div class="map" data-testid="map" {@attach createMap}></div>
+{#if map}
+  <SelectionBox {map} />
+{/if}
 
 <style>
   .map {

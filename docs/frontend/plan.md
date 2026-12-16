@@ -119,6 +119,7 @@ src/
 
 ## Deferred
 
+- **Automated browser tests** (e.g. Playwright). Until these exist, map interactions such as dragging, resizing and zooming are checked by hand with `npm run dev`. Unit and jsdom tests cover the logic but not how it looks or feels.
 - **Feature preview on the map.** This needs the OSM data-fetching layer (likely Overpass) that the conversion step will build. Do it after that exists, and reuse its fetch.
 - **Heightmap settings in the configuration bar.** Add these once the conversion step defines which settings it takes.
 
