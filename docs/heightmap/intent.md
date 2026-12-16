@@ -46,8 +46,6 @@ The same players as the frontend: OpenTTD players who know how to start a game f
 
 ## Open questions
 
-- Which elevation dataset, and is its resolution good enough for small boxes, where a tile can be only a few metres across?
-- Where does the land/sea boundary come from: elevation alone, or OSM coastline data? Elevation alone floods land that lies below sea level.
 - How should the app choose the height range and how much to exaggerate or compress relief, so that both flat and mountainous regions play well?
 
 Detailed behavior is in [spec.md](spec.md). The build order is in [plan.md](plan.md).

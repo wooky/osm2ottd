@@ -25,7 +25,7 @@ The step uses only these fields of `GenerateRequest`:
 - **Orientation:** an ordinary north-up raster. Row 0 is the north edge of the box and column 0 is the west edge.
 - **Pixel values:**
   - `0` means sea. OpenTTD treats grey 0 as sea level.
-  - `1`–`255` mean land, rising with elevation. OpenTTD maps grey `g ≥ 1` to height `1 + (g − 1) × H / 255`, where `H` is the heightmap height setting chosen at import.
+  - `1`–`255` mean land, rising with elevation. OpenTTD maps grey `g ≥ 1` to height `1 + (g − 1) × H / 255` (integer division), where `H` is the **Highest peak** setting chosen at import. `H` ranges from 1 to 255 and defaults to 30. If the player has set a fixed maximum map height, `H` can't go above it.
 - **Metadata:** PNG text chunks record the full `GenerateRequest` as JSON, the elevation and coastline data attribution, and the app version. A heightmap can then always be traced back to the selection that made it.
 - **Determinism:** the same request and the same source data give byte-identical files. The encoder settings are fixed and nothing depends on time or randomness.
 - **File name:** `osm2ottd-<width>x<height>-<lat>_<lng>.png`, using the box center rounded to 3 decimals. For example: `osm2ottd-512x256-51.800_4.625.png`.
@@ -41,8 +41,10 @@ When the file is ready, the result panel shows the exact OpenTTD steps:
 2. In OpenTTD, choose **Play Heightmap** and select the file.
 3. Set:
    - **Map size:** X = `map.width`, Y = `map.height`.
-   - **Heightmap rotation:** counter-clockwise (OpenTTD's default). With this rotation the image's width becomes map X. Clockwise would swap X and Y.
-   - **Heightmap height:** the recommended value `H` (see [Height mapping](#height-mapping)), with a one-line explanation of what it controls.
+   - **Heightmap rotation:** Counter clockwise (OpenTTD's default). With this rotation the image's width becomes map X. Clockwise would swap X and Y.
+   - **Highest peak:** the recommended value `H` (see [Height mapping](#height-mapping)), with a one-line explanation of what it controls.
+
+   These are the labels in OpenTTD 15.3. The heightmap dialog has no map-edge choice; edges are decided as described under [Sea and land](#sea-and-land).
 
 The panel also shows the data attribution and a **Download again** button.
 
@@ -51,7 +53,7 @@ The panel also shows the data attribution and a **Download again** button.
 The pipeline runs in a Web Worker, so the page stays responsive. Each stage reports progress, and the whole run can be cancelled, which aborts any requests still in flight.
 
 1. **Plan:** choose the elevation zoom level and list the elevation tiles that cover the box.
-2. **Fetch:** download the elevation tiles and the coastline data (see [Data sources](#data-sources)). Requests run a few at a time, with retries.
+2. **Fetch:** download the elevation tiles and the coastline data (see [Data sources](#data-sources)). Elevation tiles download a few at a time, with retries. Coastline queries run one at a time, after a size check that may ask the player first (see [Coastline queries](#data-sources)).
 3. **Decode:** turn elevation tiles into metres.
 4. **Resample:** compute one elevation per map tile.
 5. **Classify:** mark each map tile as sea or land.
@@ -76,12 +78,33 @@ OpenTTD makes grey 0 sea, so sea and land must be decided before heights are ass
 
 Rules:
 
-- **A map tile is sea if** coastline data puts its center in the sea. Everything else is land.
+- **A map tile is sea if** OSM coastline data puts its center in the sea. Everything else is land. See [Classifying from coastlines](#classifying-from-coastlines).
 - **Sea tiles get grey 0. Land tiles get at least 1,** whatever their elevation, so land never floods.
 - **Lakes and rivers stay land** at their surface elevation. A heightmap can only show water at sea level. Drawing lakes and rivers is a job for the Water feature in scenarios.
 - **The sea is always written as 0.** The Water feature doesn't change this.
 
-**Map edges:** if the image's border isn't all sea, OpenTTD uses free-form edges and turns the first row and first column of tiles into void. The player loses one row and one column of tiles, on the north and east edges with counter-clockwise rotation (this needs checking in-game). The import instructions mention this. The image is not padded to avoid it, because that would break one pixel per tile.
+### Classifying from coastlines
+
+OSM draws every coastline (`natural=coastline`) with **land on its left and sea on its right**. The Caspian Sea is mapped as coastline; other lakes are not. So a tile center's side can be read from a nearby coastline crossing. Ocean polygons never need to be assembled.
+
+1. **Crossings along rows:** project all coastline segments into map-tile coordinates. For each row of tile centers, find where segments cross it. A segment heading north has land to its west and sea to its east; a segment heading south is the reverse. Each tile center takes the side given by the nearest crossing to its west, or, if there is none, the nearest crossing to its east.
+2. **Crossings along columns:** a row with no crossings is all sea or all land. Its tiles take their side from crossings along their column instead (a segment heading east has land to its north).
+3. **Remaining tiles:** a row with no crossings is uniform, and so is a column with none. A tile left over takes the side of any tile already classified in its row or its column.
+4. **No crossings at all:** the whole box is one side, chosen in this order:
+   - **Land** if the box's mean elevation is above 0 m. This covers almost every inland box, at no extra cost.
+   - Otherwise, **the side of the nearest coastline:** query coastlines within 20 km of the box center, then 200 km. The center takes the side of the nearest segment. This gets polder interiors and the Dead Sea basin (land) and the middle of the North Sea (sea) right.
+   - Otherwise (no coastline within 200 km) **sea** if the elevation at the center is below −200 m, else land.
+
+OSM coastline errors only affect the tiles near them. Islands smaller than a tile may be missed.
+
+### Map edges
+
+**Map edges** (from OpenTTD 15.3's source, `GreyscaleToMapHeights`):
+
+- **With free-form edges on** (OpenTTD's default), tiles with map X = 0 or Y = 0 become void. With counter-clockwise rotation, image pixel (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the player loses the image's **north row and east column**. On screen these are the map's north-west and north-east edges.
+- **With free-form edges off** (left over if the player last generated a random map with "all water" edges), the two outermost tiles on every side become sea instead.
+- After loading, OpenTTD turns free-form edges off for the game if every map edge is flat sea, which gives infinite water.
+- The import instructions mention the lost row and column. The image is not padded to avoid it, because that would break one pixel per tile.
 
 ## Height mapping
 
@@ -105,10 +128,36 @@ Requirements, from the intent:
 
 | Need | Candidate | Notes |
 |---|---|---|
-| Elevation | Terrain Tiles (Terrarium PNG), `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | Web Mercator 256 px tiles, zoom 0–15. Decode: `(R × 256 + G + B / 256) − 32768` metres. Land data comes from SRTM, national datasets and others; the sea from ETOPO1 bathymetry. **Concern:** the docs say the S3 tiles are "meant for efficient networking with EC2 resources only". Browser use needs confirming before relying on it. |
-| Sea/land | OSM coastline-derived ocean polygons, for example from a free OpenMapTiles-schema vector tile service | Must give ocean polygons, not lakes, for the box. The candidate's terms of use need checking. |
+| Elevation | **Terrain Tiles** (Terrarium PNG), fetched directly from `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | Web Mercator 256 px tiles, zoom 0–15. Decode: `(R × 256 + G + B / 256) − 32768` metres. Land data comes from SRTM, national datasets and others; the sea from ETOPO1 bathymetry. |
+| Sea/land | **Overpass API**, `https://overpass-api.de/api/interpreter` | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
 
-Attribution for whichever sources are used is shown in the result panel and written into the PNG metadata. Terrarium attribution depends on the underlying sources (USGS, NOAA ETOPO1, Copernicus EU-DEM and others).
+**Coastline queries:**
+- The query box is the selection padded by 2 tiles. A box across the antimeridian is split in two at 180°.
+- Large boxes are split into pieces of at most 2° × 2°. Queries run one at a time, and each piece is turned into crossings and dropped before the next one downloads.
+- **Size check:** before downloading, one cheap query (`out count;` over the same pieces) counts the coastline ways. Western Norway measured about 1.7 KB and 33 points per way. If the estimate passes a threshold (to be set in Phase 9, around 100 MB or 2 minutes), the app asks the player before going on (see [User interface](#user-interface)). Below the threshold it doesn't ask.
+- **Busy server:** HTTP 429, 502 or 504 means Overpass is busy. The run stops without retrying and tells the player to try again in a moment. Other network failures are retried twice, then the run fails.
+- Coordinates finer than a tile are wasted, but Overpass can't simplify. The data volume tracks the length of coastline, not the box's area.
+
+**Findings (December 2026):**
+
+- **Terrain Tiles** (chosen for elevation, fetched directly from S3):
+  - Sends `Access-Control-Allow-Origin: *`, and needs no key or account.
+  - The PNGs have no colour-profile chunks (`gAMA`, `iCCP`, `sRGB`), so browsers should decode them unchanged. This is still to be checked in a real browser.
+  - The "EC2 resources only" sentence is a note in the docs' "Additional Amazon S3 Endpoints" section. It is about networking efficiency, and the same page suggests putting your own CDN in front. It is not a prohibition. No other public endpoint is offered.
+  - No license of its own: each underlying source's terms apply. 3DEP, SRTM and GMTED2010 are public domain with a credit request. GMTED2010 asks that modifications be described.
+  - A Dutch coastal tile (z10) is 97% below 0 m, sea and polders alike, which confirms that elevation alone can't separate them.
+- **Overpass API** (chosen for sea/land):
+  - Sends `Access-Control-Allow-Origin: *`. Its error page says the public endpoint "is intended for browser-based and human-operated tools", which fits this app.
+  - The main instance sometimes answers 502 "at capacity" and asks for retries with exponential backoff. The alternative instance tried (`overpass.private.coffee`) was broken, so there's no fallback instance for now.
+  - It rejects curl's default `User-Agent` with 406. Browsers send their own, so this only affects scripts.
+  - Volume: western Norway (60–62°N, 4.5–7.5°E, about 220 × 220 km of fjords, the worst case) returned 1.0 million points: 71 MB of JSON, about 53 MB without tags, 15 MB gzipped. It took 38 s. A small Dutch coast box returned at once.
+- **OpenFreeMap** (`tiles.openfreemap.org/planet`), considered and rejected:
+  - Technically a good fit: it sends `Access-Control-Allow-Origin: *`, and its `water` layer has class `ocean` separate from `lake` and `river`. A tile fully in the sea carries one ocean polygon covering the whole tile, from z0 to z14. The IJsselmeer is `lake`, not `ocean`.
+  - **Its terms likely rule this use out.** The ToS forbids collecting data "in automated ways", except offline downloads of at most 3,000 tiles and 50 MB, with at most 4 parallel requests and a unique `User-Agent`. Chrome doesn't let a page set `User-Agent`. Coastal tiles carry every layer and are 140–350 KB at z14, so a large box can pass 50 MB. Using it would need permission from OpenFreeMap (info@openfreemap.org).
+
+**Attribution** shown in the result panel and written into the PNG metadata:
+- Elevation: "Terrain Tiles: ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration. 3DEP, GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey," plus the regional sources' lines (EU-DEM, Canada, Australia, Norway and others) from the [Terrain Tiles attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The metadata also notes that the data was resampled and rescaled, as GMTED2010 asks.
+- Sea: "Coastline data © OpenStreetMap contributors, ODbL", via the Overpass API.
 
 ## User interface
 
@@ -116,7 +165,9 @@ Attribution for whichever sources are used is shown in the result panel and writ
   - the current stage and progress, for example "Downloading elevation: 37 of 120 tiles";
   - a **Cancel** button.
 - **On success,** the panel shows a preview of the heightmap, starts the download, and shows the import instructions.
+- **Large coastal box:** if the size check says the coastline download will be large, the panel says so before downloading it. For example: "This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes." It offers **Continue** and **Cancel**. Nothing large is downloaded until the player agrees.
 - **On failure,** the panel shows what went wrong and a **Try again** button. A failed run downloads nothing.
+- **Overpass busy:** the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
 - **While generating,** the selection and settings can still be changed, but the run continues with the request it started with. Pressing Generate again asks whether to cancel the current run.
 
 ## Out of scope
@@ -128,10 +179,9 @@ Attribution for whichever sources are used is shown in the result panel and writ
 
 ## Open questions
 
-- **Elevation source:** is browser use of the Terrain Tiles S3 bucket acceptable despite the "EC2 only" note? If not, what is the alternative: another tile host, or Copernicus GLO-30 GeoTIFFs read in the browser?
-- **Sea/land source:** which service gives ocean polygons for any box, free and usable from a browser?
 - **Recommended `H` formula:** how much vertical exaggeration, and what minimum for flat regions? This needs tuning against sample regions: Netherlands, Alps, Norwegian fjords, Himalaya.
-- **To verify in OpenTTD:**
-  - the exact UI labels for the heightmap rotation and height settings;
-  - which edges become void under free-form edges;
-  - that grey-0 tiles become sea as expected.
+- **Still to confirm in-game:** the behaviour above was read from OpenTTD 15.3's source (`heightmap.cpp`, `landscape.cpp`, `water_cmd.cpp`, `genworld_gui.cpp`), not observed. Importing three test images (orientation, sea border, ramp) would confirm it.
+
+## Notes for later steps
+
+- **OpenTTD 15 can import town data** with a heightmap: **Load Town Data** reads a JSON array of `{ name, population, city, x, y }`, with `x` and `y` as 0–1 proportions of the map, from the `heightmap` folder (`LoadTownData` in `genworld.cpp`). The Towns feature might then ship as a JSON file next to the heightmap instead of needing a scenario. Its coordinates depend on the heightmap rotation, so check them against the same test images.

@@ -6,7 +6,7 @@ This is the order for building what [spec.md](spec.md) describes. It replaces th
 
 - **Verify before building.** Several facts the spec depends on come from reading OpenTTD's source, not from running it. The data sources' terms and cross-origin support are also unconfirmed. Phase 1 checks these first, because a wrong assumption there would change the later phases.
 - **Keep stages pure.** Planning, decoding, resampling, sea classification, height mapping and PNG encoding are plain TypeScript functions on numbers and typed arrays. They have no DOM, worker, network or Svelte dependencies, so they run and are tested in Vitest like `src/geo/`.
-- **Put data sources behind interfaces.** The pipeline asks an `ElevationSource` for decoded elevation tiles and a `SeaSource` for sea polygons. If an open question changes the provider, only one adapter changes.
+- **Put data sources behind interfaces.** The pipeline asks an `ElevationSource` for decoded elevation tiles and a `CoastlineSource` for coastline segments. If an open question changes the provider, only one adapter changes.
 - **Keep the worker and the UI thin.** The worker only receives a request, runs the pipeline and posts progress and the result. A generation store on the main thread holds the run's state. The panel only reads that store and draws it.
 - **Make determinism structural.** Results must not depend on the order in which downloads finish. Stages write into fixed positions, and sums are exact (see Phase 4). The PNG encoder uses fixed settings.
 
@@ -16,8 +16,8 @@ This is the order for building what [spec.md](spec.md) describes. It replaces th
 |---|---|
 | Worker | Vite module worker: `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })` |
 | PNG encoding | Own chunk writer (IHDR, tEXt, IDAT, IEND, CRC-32) with [fflate](https://github.com/101arrowz/fflate) for zlib (MIT). It gives the same bytes in every browser, unlike `CompressionStream` |
-| Elevation PNG decoding | `createImageBitmap` with `colorSpaceConversion: 'none'` and `premultiplyAlpha: 'none'`, drawn to an `OffscreenCanvas`. Phase 1 checks that no colour management changes the RGB values. If it does, use a pure-JS PNG decoder instead |
-| Sea polygons | If the source is an OpenMapTiles-schema vector tile service: [@mapbox/vector-tile](https://github.com/mapbox/vector-tile-js) and [pbf](https://github.com/mapbox/pbf) (both BSD-3) |
+| Elevation PNG decoding | `createImageBitmap` with `colorSpaceConversion: 'none'` and `premultiplyAlpha: 'none'`, drawn to an `OffscreenCanvas`. Phase 7 checks in a real browser that no colour management changes the RGB values. If it does, use a pure-JS PNG decoder instead |
+| Coastlines | Overpass API JSON (`out skel geom`), parsed with `JSON.parse`. No library needed |
 | Tests | Vitest on the pure stages, with synthetic fixtures. No test touches the network |
 
 All new dependencies are compatible with AGPL-3.0.
@@ -30,11 +30,11 @@ src/
     tiles.ts        map tile centers, elevation zoom, covering tile list (plan stage)
     terrarium.ts    RGB to elevation
     resample.ts     one elevation per map tile (mean or bilinear)
-    sea.ts          ocean polygons to a sea mask
+    coastline.ts    coastline segments to a sea mask (crossings, fallback)
     heights.ts      grey values and recommended H
     png.ts          8-bit greyscale PNG with text chunks
     fetch.ts        limited concurrency, retries, abort
-    sources/        ElevationSource and SeaSource adapters
+    sources/        ElevationSource (Terrarium) and CoastlineSource (Overpass)
     pipeline.ts     runs the stages, reports progress, honours an AbortSignal
     worker.ts       Web Worker entry: messages in, pipeline, messages out
   generate/
@@ -58,6 +58,12 @@ This phase writes no product code. It answers questions so that the later phases
 - **Sea source:** pick a service that gives ocean polygons for any box. Check its terms, CORS headers, maximum zoom, and whether a tile fully inside the sea carries a polygon.
 
 **Done when** the spec's open questions about OpenTTD behaviour and data sources are answered, or explicitly parked with a fallback.
+
+**Status (December 2026):** done, except the in-game check. The findings are in the spec.
+- **OpenTTD:** the behaviour was read from the 15.3 source and the dialog labels were confirmed. Importing the three test images in-game is still to do.
+- **Elevation:** Terrain Tiles, fetched directly from S3.
+- **Sea/land:** OSM coastlines from the Overpass API. OpenFreeMap was rejected over its terms.
+- **Still to check in a real browser:** that `createImageBitmap` leaves Terrarium RGB values unchanged. This is checked in Phase 7.
 
 ### 2. Tile geometry
 
@@ -86,36 +92,56 @@ Write these functions in `heightmap/tiles.ts`, with unit tests:
 
 **Done when** the tests pass. A ramp must stay a ramp across tile seams in both cases.
 
-### 5. Sea mask
+### 5. Sea mask from coastlines
 
-- `seaMask(polygons, request)` marks each map tile whose center falls in an ocean polygon. Use a scanline fill over the map's rows in Web Mercator, with even-odd filling so that holes (islands) work.
-- Polygons come from the source per source tile and are clipped to it. Each source tile only fills the map-tile centers inside its own extent, so buffered edges are never counted twice.
-- The `SeaSource` adapter keeps only the ocean class (not lakes) and converts tile coordinates to Web Mercator.
+Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in `heightmap/coastline.ts`:
 
-**Done when** tests pass for a half-sea box, an island with a hole, a polygon that touches a tile edge, and a box across the antimeridian.
+- `CrossingIndex`: takes coastline segments in map-tile coordinates and keeps, per row and per column, the crossing positions and their direction. It never holds the segments themselves, so each Overpass piece can be added and then dropped.
+- `seaMask(crossings, width, height)`: classifies tiles from row crossings, then column crossings, then from classified neighbours in the same row or column. It returns `null` if the box has no crossings at all.
+- `sideOfNearest(segments, point)`: the side of a point relative to the nearest segment, for the no-crossings fallback. When the nearest point is a shared vertex, it uses the side relative to the angle between the two segments.
+- Tests with hand-built coastlines:
+  - a straight coast in each of the four directions;
+  - a bay and a peninsula;
+  - an island ring inside the box, and one that only touches some rows;
+  - a coast that crosses only columns;
+  - a box across the antimeridian;
+  - a coastline that runs exactly through a row of tile centers;
+  - a box with no crossings, in both fallback cases.
+
+**Done when** the tests pass.
 
 ### 6. Heights
 
 - `toGrey(elevations, sea)`: sea gives 0. Land maps linearly from the lowest land elevation (grey 1) to the highest (grey 255), rounded half up. If all land has one elevation, it gets 1. If there is no land, every tile is 0.
-- `recommendedHeight(elevations, sea, metresPerTile)`: an OpenTTD height level is half a tile's width, so a true-scale height is `2 × relief / metresPerTile` levels. The recommendation is that value times an exaggeration factor, rounded and clamped to `[H_MIN, H_MAX]`. Start with an exaggeration of 2 and `H_MIN` = 16. `H_MAX` is OpenTTD's limit from Phase 1. The constants are tuned in Phase 9.
+- `recommendedHeight(elevations, sea, metresPerTile)`: an OpenTTD height level is half a tile's width, so a true-scale height is `2 × relief / metresPerTile` levels. The recommendation is that value times an exaggeration factor, rounded and clamped to `[H_MIN, H_MAX]`. Start with an exaggeration of 2 and `H_MIN` = 16. `H_MAX` is 255, OpenTTD's limit for Highest peak. The constants are tuned in Phase 9.
 - Test the edge cases above, and that the result is monotonic: higher ground never gets a lower grey value.
 
 **Done when** the tests pass.
 
 ### 7. Fetching and sources
 
-- `fetch.ts`: run at most 6 requests at a time, retry a failed request twice with a backoff (0.5 s, then 1 s), and cancel everything through an `AbortSignal`. When a request finally fails, the whole run fails with a message naming the source and the reason.
-- Adapters for the sources chosen in Phase 1, with a fixed attribution text each.
-- Test with a mocked `fetch`: concurrency limit, retries, abort, and the final error message.
+- `fetch.ts`: run requests with a concurrency limit, retry failed requests with backoff, and cancel everything through an `AbortSignal`. When a request finally fails, the whole run fails with a message naming the source and the reason.
+- **Elevation adapter:** Terrarium tiles from S3, at most 6 at a time, retried twice (0.5 s, then 1 s).
+- **Coastline adapter** (Overpass):
+  - Splits the padded box into pieces of at most 2° × 2°, and in two at 180° if needed.
+  - Queries the pieces one at a time and adds each piece's segments to the `CrossingIndex`.
+  - `estimateCoastline(box)`: runs the `out count` queries and returns the estimated MB and time, for the size check.
+  - Fails at once with a `busy` error on 429, 502 and 504. Retries other network failures twice.
+  - Runs the around-queries for the no-crossings fallback.
+- Each adapter has a fixed attribution text.
+- Test with a mocked `fetch`: concurrency limit, retries, abort, the final error message, and the split into pieces.
 
-**Done when** the tests pass, and both adapters fetch real tiles from a dev page.
+**Done when** the tests pass, and from a dev page:
+- both adapters fetch real data;
+- a decoded Terrarium tile matches the values decoded outside the browser.
 
 ### 8. Pipeline, worker and UI
 
 - `pipeline.ts` runs the stages in order. It reports progress as `{ stage, done, total }` and returns the PNG bytes, the recommended `H` and the file name. A test runs it in Vitest with fake sources, so no worker is needed.
 - `worker.ts` passes messages through and transfers the PNG's `ArrayBuffer` to the page.
 - `generation.svelte.ts` holds the run's state and starts or cancels runs. Each run uses the request it started with.
-- `GeneratePanel.svelte` shows the progress and a Cancel button. On success it shows a preview (an `<img>` of the PNG), starts the download, and shows the import instructions and attribution. On failure it shows the message and a Try again button. Pressing Generate during a run asks whether to cancel it.
+- `GeneratePanel.svelte` shows the progress and a Cancel button. On success it shows a preview (an `<img>` of the PNG), starts the download, and shows the import instructions and attribution. On failure it shows the message and a Try again button, with the "try again in a moment" wording for a `busy` error. Pressing Generate during a run asks whether to cancel it.
+- The pipeline pauses after the size check when the estimate passes the threshold. The panel asks the player to Continue or Cancel, and the worker waits for the answer.
 - Make `GenerateButton`'s default action start a run. Remove `generate/stub.ts` and update `CLAUDE.md`.
 
 **Done when** Generate in `npm run dev` produces a heightmap for a real box, Cancel stops the downloads, and a failed tile shows an error and downloads nothing.
@@ -123,6 +149,7 @@ Write these functions in `heightmap/tiles.ts`, with unit tests:
 ### 9. Tune and check end to end
 
 - Generate the spec's sample regions (Netherlands, Alps, Norwegian fjords, Himalaya) at a few map sizes and import them in OpenTTD with the recommended `H`.
+- Measure coastline download size and time for the largest boxes along the fjords. Check the size estimate against them and set the threshold for asking the player.
 - Tune the exaggeration factor and `H_MIN` until flat regions aren't one flat plane and mountains read as mountains without turning into walls.
 - Check the intent's success criteria: generation takes about a minute for 1024×1024 or smaller, coastlines are within 1–2 tiles, and running twice gives the same file.
 - Update the spec with the final formula and with what was learned.
@@ -139,6 +166,4 @@ Write these functions in `heightmap/tiles.ts`, with unit tests:
 
 These come from [spec.md](spec.md):
 
-- **Elevation source** affects Phases 1, 4 and 7. If Terrarium can't be used, the adapter and the decoder change, and the rest stays. A GeoTIFF source such as Copernicus GLO-30 would also need a TIFF decoder and its own tile planning in Phase 2.
-- **Sea source** affects Phases 1, 5 and 7. A non-vector-tile source (for example GeoJSON) changes the adapter and the parsing. The scanline rasterizer stays.
 - **The recommended `H` formula** affects Phases 6 and 9. Phase 6 sets up the formula's shape. Phase 9 fixes its constants.
