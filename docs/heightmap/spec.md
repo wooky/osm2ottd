@@ -64,7 +64,8 @@ The pipeline runs in a Web Worker, so the page stays responsive. Each stage repo
 
 - **Zoom level:** the elevation zoom is the lowest one whose pixels are no larger than one map tile, capped at the source's maximum zoom (15 for Terrarium tiles).
   - Map tiles and elevation pixels are both equal steps in Web Mercator, so this is one calculation for the whole box. It doesn't vary with latitude.
-  - It also limits the download: about one elevation pixel per map tile means at most about (W/256 + 1) × (H/256 + 1) source tiles. A 4096×4096 map needs about 300 tiles.
+  - It also limits the download. An elevation pixel is between half a tile and a whole tile wide, depending on the box's size. So a map needs between (W/256 + 1) × (H/256 + 1) and (2W/256 + 1) × (2H/256 + 1) source tiles: 289 to 1,089 for 4096×4096, roughly 30–100 MB of Terrarium PNGs.
+  - At the zoom cap, the cover is grown by one source pixel on every side, so bilinear sampling near the box edge has neighbours.
 - **When a map tile covers several elevation pixels,** its elevation is their mean.
 - **When an elevation pixel is larger than a map tile** (the zoom cap was reached), use bilinear interpolation at the tile's center, so small boxes come out smooth instead of blocky.
 - **Antimeridian:** tile column indices wrap modulo 2^zoom, so a box across the antimeridian fetches tiles from both sides.

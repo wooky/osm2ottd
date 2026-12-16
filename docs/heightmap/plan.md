@@ -69,11 +69,15 @@ This phase writes no product code. It answers questions so that the later phases
 
 Write these functions in `heightmap/tiles.ts`, with unit tests:
 
-- `tileCenter(request, col, row)`: the Web Mercator point at the center of a map tile.
-- `elevationZoom(bounds, width, maxZoom)`: the lowest zoom whose pixels are no larger than one map tile, capped at `maxZoom`.
-- `coveringTiles(bounds, zoom)`: the source tiles that cover the box. Columns wrap modulo 2^zoom, so a box across the antimeridian gets tiles from both sides.
+- `mapGrid(request)`: the box in Mercator space, with the map's size and the size of one tile.
+- `tileCenter(grid, col, row)`: the Web Mercator point at the center of a map tile.
+- `elevationZoom(grid, maxZoom)`: the lowest zoom whose pixels are no larger than the smaller side of a map tile, capped at `maxZoom`.
+- `coveringTiles(rect, zoom, marginPx)`: the source tiles that cover the box, grown by a margin in source pixels. Columns wrap modulo 2^zoom, and each tile keeps its unwrapped column for placement, so a box across the antimeridian gets tiles from both sides. The order is fixed: north to south, then west to east.
+- `planElevationTiles(request, maxZoom)`: the three together, with a one-pixel margin at the zoom cap for bilinear sampling.
 
-**Done when** the tests cover the zoom cap, a box across the antimeridian, a box near the Mercator latitude limit, and 64 and 4096 tile maps. The tile count for 4096×4096 must be about 300, as the spec says.
+**Done when** the tests cover the zoom cap, a box across the antimeridian, a box near the Mercator latitude limit, and 64 and 4096 tile maps. The tile count for 4096×4096 must stay between 289 and 1,089 (see the spec).
+
+**Status:** done.
 
 ### 3. PNG encoder
 
