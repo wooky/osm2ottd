@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toMercator, type Bounds } from '../geo/mercator'
+import { defaultFeatures } from './features'
 import { Selection } from './selection.svelte'
 
 const view: Bounds = { north: 60, south: 35, east: 30, west: -10 }
@@ -66,6 +67,39 @@ describe('Selection', () => {
     s.moveTo({ lat: 0, lng: 0 })
     s.resize('n', { lat: 0, lng: 0 })
     expect(s.bounds).toBeNull()
+  })
+
+  it('restores a selection, reshaping the box to the map size', () => {
+    const s = new Selection()
+    const features = defaultFeatures()
+    features.forests.enabled = true
+    s.restore({ bounds: view, width: 1024, height: 256, features })
+    expect([s.width, s.height]).toEqual([1024, 256])
+    expect(s.features.forests.enabled).toBe(true)
+    expect(aspectOf(s.bounds!)).toBeCloseTo(4, 9)
+    s.initialize({ north: 1, south: 0, east: 1, west: 0 })
+    expect(aspectOf(s.bounds!)).toBeCloseTo(4, 9) // initialize keeps the restored box
+  })
+
+  it('keeps defaults for parts that are not restored', () => {
+    const s = new Selection()
+    s.restore({ width: 64, height: 64 })
+    expect(s.bounds).toBeNull()
+    expect(s.features).toEqual(defaultFeatures())
+  })
+
+  it('takes a plain snapshot', () => {
+    const s = new Selection()
+    s.initialize(view)
+    const snap = s.snapshot
+    expect(snap).toEqual({
+      bounds: s.bounds,
+      width: 256,
+      height: 256,
+      features: defaultFeatures(),
+    })
+    s.toggleFeature('forests')
+    expect(snap.features.forests.enabled).toBe(false)
   })
 
   it('updates features and display options', () => {

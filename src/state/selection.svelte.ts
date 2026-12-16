@@ -11,6 +11,7 @@ import {
 } from '../geo/selection'
 import { defaultFeatures, featureDef, type FeatureId, type FeatureSettings } from './features'
 import { DEFAULT_MAP_SIZE, type MapSize } from './mapSize'
+import type { RestoredSelection, SelectionSnapshot } from './url'
 
 export interface DisplayOptions {
   grid: boolean
@@ -31,6 +32,29 @@ export class Selection {
   /** Box width / height, equal to tiles wide / tiles high. */
   aspect = $derived(this.width / this.height)
   size = $derived(this.bounds ? realWorldSize(this.bounds, this.width, this.height) : null)
+
+  /** Plain copy of what the URL stores. Reading it tracks every part it copies. */
+  get snapshot(): SelectionSnapshot {
+    return $state.snapshot({
+      bounds: this.bounds,
+      width: this.width,
+      height: this.height,
+      features: this.features,
+    })
+  }
+
+  /**
+   * Apply a selection read from the URL. A restored box is reshaped to the map's aspect
+   * (keeping its center and area), since a hand-edited URL may not match exactly.
+   */
+  restore(r: RestoredSelection): void {
+    if (r.width && r.height) {
+      this.width = r.width
+      this.height = r.height
+    }
+    if (r.features) this.features = r.features
+    if (r.bounds) this.bounds = setDimensions(r.bounds, this.width, this.height)
+  }
 
   /** Place the box in the middle of `view`, unless it has already been placed. */
   initialize(view: Bounds): void {

@@ -79,7 +79,7 @@ The selection state is the single source of truth. It holds:
 - the enabled features and their detail options
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. Keeping the selection in the URL (query string) is a nice-to-have, so a selection can be bookmarked or shared.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size and features are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages`. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

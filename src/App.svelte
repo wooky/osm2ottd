@@ -5,8 +5,11 @@
   import MapView from './map/MapView.svelte'
   import type { Place } from './search/nominatim'
   import { Selection, setSelection } from './state/selection.svelte'
+  import { restoreFromUrl, syncToUrl } from './state/urlSync.svelte'
 
   const selection = setSelection(new Selection())
+  restoreFromUrl(selection)
+  syncToUrl(selection)
   let map = $state.raw<L.Map>()
 
   /** Show a searched place and put the selection box over it. */
@@ -18,7 +21,7 @@
 <div class="layout">
   <ConfigBar onPlace={goTo} />
   <main class="map-area">
-    <MapView bind:map />
+    <MapView bind:map initialBox={selection.bounds} />
   </main>
 </div>
 
