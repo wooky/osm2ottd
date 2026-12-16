@@ -27,7 +27,7 @@ Run `check`, `lint` and `test` before considering a change done.
 ## Stack and conventions
 
 - Svelte 5 (runes) + TypeScript (strict) on Vite. Plain Svelte, not SvelteKit.
-- Tests live next to the code as `src/**/*.test.ts` and run in jsdom. Component tests use `@testing-library/svelte`. `vite.config.ts` switches resolution to the `browser` condition under Vitest so components can mount.
+- Tests live next to the code as `src/**/*.test.ts` and run in jsdom. Component tests use `@testing-library/svelte`; its `svelteTesting()` Vite plugin makes Svelte resolve to its browser build and cleans up the DOM after each test. jsdom gaps (e.g. `ResizeObserver`) are stubbed in `src/test-setup.ts`. Leaflet initializes in jsdom but loads no tiles, so visual and interaction behavior has to be checked in a real browser (`npm run dev`).
 - Prettier: no semicolons, single quotes, trailing commas, 100 columns. Markdown is excluded from Prettier.
 
 ## Design docs
