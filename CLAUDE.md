@@ -2,19 +2,43 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project status
+## Project
 
-The repository is at its initial commit: it contains only `README.md` and `LICENSE`. There is no source code, build system, test suite, or tooling yet. When these are added, update this file with the build/lint/test commands (including how to run a single test) and a description of the architecture.
+osm2ottd is an OpenStreetMap → OpenTTD map converter that runs entirely in the browser (no backend). The user selects a region on a world map, and it is converted into an OpenTTD heightmap, optionally with towns, major roads and other features.
 
-## Project goal (from README)
+## Commands
 
-osm2ottd is an OpenStreetMap → OpenTTD map converter that runs locally in the user's browser. Planned features:
+```bash
+npm run dev          # Vite dev server
+npm run build        # production build to dist/
+npm run check        # type check: svelte-check (app) + tsc (config files)
+npm run lint         # ESLint + Prettier check
+npm run format       # Prettier write
+npm test             # Vitest, single run
+npm run test:watch   # Vitest, watch mode
 
-- Selecting a region of the world map
-- Converting that region into a heightmap OpenTTD can import
-- Selectively adding cities, roads, and other landmarks to the generated map
+# single test file / single test by name
+npx vitest run src/App.test.ts
+npx vitest run src/App.test.ts -t "renders the app title"
+```
 
-"Runs locally from your browser" implies a client-side application: processing should happen in the browser rather than on a backend server.
+Run `check`, `lint` and `test` before considering a change done.
+
+## Stack and conventions
+
+- Svelte 5 (runes) + TypeScript (strict) on Vite. Plain Svelte, not SvelteKit.
+- Tests live next to the code as `src/**/*.test.ts` and run in jsdom. Component tests use `@testing-library/svelte`. `vite.config.ts` switches resolution to the `browser` condition under Vitest so components can mount.
+- Prettier: no semicolons, single quotes, trailing commas, 100 columns. Markdown is excluded from Prettier.
+
+## Design docs
+
+The frontend is designed in `docs/frontend/`. Read these before working on it:
+
+- `intent.md`: why it exists, who it's for, what success looks like
+- `spec.md`: layout, how the selection box and grid behave, the feature selection, the state model
+- `plan.md`: the phased build order, intended `src/` layout and architecture rules. In short: keep geometry in pure TypeScript in `src/geo/`; keep one selection store as the source of truth; during a drag, Leaflet moves the box itself and the store is updated at drag end or throttled; the frontend stops at a `GenerateRequest`.
+
+When a plan phase is finished, keep these docs in step with what was actually built.
 
 ## License
 
