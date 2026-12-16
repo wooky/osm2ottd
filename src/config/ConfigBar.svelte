@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isMapSize, MAP_SIZES } from '../state/mapSize'
   import { getSelection } from '../state/selection.svelte'
+  import FeaturesMenu from './FeaturesMenu.svelte'
 
   const selection = getSelection()
 
@@ -41,6 +42,8 @@
     </select>
     <span class="unit">tiles</span>
   </fieldset>
+
+  <FeaturesMenu />
 
   <label class="group">
     <input

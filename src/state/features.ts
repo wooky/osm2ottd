@@ -1,23 +1,89 @@
 /**
  * Features the user can bring over from OSM on top of the terrain (see docs/frontend/spec.md).
- * Industries are left out until the spec's open question about them is settled.
- * Phase 7 adds labels and the rest of the per-feature data used by the Features dropdown.
+ *
+ * This list drives both the store's defaults and the Features menu, so adding, removing or
+ * disabling a feature is a change here only. Industries are left out until the spec's open
+ * question about them is settled. Railways are deliberately absent: OpenTTD track must belong
+ * to a company.
  */
-export type FeatureId = 'towns' | 'roads' | 'water' | 'forests'
+
+export interface FeatureOptionDef {
+  id: string
+  label: string
+  default: boolean
+}
+
+export interface FeatureDef {
+  id: string
+  label: string
+  /** Short hint shown under the label. */
+  description: string
+  defaultEnabled: boolean
+  /**
+   * Whether the converter can produce this feature. Unsupported features are listed as
+   * "coming soon" and can't be enabled.
+   */
+  supported: boolean
+  /** Level-of-detail sub-options. */
+  options: readonly FeatureOptionDef[]
+}
+
+export const FEATURES = [
+  {
+    id: 'towns',
+    label: 'Cities and towns',
+    description: 'Towns sized from population',
+    defaultEnabled: true,
+    supported: true,
+    options: [{ id: 'includeVillages', label: 'Include villages', default: false }],
+  },
+  {
+    id: 'roads',
+    label: 'Major roads',
+    description: 'Motorways, trunk and primary roads',
+    defaultEnabled: true,
+    supported: true,
+    options: [{ id: 'includeSecondary', label: 'Include secondary roads', default: false }],
+  },
+  {
+    id: 'water',
+    label: 'Water',
+    description: 'Sea, lakes and rivers',
+    defaultEnabled: true,
+    supported: true,
+    options: [],
+  },
+  {
+    id: 'forests',
+    label: 'Forests',
+    description: 'Woods and forests as trees',
+    defaultEnabled: false,
+    supported: true,
+    options: [],
+  },
+] as const satisfies readonly FeatureDef[]
+
+export type FeatureId = (typeof FEATURES)[number]['id']
 
 export interface FeatureSetting {
   enabled: boolean
-  /** Level-of-detail sub-options, e.g. whether towns include villages. */
   options: Record<string, boolean>
 }
 
 export type FeatureSettings = Record<FeatureId, FeatureSetting>
 
+export function featureDef(id: FeatureId): FeatureDef {
+  return FEATURES.find((f) => f.id === id)!
+}
+
 export function defaultFeatures(): FeatureSettings {
-  return {
-    towns: { enabled: true, options: { includeVillages: false } },
-    roads: { enabled: true, options: { includeSecondary: false } },
-    water: { enabled: true, options: {} },
-    forests: { enabled: false, options: {} },
-  }
+  return Object.fromEntries(
+    FEATURES.map((f: FeatureDef) => [
+      f.id,
+      {
+        enabled: f.supported && f.defaultEnabled,
+        options: Object.fromEntries(f.options.map((o) => [o.id, o.default])),
+      },
+    ]),
+  ) as FeatureSettings
 }

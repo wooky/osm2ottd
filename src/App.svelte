@@ -23,5 +23,7 @@
   .map-area {
     flex: 1;
     min-height: 0;
+    /* Keep Leaflet's high z-indexes inside the map, so menus in the top bar can open over it. */
+    isolation: isolate;
   }
 </style>

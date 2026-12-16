@@ -90,7 +90,7 @@ src/
 
 ### 7. Feature selection
 
-- Build a Features dropdown with a checklist, a summary label ("Features: 3 of 5"), and sub-options for level of detail.
+- Build a Features dropdown with a checklist, a summary label ("Features: 3 of 4" until industries are settled), and sub-options for level of detail.
 - Define the features as data (id, label, default, sub-options, `supported` flag), so adding, removing or disabling one is a data change only. Unsupported features render disabled as "coming soon".
 - Start with towns, major roads, water and forests. Add industries only once the open question in the spec is settled.
 

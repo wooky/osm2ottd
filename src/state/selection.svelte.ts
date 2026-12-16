@@ -9,7 +9,7 @@ import {
   setDimensions,
   type Handle,
 } from '../geo/selection'
-import { defaultFeatures, type FeatureId, type FeatureSettings } from './features'
+import { defaultFeatures, featureDef, type FeatureId, type FeatureSettings } from './features'
 import { DEFAULT_MAP_SIZE, type MapSize } from './mapSize'
 
 export interface DisplayOptions {
@@ -53,8 +53,9 @@ export class Selection {
     if (this.bounds) this.bounds = setDimensions(this.bounds, width, height)
   }
 
+  /** Turn a feature on or off. Features the converter doesn't support stay off. */
   toggleFeature(id: FeatureId): void {
-    this.features[id].enabled = !this.features[id].enabled
+    if (featureDef(id).supported) this.features[id].enabled = !this.features[id].enabled
   }
 
   setFeatureOption(id: FeatureId, option: string, value: boolean): void {
