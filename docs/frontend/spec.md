@@ -45,7 +45,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Map height | 64, 128, …, 4096 | |
 | Features | checklist (see below) | What to bring over from OSM besides terrain |
 | Grid overlay | on/off | |
-| Location search | free text | Optional: jumps the map to a place |
+| Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
 | Generate | button | Starts the conversion. Disabled until a selection exists |
 
 Heightmap settings will be added to this bar later, as the conversion features are built.

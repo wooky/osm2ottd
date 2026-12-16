@@ -1,7 +1,11 @@
 <script lang="ts">
   import { isMapSize, MAP_SIZES } from '../state/mapSize'
   import { getSelection } from '../state/selection.svelte'
+  import type { Place } from '../search/nominatim'
   import FeaturesMenu from './FeaturesMenu.svelte'
+  import SearchBox from './SearchBox.svelte'
+
+  let { onPlace }: { onPlace: (place: Place) => void } = $props()
 
   const selection = getSelection()
 
@@ -53,6 +57,8 @@
     />
     Grid
   </label>
+
+  <SearchBox {onPlace} />
 </header>
 
 <style>

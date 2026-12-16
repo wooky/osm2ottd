@@ -31,6 +31,16 @@ describe('Selection', () => {
     expect(s.size?.metresPerTile).toBeGreaterThan(0)
   })
 
+  it('re-places the box in a new view on request', () => {
+    const s = new Selection()
+    s.initialize(view)
+    const first = s.bounds
+    s.placeIn({ north: 10, south: 0, east: 10, west: 0 })
+    expect(s.bounds).not.toEqual(first)
+    expect(s.bounds!.north).toBeLessThan(10)
+    expect(s.bounds!.west).toBeGreaterThan(0)
+  })
+
   it('reshapes the box when dimensions change', () => {
     const s = new Selection()
     s.initialize(view)

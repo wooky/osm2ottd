@@ -11,7 +11,8 @@
   const OSM_ATTRIBUTION =
     '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 
-  let map = $state.raw<L.Map>()
+  /** The Leaflet map once it exists; bindable so the app can move it. */
+  let { map = $bindable() }: { map?: L.Map } = $props()
 
   const createMap: Attachment<HTMLDivElement> = (container) => {
     const created = L.map(container, { center: INITIAL_CENTER, zoom: INITIAL_ZOOM })

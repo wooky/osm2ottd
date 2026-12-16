@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FEATURES, type FeatureDef, type FeatureId } from '../state/features'
   import { getSelection } from '../state/selection.svelte'
+  import { clickOutside } from './clickOutside'
 
   /** Feature list to show; only overridden in tests. */
   let { features = FEATURES }: { features?: readonly (FeatureDef & { id: FeatureId })[] } = $props()
@@ -9,7 +10,6 @@
   const panelId = $props.id()
 
   let open = $state(false)
-  let root: HTMLDivElement
   let button: HTMLButtonElement
 
   const enabledCount = $derived(
@@ -20,21 +20,11 @@
     open = false
     if (returnFocus) button.focus()
   }
-
-  // Close when the user clicks or taps anywhere outside the menu.
-  $effect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!root.contains(e.target as Node)) close(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => document.removeEventListener('pointerdown', onPointerDown)
-  })
 </script>
 
 <div
   class="features"
-  bind:this={root}
+  {@attach clickOutside(() => (open = false))}
   onkeydown={(e) => {
     if (e.key === 'Escape' && open) close(true)
   }}

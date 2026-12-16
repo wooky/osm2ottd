@@ -34,7 +34,12 @@ export class Selection {
 
   /** Place the box in the middle of `view`, unless it has already been placed. */
   initialize(view: Bounds): void {
-    this.bounds ??= initialBounds(view, this.aspect)
+    if (!this.bounds) this.placeIn(view)
+  }
+
+  /** Place the box in the middle of `view`, replacing its current position and size. */
+  placeIn(view: Bounds): void {
+    this.bounds = initialBounds(view, this.aspect)
   }
 
   moveTo(center: LatLng): void {
