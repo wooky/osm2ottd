@@ -58,11 +58,13 @@ The terrain (heightmap) is always generated. On top of it, the user chooses whic
 |---|---|---|---|
 | Cities and towns | on | `place=city/town` (optionally `village`) | Towns, sized from population |
 | Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
-| Water | on | coastline, `natural=water`, `waterway=river` | Sea, lakes and rivers |
+| Water | on | `natural=water`, `waterway=river` | Lakes and rivers |
 | Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
 | Industries *(tentative)* | off | e.g. `landuse=quarry`, `man_made=works`, power plants | Closest OpenTTD industry type |
 
 "Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are tentative, because OpenTTD's industry types don't line up neatly with real-world ones.
+
+Features apply only to scenarios. A plain heightmap ignores them. The sea is part of the terrain, so it is in the heightmap whether or not Water is on.
 
 Railways are deliberately left out. In OpenTTD every piece of rail belongs to a company, so a map can't be generated with ownerless track.
 

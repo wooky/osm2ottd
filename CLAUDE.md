@@ -42,6 +42,8 @@ Geometry conventions (`src/geo/`): box math runs in normalized Web Mercator spac
 
 All ten phases of the frontend plan are built. The frontend ends at `GenerateRequest` (`src/generate/request.ts`). The Generate button currently calls `generateStub`, which logs the request and downloads it as JSON. The conversion pipeline replaces that stub. Items still open are in the plan's "Deferred" section and the spec's "Open questions".
 
+The heightmap step (the first part of the conversion pipeline) is designed in `docs/heightmap/` (`intent.md`, `spec.md`, `plan.md`) and is not built yet. In short: the pipeline's stages are pure TypeScript in `src/heightmap/`, data sources sit behind adapters, everything runs in a Web Worker, and the heightmap ignores `features`, which are only for scenarios.
+
 When a plan phase is finished, keep these docs in step with what was actually built.
 
 ## License
