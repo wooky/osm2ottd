@@ -7,7 +7,6 @@ import {
   decodeSelection,
   decodeSize,
   encodeSelection,
-  normalizeLongitudes,
   type SelectionSnapshot,
 } from './url'
 
@@ -54,18 +53,6 @@ describe('encodeSelection', () => {
       snapshot({ bounds: { north: 10, south: -10, east: 550, west: 530 } }),
     )
     expect(params.get('box')).toBe('170,-10,190,10')
-  })
-})
-
-describe('normalizeLongitudes', () => {
-  it.each([
-    [10, 20, 10, 20],
-    [-190, -170, 170, 190],
-    [370, 380, 10, 20],
-    [180, 200, -180, -160],
-  ])('shifts west %s / east %s to %s / %s', (west, east, w, e) => {
-    const b = normalizeLongitudes({ north: 1, south: 0, west, east })
-    expect([b.west, b.east]).toEqual([w, e])
   })
 })
 

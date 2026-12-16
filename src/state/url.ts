@@ -10,7 +10,7 @@
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
  * the app falls back to its defaults for that part.
  */
-import { MAX_LAT, type Bounds } from '../geo/mercator'
+import { MAX_LAT, normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { defaultFeatures, featureDef, FEATURES, type FeatureSettings } from './features'
 import { isMapSize, type MapSize } from './mapSize'
 
@@ -31,12 +31,6 @@ const PARAMS = ['box', 'size', 'features', 'detail'] as const
 const DECIMALS = 5
 
 const round = (n: number) => Number(n.toFixed(DECIMALS))
-
-/** Shift longitudes by whole turns so `west` lies in [-180, 180). */
-export function normalizeLongitudes(b: Bounds): Bounds {
-  const shift = Math.floor((b.west + 180) / 360) * 360
-  return { ...b, west: b.west - shift, east: b.east - shift }
-}
 
 /** Write the selection into `params`, replacing only this app's parameters. */
 export function encodeSelection(s: SelectionSnapshot, params = new URLSearchParams()) {

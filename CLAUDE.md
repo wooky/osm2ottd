@@ -40,6 +40,8 @@ The frontend is designed in `docs/frontend/`. Read these before working on it:
 
 Geometry conventions (`src/geo/`): box math runs in normalized Web Mercator space (x, y ∈ [0, 1], y grows southward), so the aspect ratios and sizes there match what's on screen. Aspect = tiles wide / tiles high. Longitudes are kept unwrapped like Leaflet's (`west < east`, either may be beyond ±180), so boxes can cross the antimeridian.
 
+All ten phases of the frontend plan are built. The frontend ends at `GenerateRequest` (`src/generate/request.ts`). The Generate button currently calls `generateStub`, which logs the request and downloads it as JSON. The conversion pipeline replaces that stub. Items still open are in the plan's "Deferred" section and the spec's "Open questions".
+
 When a plan phase is finished, keep these docs in step with what was actually built.
 
 ## License

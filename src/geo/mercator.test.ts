@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { fromMercator, latToY, MAX_LAT, project, toMercator, unproject, yToLat } from './mercator'
+import {
+  fromMercator,
+  latToY,
+  MAX_LAT,
+  normalizeLongitudes,
+  project,
+  toMercator,
+  unproject,
+  yToLat,
+} from './mercator'
 
 describe('mercator', () => {
   it('maps the equator and prime meridian to the middle of the world', () => {
@@ -36,5 +45,17 @@ describe('mercator', () => {
     for (const k of ['north', 'south', 'east', 'west'] as const) {
       expect(back[k]).toBeCloseTo(b[k], 9)
     }
+  })
+})
+
+describe('normalizeLongitudes', () => {
+  it.each([
+    [10, 20, 10, 20],
+    [-190, -170, 170, 190],
+    [370, 380, 10, 20],
+    [180, 200, -180, -160],
+  ])('shifts west %s / east %s to %s / %s', (west, east, w, e) => {
+    const b = normalizeLongitudes({ north: 1, south: 0, west, east })
+    expect([b.west, b.east]).toEqual([w, e])
   })
 })

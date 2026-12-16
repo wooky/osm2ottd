@@ -3,6 +3,7 @@
   import { getSelection } from '../state/selection.svelte'
   import type { Place } from '../search/nominatim'
   import FeaturesMenu from './FeaturesMenu.svelte'
+  import GenerateButton from './GenerateButton.svelte'
   import SearchBox from './SearchBox.svelte'
 
   let { onPlace }: { onPlace: (place: Place) => void } = $props()
@@ -59,6 +60,8 @@
   </label>
 
   <SearchBox {onPlace} />
+
+  <GenerateButton />
 </header>
 
 <style>

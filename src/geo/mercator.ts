@@ -83,3 +83,9 @@ export function fromMercator(r: MercatorRect): Bounds {
     west: xToLng(r.left),
   }
 }
+
+/** Shift longitudes by whole turns so `west` lies in [-180, 180). */
+export function normalizeLongitudes(b: Bounds): Bounds {
+  const shift = Math.floor((b.west + 180) / 360) * 360
+  return { ...b, west: b.west - shift, east: b.east - shift }
+}
