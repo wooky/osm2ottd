@@ -90,13 +90,19 @@ Write these functions in `heightmap/tiles.ts`, with unit tests:
 
 ### 4. Elevation decode and resampling
 
+In `heightmap/resample.ts`:
+
 - `decodeTerrarium(rgba)` returns elevation in units of 1/256 m as integers: `(R × 256 + G) × 256 + B − 32768 × 256`. Integers keep the sums in the next step exact.
-- `resample(...)` produces one elevation per map tile:
-  - **Mean case** (several source pixels per map tile): each decoded tile adds into per-map-tile sums and counts as soon as it arrives, and is then dropped. Memory is then bounded by the map, not the download. Because the sums are integers, the result doesn't depend on arrival order.
-  - **Bilinear case** (zoom cap reached): the box is small at that point, so the covering tiles are assembled into one mosaic and sampled at each tile center.
+- `createResampler(grid, zoom, tiles)` picks the case from the pixel and tile sizes. It returns an object with `add(tile, elevations)` and `finish()`, which gives one elevation in metres per map tile.
+  - **Mean case** (pixels no larger than map tiles): each source pixel adds into the map tile containing its center. Sums are `Int32` (a guard rejects zooms that could overflow) and counts are `Uint16`. A tile is dropped once added, so memory is bounded by the map (about 100 MB for 4096², including the output). Because the sums are integers, the result doesn't depend on arrival order.
+  - **Bilinear case** (zoom cap reached): the covering tiles are assembled into one mosaic and sampled at each tile center.
+  - Both cases require every tile of the cover, exactly once, before `finish()`. A missing download can never be filled in silently.
+- `fillGaps(values, known, width, height)` fills map tiles that got no pixel center through rounding at exact alignment. It uses the mean of known neighbours, one ring at a time.
 - Test both cases on synthetic tiles: constant, linear ramp, a tile seam, and an antimeridian seam.
 
 **Done when** the tests pass. A ramp must stay a ramp across tile seams in both cases.
+
+**Status:** done. Both cases reproduce a linear ramp across source-tile seams and the antimeridian to within Terrarium's 1/256 m, and give identical output in any arrival order. The worst case for 4096×4096 (1,056 tiles at zoom 8) resamples in about 1.4 s in Node.
 
 ### 5. Sea mask from coastlines
 
