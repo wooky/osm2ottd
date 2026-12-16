@@ -108,9 +108,11 @@ In `heightmap/resample.ts`:
 
 Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in `heightmap/coastline.ts`:
 
-- `CrossingIndex`: takes coastline segments in map-tile coordinates and keeps, per row and per column, the crossing positions and their direction. It never holds the segments themselves, so each Overpass piece can be added and then dropped.
-- `seaMask(crossings, width, height)`: classifies tiles from row crossings, then column crossings, then from classified neighbours in the same row or column. It returns `null` if the box has no crossings at all.
-- `sideOfNearest(segments, point)`: the side of a point relative to the nearest segment, for the no-crossings fallback. When the nearest point is a shared vertex, it uses the side relative to the angle between the two segments.
+- `wayToTileCoords(grid, way)`: projects an Overpass way into map-tile coordinates. Each point is shifted by a whole turn of longitude if that brings it nearer the box, which lines ways up with a box across the antimeridian.
+- `CrossingIndex`: takes coastline ways in map-tile coordinates and keeps, per row and per column, the crossing positions and which side is sea. Crossings use a half-open rule, so a vertex on a line counts once. It never holds the segments themselves, so each Overpass piece can be added and then dropped. Duplicate ways from overlapping pieces are harmless.
+- `seaMask(index)`: classifies tiles from row crossings, then column crossings, then from classified tiles in the same row or column. It returns `null` if the box has no crossings at all.
+- `sideOfNearest(ways, point)`: the side of a point relative to the nearest segment, for the no-crossings fallback. When the nearest point is a vertex joining two segments (in the same way or in two ways), the turn there decides.
+- `resolveUniformSide(...)`: the spec's step 4 (mean elevation, then nearest coastline within 20 km and 200 km, then depth). It takes the coastline query as a function, so it is tested without a network.
 - Tests with hand-built coastlines:
   - a straight coast in each of the four directions;
   - a bay and a peninsula;
@@ -121,6 +123,10 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
   - a box with no crossings, in both fallback cases.
 
 **Done when** the tests pass.
+
+**Status:** done. As a check on real Overpass data:
+- A small Dutch coast box classifies as expected.
+- Western Norway (1 million points, 1024×1024 map) classifies in about 150 ms in Node, with the fjords intact.
 
 ### 6. Heights
 
