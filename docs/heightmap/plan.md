@@ -81,10 +81,12 @@ Write these functions in `heightmap/tiles.ts`, with unit tests:
 
 ### 3. PNG encoder
 
-- `encodeGreyscalePng(pixels, width, height, text)` writes an 8-bit greyscale PNG with tEXt chunks, using filter type 0 or 1 per row (fixed, not chosen adaptively) and a fixed deflate level.
+- `encodeGreyscalePng(pixels, width, height, text)` writes an 8-bit greyscale PNG. Every row uses the Sub filter, and deflate runs at level 9. Text goes in tEXt chunks, or in UTF-8 iTXt when a value isn't Latin-1.
 - Test it by decoding the output again: the pixels and text must match, and two encodings of the same input must give identical bytes.
 
 **Done when** the tests pass and a synthetic gradient made with this encoder imports in OpenTTD as expected.
+
+**Status:** built and tested. An independent decoder (Python's PIL) reads its output, text included. A 4096×4096 encode takes about 2.6 s in Node. The OpenTTD import of a ramp made with it is still to do, together with Phase 1's test images.
 
 ### 4. Elevation decode and resampling
 
