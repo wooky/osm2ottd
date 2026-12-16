@@ -1,0 +1,97 @@
+# Frontend Spec
+
+## Purpose
+
+The frontend is a single-page Svelte app for choosing a rectangle of the world on an OpenStreetMap map and setting how it should be converted into an OpenTTD map. Everything runs in the browser, with no backend.
+
+## Layout
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Configuration bar                                            │
+│ [Width▾] [Height▾] [Features▾] [Grid ☑] [Search…] [Generate] │
+├──────────────────────────────────────────────────────────────┤
+│                                                              │
+│                 OpenStreetMap (fills the rest)               │
+│                                                              │
+│            ┌────┬────┬────┬────┐                             │
+│            ├────┼────┼────┼────┤  ← selection box            │
+│            ├────┼────┼────┼────┤    resizable, draggable,    │
+│            └────┴────┴────┴────┘    with a grid overlay      │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **Configuration bar** sits at the top of the page. It is one compact row that wraps if needed, and it should stay small so the map gets most of the screen.
+- **Map** fills the rest of the viewport and can be panned and zoomed like any slippy map.
+- **Selection box** is drawn on the map in geographic coordinates, so it stays on the same place when the user pans or zooms.
+
+## Selection box
+
+- **Moving and resizing:** drag the body to move the box, and drag its corner or edge handles to resize it.
+- **Aspect ratio:** the box keeps the ratio of the chosen map width to height. For example, a 512×256 map gives a box twice as wide as it is tall. When the user changes a dimension in the configuration bar, the box keeps its center and adjusts its shape.
+- **Grid:** lines inside the box show how the region is split into OpenTTD tiles.
+  - Drawing one line per tile is too dense for large maps, so the grid adapts. It shows tile lines when they are at least a few pixels apart on screen. Otherwise it falls back to coarser divisions, such as every 8, 16, 32 or 64 tiles.
+  - The grid can be turned on and off from the configuration bar.
+- **Readout:** a small label on or next to the box shows the real-world size, for example "≈ 41 km × 20 km", and the resulting size of one tile in metres.
+- **Projection:** the box is a rectangle in Web Mercator, which matches the map the user sees. The fact that real-world scale changes with latitude matters for the conversion step, not for drawing the box.
+- **Initial state:** the box appears centered in the current view and takes up a moderate part of it.
+
+## Configuration bar (initial set)
+
+| Control | Values | Notes |
+|---|---|---|
+| Map width | 64, 128, …, 4096 | OpenTTD map sides are powers of two |
+| Map height | 64, 128, …, 4096 | |
+| Features | checklist (see below) | What to bring over from OSM besides terrain |
+| Grid overlay | on/off | |
+| Location search | free text | Optional: jumps the map to a place |
+| Generate | button | Starts the conversion. Disabled until a selection exists |
+
+Heightmap settings will be added to this bar later, as the conversion features are built.
+
+## Feature selection
+
+The terrain (heightmap) is always generated. On top of it, the user chooses which real-world features to include. The **Features** control is a dropdown that opens a checklist, which keeps the configuration bar compact. When closed, it shows a summary such as "Features: 3 of 5".
+
+| Feature | Default | OSM source | In OpenTTD |
+|---|---|---|---|
+| Cities and towns | on | `place=city/town` (optionally `village`) | Towns, sized from population |
+| Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
+| Water | on | coastline, `natural=water`, `waterway=river` | Sea, lakes and rivers |
+| Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
+| Industries *(tentative)* | off | e.g. `landuse=quarry`, `man_made=works`, power plants | Closest OpenTTD industry type |
+
+"Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are tentative, because OpenTTD's industry types don't line up neatly with real-world ones.
+
+Railways are deliberately left out. In OpenTTD every piece of rail belongs to a company, so a map can't be generated with ownerless track.
+
+- Some features have a level-of-detail option, such as whether towns include villages or roads include secondary roads. That option appears as a sub-option under its checkbox.
+- A feature the converter does not support yet is shown disabled, labelled "coming soon", rather than hidden.
+- **Optional preview:** while a feature is checked, its OSM data is drawn lightly inside the selection box, so the user can see what will be included. This is only worth doing if the data has to be fetched for the conversion anyway.
+
+## State
+
+The selection state is the single source of truth. It holds:
+
+- the bounds as `{north, south, east, west}`
+- the map width and height in tiles
+- the enabled features and their detail options
+- the display options
+
+The map overlay and the configuration bar both read from this state and write back to it. Keeping the selection in the URL (query string) is a nice-to-have, so a selection can be bookmarked or shared.
+
+## Out of scope for this document
+
+- Fetching OSM data and elevation data
+- Generating the heightmap and the OpenTTD output
+- Downloading or exporting the result
+
+## Open questions
+
+- Should "Lock aspect" ever be off, so the box can be any shape and the map dimensions are inferred from it? Or should the box always follow the chosen dimensions?
+- Is there a minimum or maximum real-world size for the region? A very large area at 64×64 tiles would make each tile kilometres wide.
+- Should the box be rotatable, or always aligned north-up?
+- Which candidate features (water, forests, industries) are worth supporting, and are there others to add?
+- Should industries be included? If so, how should real-world sites map to OpenTTD industry types, which also differ by climate and NewGRF set? Should industries that don't match anything be dropped, or replaced by the nearest type?
+- How should town size be chosen when OSM population data is missing?
