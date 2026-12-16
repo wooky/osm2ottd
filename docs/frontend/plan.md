@@ -55,11 +55,12 @@ src/
 - Define the types for `Selection` (bounds, map width and height, features, display options).
 - Write these functions in `geo/`, with unit tests:
   - `resizeKeepingAspect(bounds, handle, dragPoint, aspect)`: resize from any corner or edge while keeping the ratio, in Web Mercator space
-  - `setDimensions(bounds, w, h)`: change the shape around the same center
-  - `realWorldSize(bounds)`: width and height in km, plus metres per tile
-  - `gridStep(tilesAcross, pixelsAcross)`: the smallest power-of-two tile step whose lines are at least N px apart
-  - `initialBounds(viewport, aspect)`: a box centered in the view
-- Add the selection store and its update functions (`moveTo`, `resize`, `setDimensions`, `toggleFeature`, …).
+  - `setDimensions(bounds, w, h)`: change the shape around the same center, keeping the on-screen area
+  - `realWorldSize(bounds, tilesWide, tilesHigh)`: width and height in metres, plus metres per tile
+  - `centerOn(bounds, center)`: move the box, keeping its size
+  - `gridStep(tilesAcross, pixelsAcross, minSpacingPx = 8)`: the smallest power-of-two tile step whose lines are at least N px apart
+  - `initialBounds(viewport, aspect, fill = 0.5)`: a box centered in the view
+- Add the selection store and its update functions (`initialize`, `moveTo`, `resize`, `setDimensions`, `toggleFeature`, `setFeatureOption`, `setGrid`). `bounds` is `null` until the map reports its viewport and `initialize` places the box. The store is provided to components through Svelte context (`setSelection` / `getSelection`).
 
 **Done when** the geometry functions pass their tests, including edge cases: extreme aspect ratios, high latitudes, and the antimeridian if it applies.
 

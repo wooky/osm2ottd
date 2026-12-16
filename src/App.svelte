@@ -1,6 +1,9 @@
 <script lang="ts">
   import ConfigBar from './config/ConfigBar.svelte'
   import MapView from './map/MapView.svelte'
+  import { Selection, setSelection } from './state/selection.svelte'
+
+  setSelection(new Selection())
 </script>
 
 <div class="layout">

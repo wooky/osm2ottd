@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import { toMercator, type Bounds } from '../geo/mercator'
+import { Selection } from './selection.svelte'
+
+const view: Bounds = { north: 60, south: 35, east: 30, west: -10 }
+const aspectOf = (b: Bounds) => {
+  const r = toMercator(b)
+  return (r.right - r.left) / (r.bottom - r.top)
+}
+
+describe('Selection', () => {
+  it('starts with OpenTTD defaults and no box', () => {
+    const s = new Selection()
+    expect(s.bounds).toBeNull()
+    expect(s.size).toBeNull()
+    expect([s.width, s.height]).toEqual([256, 256])
+    expect(s.display.grid).toBe(true)
+    expect(s.features.towns.enabled).toBe(true)
+    expect(s.features.roads.enabled).toBe(true)
+    expect(s.features.water.enabled).toBe(true)
+    expect(s.features.forests.enabled).toBe(false)
+  })
+
+  it('places the box once', () => {
+    const s = new Selection()
+    s.initialize(view)
+    const first = s.bounds
+    expect(first).not.toBeNull()
+    s.initialize({ north: 10, south: 0, east: 10, west: 0 })
+    expect(s.bounds).toBe(first)
+    expect(s.size?.metresPerTile).toBeGreaterThan(0)
+  })
+
+  it('reshapes the box when dimensions change', () => {
+    const s = new Selection()
+    s.initialize(view)
+    s.setDimensions(1024, 256)
+    expect(s.aspect).toBe(4)
+    expect(aspectOf(s.bounds!)).toBeCloseTo(4, 9)
+  })
+
+  it('keeps the aspect when resizing and the size when moving', () => {
+    const s = new Selection()
+    s.setDimensions(512, 256)
+    s.initialize(view)
+    s.resize('se', { lat: 20, lng: 40 })
+    expect(aspectOf(s.bounds!)).toBeCloseTo(2, 9)
+    const before = toMercator(s.bounds!)
+    s.moveTo({ lat: 0, lng: 100 })
+    const after = toMercator(s.bounds!)
+    expect(after.right - after.left).toBeCloseTo(before.right - before.left, 12)
+  })
+
+  it('ignores moves and resizes before the box is placed', () => {
+    const s = new Selection()
+    s.moveTo({ lat: 0, lng: 0 })
+    s.resize('n', { lat: 0, lng: 0 })
+    expect(s.bounds).toBeNull()
+  })
+
+  it('updates features and display options', () => {
+    const s = new Selection()
+    s.toggleFeature('forests')
+    s.setFeatureOption('towns', 'includeVillages', true)
+    s.setGrid(false)
+    expect(s.features.forests.enabled).toBe(true)
+    expect(s.features.towns.options.includeVillages).toBe(true)
+    expect(s.display.grid).toBe(false)
+  })
+})

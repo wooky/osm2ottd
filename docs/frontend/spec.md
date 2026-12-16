@@ -29,7 +29,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 ## Selection box
 
 - **Moving and resizing:** drag the body to move the box, and drag its corner or edge handles to resize it.
-- **Aspect ratio:** the box keeps the ratio of the chosen map width to height. For example, a 512×256 map gives a box twice as wide as it is tall. When the user changes a dimension in the configuration bar, the box keeps its center and adjusts its shape.
+- **Aspect ratio:** the box keeps the ratio of the chosen map width to height. For example, a 512×256 map gives a box twice as wide as it is tall. When the user changes a dimension in the configuration bar, the box keeps its center and its on-screen area, and adjusts its shape. For example, going from 256×256 to 512×256 makes the box wider and shorter, not just wider.
 - **Grid:** lines inside the box show how the region is split into OpenTTD tiles.
   - Drawing one line per tile is too dense for large maps, so the grid adapts. It shows tile lines when they are at least a few pixels apart on screen. Otherwise it falls back to coarser divisions, such as every 8, 16, 32 or 64 tiles.
   - The grid can be turned on and off from the configuration bar.
@@ -74,7 +74,7 @@ Railways are deliberately left out. In OpenTTD every piece of rail belongs to a 
 
 The selection state is the single source of truth. It holds:
 
-- the bounds as `{north, south, east, west}`
+- the bounds as `{north, south, east, west}`. Longitudes are not wrapped, so a box across the antimeridian is stored as, for example, west 170 and east 190
 - the map width and height in tiles
 - the enabled features and their detail options
 - the display options

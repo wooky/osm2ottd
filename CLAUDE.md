@@ -38,6 +38,8 @@ The frontend is designed in `docs/frontend/`. Read these before working on it:
 - `spec.md`: layout, how the selection box and grid behave, the feature selection, the state model
 - `plan.md`: the phased build order, intended `src/` layout and architecture rules. In short: keep geometry in pure TypeScript in `src/geo/`; keep one selection store as the source of truth; during a drag, Leaflet moves the box itself and the store is updated at drag end or throttled; the frontend stops at a `GenerateRequest`.
 
+Geometry conventions (`src/geo/`): box math runs in normalized Web Mercator space (x, y ∈ [0, 1], y grows southward), so the aspect ratios and sizes there match what's on screen. Aspect = tiles wide / tiles high. Longitudes are kept unwrapped like Leaflet's (`west < east`, either may be beyond ±180), so boxes can cross the antimeridian.
+
 When a plan phase is finished, keep these docs in step with what was actually built.
 
 ## License
