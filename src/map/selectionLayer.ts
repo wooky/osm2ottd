@@ -6,6 +6,7 @@
  * so the rest of the app reacts to settled positions (see docs/frontend/plan.md, "Approach").
  */
 import L from 'leaflet'
+import { gridLines, gridStep, widthInPixels } from '../geo/grid'
 import { realWorldSize } from '../geo/measure'
 import { project, toMercator, unproject, type Bounds, type LatLng } from '../geo/mercator'
 import { centerOn, resizeKeepingAspect, type Handle } from '../geo/selection'
@@ -29,6 +30,8 @@ export interface SelectionView {
   bounds: Bounds
   tilesWide: number
   tilesHigh: number
+  /** Whether to draw the tile grid inside the box. */
+  grid: boolean
 }
 
 export function toLeafletBounds(b: Bounds): L.LatLngBounds {
@@ -79,6 +82,8 @@ type Drag = {
 
 export class SelectionLayer {
   private readonly rect: L.Rectangle
+  private readonly grid: L.Polyline
+  private gridStepShown: number | null = null
   private readonly handles: Record<Handle, L.Marker>
   private readonly readout: L.Marker
   private view: SelectionView | null = null
@@ -98,6 +103,15 @@ export class SelectionLayer {
     })
     // Leaflet creates layer elements when a layer is added, so listeners are attached then.
     this.rect.on('add', () => this.listen(this.rect.getElement(), { kind: 'move' }))
+
+    // Not interactive, so pointer events fall through to the box underneath.
+    this.grid = L.polyline([], {
+      className: 'selection-grid',
+      color: COLOR,
+      weight: 1,
+      opacity: 0.5,
+      interactive: false,
+    })
 
     this.handles = {} as Record<Handle, L.Marker>
     for (const handle of HANDLES) {
@@ -119,6 +133,13 @@ export class SelectionLayer {
       interactive: false,
       keyboard: false,
     })
+
+    // The grid step depends on the zoom level.
+    this.map.on('zoomend', this.onZoomEnd)
+  }
+
+  private readonly onZoomEnd = (): void => {
+    this.render(this.displayedBounds)
   }
 
   /** Show the selection from the store. Ignored while a drag is in progress. */
@@ -132,25 +153,36 @@ export class SelectionLayer {
     return this.drag?.latest ?? this.view?.bounds ?? null
   }
 
+  /** Tiles between drawn grid lines, or null when the grid is hidden. */
+  get gridStep(): number | null {
+    return this.gridStepShown
+  }
+
   remove(): void {
     if (this.drag) this.endDrag(false)
+    this.map.off('zoomend', this.onZoomEnd)
     this.render(null)
   }
 
   private layers(): L.Layer[] {
-    return [this.rect, ...Object.values(this.handles), this.readout]
+    return [this.rect, this.grid, ...Object.values(this.handles), this.readout]
   }
 
   private render(bounds: Bounds | null): void {
     if (!bounds || !this.view) {
       for (const layer of this.layers()) layer.remove()
+      this.gridStepShown = null
       return
     }
     this.rect.setBounds(toLeafletBounds(bounds))
     const positions = handlePositions(bounds)
     for (const handle of HANDLES) this.handles[handle].setLatLng(positions[handle])
     this.readout.setLatLng(positions.s)
-    for (const layer of this.layers()) if (!this.map.hasLayer(layer)) layer.addTo(this.map)
+    for (const layer of this.layers()) {
+      if (layer !== this.grid && !this.map.hasLayer(layer)) layer.addTo(this.map)
+    }
+    // After the box, so the lines draw over its fill.
+    this.renderGrid(bounds, this.view)
 
     const label = this.readout.getElement()?.querySelector('span')
     if (label) {
@@ -158,6 +190,19 @@ export class SelectionLayer {
         realWorldSize(bounds, this.view.tilesWide, this.view.tilesHigh),
       )
     }
+  }
+
+  private renderGrid(bounds: Bounds, view: SelectionView): void {
+    if (!view.grid) {
+      this.grid.remove()
+      this.gridStepShown = null
+      return
+    }
+    // Tiles are square on screen, so one step suits both axes.
+    const step = gridStep(view.tilesWide, widthInPixels(bounds, this.map.getZoom()))
+    this.grid.setLatLngs(gridLines(bounds, view.tilesWide, view.tilesHigh, step))
+    if (!this.map.hasLayer(this.grid)) this.grid.addTo(this.map)
+    this.gridStepShown = step
   }
 
   private listen(

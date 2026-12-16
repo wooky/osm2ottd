@@ -49,7 +49,7 @@ describe('SelectionLayer', () => {
     map = L.map(container, { center: [0, 0], zoom: 3 })
     callbacks = { onMove: vi.fn(), onResize: vi.fn() }
     layer = new SelectionLayer(map, callbacks)
-    layer.update({ bounds, tilesWide: 256, tilesHigh: 256 })
+    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: true })
   })
 
   afterEach(() => {
@@ -70,6 +70,21 @@ describe('SelectionLayer', () => {
     expect(container.querySelector('.selection-readout')?.textContent).toMatch(
       /^≈ .+ × .+ · .+ per tile$/,
     )
+  })
+
+  it('draws the grid at a step that keeps lines apart, and updates it on zoom', () => {
+    // At zoom 3 the 60°-wide box is ~341 px for 256 tiles: 1.3 px per tile → step 8 (10.7 px).
+    expect(layer.gridStep).toBe(8)
+    expect(container.querySelector('.selection-grid')).not.toBeNull()
+
+    map.setZoom(5, { animate: false })
+    expect(layer.gridStep).toBe(2)
+  })
+
+  it('hides the grid when turned off', () => {
+    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: false })
+    expect(layer.gridStep).toBeNull()
+    expect(container.querySelector('.selection-grid')).toBeNull()
   })
 
   it('removes everything when there is no selection', () => {
@@ -143,6 +158,7 @@ describe('SelectionLayer', () => {
       bounds: { north: 1, south: 0, east: 1, west: 0 },
       tilesWide: 256,
       tilesHigh: 256,
+      grid: true,
     })
     expect(layer.displayedBounds).toBe(live)
     fire(handle, 'pointerup', start.x, start.y - 30)
