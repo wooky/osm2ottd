@@ -5,6 +5,7 @@
  * Highest peak chosen at import. So grey values only shape the terrain; H decides how tall (and
  * so how steep) it is in-game. See docs/heightmap/spec.md, "Height mapping".
  */
+import type { HeightmapRotation } from '../state/openttd'
 
 /** Grey value for sea. */
 export const SEA_GREY = 0
@@ -101,9 +102,23 @@ export function scaleLimit(
   return Math.min(H_MAX, Math.max(H_MIN, Math.round(levels * EXAGGERATION)))
 }
 
+/** OpenTTD's map size in tiles along X and Y for a `width × height` image in `rotation`. */
+export function mapDimensions(
+  width: number,
+  height: number,
+  rotation: HeightmapRotation,
+): { sizeX: number; sizeY: number } {
+  return rotation === 'clockwise'
+    ? { sizeX: height, sizeY: width }
+    : { sizeX: width, sizeY: height }
+}
+
 /**
- * Tile heights as OpenTTD 15.3 imports the image (`GrayscaleToMapHeights`): rotated counter
- * clockwise, so pixel (c, r) becomes tile (width − 1 − c, r), stored as `tiles[y * width + x]`.
+ * Tile heights as OpenTTD 15.3 imports the image (`GreyscaleToMapHeights`), stored as
+ * `tiles[y * sizeX + x]` (see `mapDimensions`):
+ * - counter clockwise: pixel (c, r) becomes tile (width − 1 − c, r);
+ * - clockwise: pixel (c, r) becomes tile (r, c).
+ *
  * Grey 0 is height 0 (sea); grey g ≥ 1 is 1 + (g − 1) × peak / 255, rounded down.
  */
 export function importHeights(
@@ -111,52 +126,63 @@ export function importHeights(
   width: number,
   height: number,
   peak: number,
+  rotation: HeightmapRotation = 'counter-clockwise',
   out = new Uint8Array(width * height),
 ): Uint8Array {
   const level = new Uint8Array(256)
   for (let g = 1; g < 256; g++) level[g] = 1 + Math.floor(((g - 1) * peak) / 255)
-  for (let y = 0; y < height; y++) {
-    const row = y * width
-    for (let x = 0; x < width; x++) out[row + x] = level[grey[row + width - 1 - x]]
+  for (let r = 0; r < height; r++) {
+    const row = r * width
+    if (rotation === 'clockwise') {
+      // Tile (r, c) with sizeX = height.
+      for (let c = 0; c < width; c++) out[c * height + r] = level[grey[row + c]]
+    } else {
+      for (let x = 0; x < width; x++) out[row + x] = level[grey[row + width - 1 - x]]
+    }
   }
   return out
 }
 
 /**
- * OpenTTD 15.3's `FixSlopes`, in place: two scans that lower any tile standing 2 or more levels
- * above the lower of its two already-scanned neighbours to 1 above it.
+ * OpenTTD 15.3's `FixSlopes`, in place on a `sizeX × sizeY` map: two scans that lower any tile
+ * standing 2 or more levels above the lower of its two already-scanned neighbours to 1 above it.
  */
-export function fixSlopes(tiles: Uint8Array, width: number, height: number): void {
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+export function fixSlopes(tiles: Uint8Array, sizeX: number, sizeY: number): void {
+  for (let y = 0; y < sizeY; y++) {
+    for (let x = 0; x < sizeX; x++) {
       let low = 255
-      if (x > 0) low = tiles[y * width + x - 1]
-      if (y > 0) low = Math.min(low, tiles[(y - 1) * width + x])
-      if (tiles[y * width + x] >= low + 2) tiles[y * width + x] = low + 1
+      if (x > 0) low = tiles[y * sizeX + x - 1]
+      if (y > 0) low = Math.min(low, tiles[(y - 1) * sizeX + x])
+      if (tiles[y * sizeX + x] >= low + 2) tiles[y * sizeX + x] = low + 1
     }
   }
-  for (let y = height - 1; y >= 0; y--) {
-    for (let x = width - 1; x >= 0; x--) {
+  for (let y = sizeY - 1; y >= 0; y--) {
+    for (let x = sizeX - 1; x >= 0; x--) {
       let low = 255
-      if (x < width - 1) low = tiles[y * width + x + 1]
-      if (y < height - 1) low = Math.min(low, tiles[(y + 1) * width + x])
-      if (tiles[y * width + x] >= low + 2) tiles[y * width + x] = low + 1
+      if (x < sizeX - 1) low = tiles[y * sizeX + x + 1]
+      if (y < sizeY - 1) low = Math.min(low, tiles[(y + 1) * sizeX + x])
+      if (tiles[y * sizeX + x] >= low + 2) tiles[y * sizeX + x] = low + 1
     }
   }
 }
 
-/** Share of land tiles that OpenTTD's slope fixing lowers when the image is imported at `peak`. */
+/**
+ * Share of land tiles that OpenTTD's slope fixing lowers when the image is imported at `peak`
+ * in `rotation`.
+ */
 export function trimmedShare(
   grey: ArrayLike<number>,
   width: number,
   height: number,
   peak: number,
+  rotation: HeightmapRotation = 'counter-clockwise',
   scratch = { wanted: new Uint8Array(width * height), fixed: new Uint8Array(width * height) },
 ): number {
   const { wanted, fixed } = scratch
-  importHeights(grey, width, height, peak, wanted)
+  importHeights(grey, width, height, peak, rotation, wanted)
   fixed.set(wanted)
-  fixSlopes(fixed, width, height)
+  const { sizeX, sizeY } = mapDimensions(width, height, rotation)
+  fixSlopes(fixed, sizeX, sizeY)
   let land = 0
   let lowered = 0
   for (let k = 0; k < wanted.length; k++) {
@@ -170,7 +196,7 @@ export function trimmedShare(
 /**
  * Recommended Highest peak: the highest value, up to `scaleLimit`, at which OpenTTD's slope fixing
  * lowers at most `MAX_TRIMMED_SHARE` of the land, and never below H_MIN. Found by bisection,
- * simulating the import at each step.
+ * simulating the import, in the rotation the player will load it with, at each step.
  */
 export function recommendedHeight(input: {
   elevations: ArrayLike<number>
@@ -179,13 +205,15 @@ export function recommendedHeight(input: {
   width: number
   height: number
   metresPerTile: number
+  rotation?: HeightmapRotation
 }): number {
-  const { grey, width, height } = input
+  const { grey, width, height, rotation = 'counter-clockwise' } = input
   if (grey.length !== width * height) {
     throw new Error(`${grey.length} grey values for ${width}×${height} tiles`)
   }
   const scratch = { wanted: new Uint8Array(grey.length), fixed: new Uint8Array(grey.length) }
-  const ok = (peak: number) => trimmedShare(grey, width, height, peak, scratch) <= MAX_TRIMMED_SHARE
+  const ok = (peak: number) =>
+    trimmedShare(grey, width, height, peak, rotation, scratch) <= MAX_TRIMMED_SHARE
   let hi = scaleLimit(input.elevations, input.sea, input.metresPerTile)
   if (hi <= H_MIN || ok(hi)) return hi
   // Invariant: lo passes (or is the floor), hi fails.

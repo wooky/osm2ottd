@@ -32,10 +32,13 @@ export const FEATURES = [
   {
     id: 'towns',
     label: 'Cities and towns',
-    description: 'Towns sized from population',
+    description: 'Real towns, sized from their buildings',
     defaultEnabled: true,
     supported: true,
-    options: [{ id: 'includeVillages', label: 'Include villages', default: false }],
+    options: [
+      { id: 'includeVillages', label: 'Include villages', default: false },
+      { id: 'englishNames', label: 'English names', default: false },
+    ],
   },
   {
     id: 'roads',

@@ -15,7 +15,8 @@ import {
   type TilePoint,
 } from './coastline'
 import { FetchError } from './fetch'
-import { recommendedHeight, seaFromElevation, toGrey } from './heights'
+import { heightmapRotation, rotationLabel } from '../state/openttd'
+import { mapDimensions, recommendedHeight, seaFromElevation, toGrey } from './heights'
 import { encodeGreyscalePng, type PngText } from './png'
 import { createResampler } from './resample'
 import {
@@ -160,6 +161,7 @@ export async function generateHeightmap(
   progress('heights', 0, 1)
   const grey = toGrey(elevations, sea)
   const { metresPerTile } = realWorldSize(request.bounds, grid.width, grid.height)
+  const rotation = heightmapRotation(request.openttd)
   const highestPeak = recommendedHeight({
     elevations,
     sea,
@@ -167,8 +169,10 @@ export async function generateHeightmap(
     width: grid.width,
     height: grid.height,
     metresPerTile,
+    rotation,
   })
   progress('heights', 1, 1)
+  const mapSize = mapDimensions(grid.width, grid.height, rotation)
 
   // Encode.
   progress('encode', 0, 1)
@@ -179,8 +183,9 @@ export async function generateHeightmap(
     ['Software', `osm2ottd ${deps.appVersion}`],
     [
       'Description',
-      `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import with map size ` +
-        `${grid.width}×${grid.height}, heightmap rotation counter clockwise, highest peak ${highestPeak}.`,
+      `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import into OpenTTD ` +
+        `${request.openttd} with map size ${mapSize.sizeX}×${mapSize.sizeY}, heightmap rotation ` +
+        `${rotationLabel(rotation).toLowerCase()}, highest peak ${highestPeak}.`,
     ],
     ['Copyright', attribution.join('\n')],
     ['osm2ottd request', JSON.stringify(request)],

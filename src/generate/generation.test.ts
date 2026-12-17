@@ -10,6 +10,7 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
   map: { width, height: 64 },
   features: {},
   accurateCoastlines: false,
+  openttd: 16,
 })
 
 const result: HeightmapResult = {

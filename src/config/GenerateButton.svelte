@@ -40,6 +40,7 @@
   import { tick } from 'svelte'
   import { getGeneration } from '../generate/generation.svelte'
   import { buildGenerateRequest, requestProblem, type GenerateRequest } from '../generate/request'
+  import { OPENTTD_VERSIONS } from '../state/openttd'
   import { getSelection } from '../state/selection.svelte'
   import { clickOutside } from './clickOutside'
 
@@ -77,13 +78,17 @@
   })
 
   const items = () => [
-    ...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []),
+    ...(menu?.querySelectorAll<HTMLButtonElement>(
+      ':is([role="menuitem"], [role="menuitemradio"]):not(:disabled)',
+    ) ?? []),
   ]
 
   async function show() {
     open = true
     await tick()
-    items()[0]?.focus()
+    // Start on the first output, not on the version choice above it.
+    const first = items().find((el) => el.getAttribute('role') === 'menuitem')
+    ;(first ?? items()[0])?.focus()
   }
 
   function close(returnFocus: boolean) {
@@ -151,6 +156,19 @@
       bind:this={menu}
       onkeydown={onMenuKey}
     >
+      <div class="versions" role="group" aria-label="OpenTTD version">
+        {#each OPENTTD_VERSIONS as version (version)}
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={selection.openttd === version}
+            onclick={() => selection.setOpenTTD(version)}
+          >
+            OpenTTD {version}
+          </button>
+        {/each}
+      </div>
+      <div class="separator" role="separator"></div>
       {#each options as option (option.kind)}
         {@const reason = unavailable(option)}
         <button
@@ -195,6 +213,33 @@
     border: 1px solid #ccc;
     border-radius: 4px;
     box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  }
+
+  .versions {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.3rem 0.8rem 0.4rem;
+  }
+
+  [role='menuitemradio'] {
+    flex: 1;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    background: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  [role='menuitemradio'][aria-checked='true'] {
+    border-color: #2a62b8;
+    background: #e3ecfa;
+    font-weight: 600;
+  }
+
+  .separator {
+    margin: 0.1rem 0 0.2rem;
+    border-top: 1px solid #ddd;
   }
 
   [role='menuitem'] {

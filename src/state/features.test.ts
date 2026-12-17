@@ -20,7 +20,7 @@ describe('defaultFeatures', () => {
   it('matches the spec defaults', () => {
     const d = defaultFeatures()
     expect(d).toEqual({
-      towns: { enabled: true, options: { includeVillages: false } },
+      towns: { enabled: true, options: { includeVillages: false, englishNames: false } },
       roads: { enabled: true, options: { includeSecondary: false } },
       water: { enabled: true, options: {} },
       forests: { enabled: false, options: {} },

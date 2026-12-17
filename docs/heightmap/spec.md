@@ -39,10 +39,10 @@ When the file is ready, the result panel shows the exact OpenTTD steps:
    - Windows: `Documents\OpenTTD\heightmap`
    - macOS: `~/Documents/OpenTTD/heightmap`
    - Linux: `~/.local/share/openttd/heightmap`
-2. In OpenTTD, choose **Play Heightmap** and select the file.
+2. In OpenTTD (the version chosen in the Generate menu), choose **Play Heightmap** and select the file.
 3. Set:
-   - **Map size:** X = `map.width`, Y = `map.height`.
-   - **Heightmap rotation:** Counter clockwise (OpenTTD's default). With this rotation the image's width becomes map X. Clockwise would swap X and Y.
+   - **Map size:** X = `map.width`, Y = `map.height` for OpenTTD 16; X = `map.height`, Y = `map.width` for OpenTTD 15.
+   - **Heightmap rotation:** Counter clockwise (OpenTTD's default) for 16, Clockwise for 15. Counter-clockwise makes the image's width map X; clockwise swaps X and Y. OpenTTD 15 uses clockwise because 15.x places loaded towns wrongly on counter-clockwise maps (see [../towns/spec.md](../towns/spec.md)). The PNG is the same for both.
    - **Highest peak:** the recommended value `H` (see [Height mapping](#height-mapping)), with a one-line explanation of what it controls.
 
    These are the labels in OpenTTD 15.3. The heightmap dialog has no map-edge choice; edges are decided as described under [Sea and land](#sea-and-land).
@@ -106,7 +106,7 @@ OSM coastline errors only affect the tiles near them. Islands smaller than a til
 
 **Map edges** (from OpenTTD 15.3's source, `GreyscaleToMapHeights`):
 
-- **With free-form edges on** (OpenTTD's default), tiles with map X = 0 or Y = 0 become void. With counter-clockwise rotation, image pixel (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the player loses the image's **north row and east column**. On screen these are the map's north-west and north-east edges.
+- **With free-form edges on** (OpenTTD's default), tiles with map X = 0 or Y = 0 become void. With counter-clockwise rotation, image pixel (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the player loses the image's **north row and east column**. On screen these are the map's north-west and north-east edges. With clockwise rotation (OpenTTD 15), pixel (`c`, `r`) becomes tile (`r`, `c`), and the player loses the image's **north row and west column**.
 - **With free-form edges off** (left over if the player last generated a random map with "all water" edges), the two outermost tiles on every side become sea instead.
 - After loading, OpenTTD turns free-form edges off for the game if every map edge is flat sea, which gives infinite water.
 - The import instructions mention the lost row and column. The image is not padded to avoid it, because that would break one pixel per tile.
@@ -117,7 +117,7 @@ The app chooses the height range. The player can't adjust it (see the intent).
 
 - **Grey values use the full range for land.** The lowest land elevation in the box maps to grey 1 and the highest to 255, linearly. This keeps as much detail as 8 bits allow. How tall the terrain actually is in-game is set by `H` at import, not by the grey values.
 - **The recommended `H` sets the steepness.** After import, OpenTTD's `FixSlopes` lowers every tile that stands 2 or more levels above a neighbour to 1 above it, scanning the map once from the north corner and once back. A little of this is harmless. When much of the land is lowered, steep terrain turns into straight ramps and streaks along the scan direction, and peaks are cut down. So `H` is chosen by simulating the import:
-  - **The rule:** the highest `H` at which `FixSlopes` lowers at most **10%** of the land tiles. The app runs OpenTTD's import (height formula, rotation and `FixSlopes`, as in 15.3's `heightmap.cpp`) on the finished image and bisects over `H`.
+  - **The rule:** the highest `H` at which `FixSlopes` lowers at most **10%** of the land tiles. The app runs OpenTTD's import (height formula, the chosen version's rotation and `FixSlopes`, as in 15.3's `heightmap.cpp`) on the finished image and bisects over `H`.
   - **Upper limit: twice true scale.** An OpenTTD height level is half a tile's width, so true scale is `2 × relief / metres per tile` levels. `H` never goes above twice that, so gentle terrain, where slope fixing has nothing to trim, isn't exaggerated into hills.
   - **Floor: 16,** so flat regions don't come out as one plane. The floor wins even when terrain is too steep for it (for example the Alps on a 256-tile map, where 16 already trims 8%).
   - The value is clamped to OpenTTD's limit of 255.

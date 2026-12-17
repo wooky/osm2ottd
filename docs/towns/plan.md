@@ -92,6 +92,15 @@ The settings the spec adds, end to end in the frontend, before any town code:
 
 **Done when** check, lint and tests pass, and a heightmap generated for OpenTTD 15 shows clockwise instructions with the map size `H × W`.
 
+**Status (December 2026):** built.
+
+- `src/state/openttd.ts` holds the versions (default 15) and each version's rotation. The selection store, the URL (`ottd=`) and the request carry `openttd`.
+- The Generate menu has the two version buttons (`menuitemradio`) above the outputs; arrow keys reach them, and opening the menu still focuses the first output.
+- The Towns feature has **English names** (`englishNames`, off), and its description now says towns are sized from their buildings.
+- `heights.ts`: `importHeights`, `trimmedShare` and `recommendedHeight` take the rotation; `mapDimensions` gives OpenTTD's map size for it. A test checks that a clockwise import equals a counter-clockwise import of the turned image.
+- The pipeline simulates the version's rotation and names the version, map size and rotation in the PNG's `Description`. The result panel's instructions show the version, the map size in its order, the rotation and the void column (west for clockwise).
+- **Still to check by hand:** a heightmap made for OpenTTD 15 and loaded clockwise in 15 looks right and loses its north row and west column.
+
 ### 3. Places
 
 In `towns/places.ts`:

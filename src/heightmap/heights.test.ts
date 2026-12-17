@@ -6,6 +6,7 @@ import {
   H_MIN,
   importHeights,
   landRange,
+  mapDimensions,
   MAX_TRIMMED_SHARE,
   recommendedHeight,
   scaleLimit,
@@ -111,6 +112,37 @@ describe('importHeights', () => {
   })
 })
 
+describe('importHeights, clockwise', () => {
+  it('puts pixel (c, r) on tile (r, c), with the map height × width', () => {
+    expect(mapDimensions(3, 1, 'clockwise')).toEqual({ sizeX: 1, sizeY: 3 })
+    expect(mapDimensions(3, 1, 'counter-clockwise')).toEqual({ sizeX: 3, sizeY: 1 })
+    expect([...importHeights([0, 1, 255], 3, 1, 30, 'clockwise')]).toEqual([0, 1, 30])
+    // Pixels (0,0) = 128, (1,0) = 0, (0,1) = 0, (1,1) = 200 on a 2 × 2 map.
+    expect([...importHeights([128, 0, 0, 200], 2, 2, 30, 'clockwise')]).toEqual([15, 0, 0, 24])
+  })
+
+  it('is the counter-clockwise import of the image turned to match', () => {
+    // Clockwise tile (r, c) is counter-clockwise tile (W' − 1 − c', r') of an image W' = height
+    // wide, so pixel (c, r) moves to (c', r') = (height − 1 − r, c).
+    const [w, h] = [5, 3]
+    let seed = 7
+    const grey = Uint8Array.from({ length: w * h }, () => {
+      seed = (seed * 75 + 74) % 65537
+      return seed % 256
+    })
+    const turned = new Uint8Array(w * h)
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) turned[c * h + (h - 1 - r)] = grey[r * w + c]
+    }
+    expect([...importHeights(grey, w, h, 80, 'clockwise')]).toEqual([
+      ...importHeights(turned, h, w, 80, 'counter-clockwise'),
+    ])
+    expect(trimmedShare(grey, w, h, 200, 'clockwise')).toBe(
+      trimmedShare(turned, h, w, 200, 'counter-clockwise'),
+    )
+  })
+})
+
 describe('fixSlopes', () => {
   it('lowers a spike to one above its neighbours', () => {
     const t = Uint8Array.from([0, 5, 0])
@@ -175,6 +207,19 @@ describe('recommendedHeight', () => {
     const cliff = Uint8Array.from({ length: size * size }, (_, k) => (k % size < 32 ? 1 : 255))
     expect(trimmedShare(cliff, size, size, H_MIN)).toBeGreaterThan(MAX_TRIMMED_SHARE)
     expect(recommendedHeight(input(cliff, 10))).toBe(H_MIN)
+  })
+
+  it('simulates the rotation the map will be loaded with', () => {
+    // Loading clockwise is loading the turned image counter clockwise (see importHeights).
+    const turned = new Uint8Array(size * size)
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) turned[c * size + (size - 1 - r)] = ramp[r * size + c]
+    }
+    const cw = recommendedHeight({ ...input(ramp, 100), rotation: 'clockwise' })
+    expect(cw).toBe(recommendedHeight(input(turned, 100)))
+    expect(cw).toBeGreaterThan(H_MIN)
+    expect(trimmedShare(ramp, size, size, cw, 'clockwise')).toBeLessThanOrEqual(MAX_TRIMMED_SHARE)
+    expect(trimmedShare(ramp, size, size, cw + 1, 'clockwise')).toBeGreaterThan(MAX_TRIMMED_SHARE)
   })
 
   it('rejects grey values that do not match the map size', () => {

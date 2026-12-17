@@ -23,6 +23,7 @@ function placed() {
 
 const toggle = () => screen.getByRole('button', { name: 'Generate' })
 const item = (name: RegExp) => screen.getByRole('menuitem', { name })
+const version = (v: number) => screen.getByRole('menuitemradio', { name: `OpenTTD ${v}` })
 
 describe('GenerateButton', () => {
   it('is disabled, with the reason, until the box is placed', async () => {
@@ -87,14 +88,38 @@ describe('GenerateButton', () => {
     await vi.waitFor(() => expect(item(/^Generate heightmap/)).toHaveFocus())
     await fireEvent.keyDown(item(/^Generate heightmap/), { key: 'ArrowDown' })
     expect(item(/^Generate scenario/)).toHaveFocus()
+    // Past the last output, focus wraps round to the version choice at the top.
     await fireEvent.keyDown(item(/^Generate scenario/), { key: 'ArrowDown' })
+    expect(version(15)).toHaveFocus()
+    await fireEvent.keyDown(version(15), { key: 'ArrowDown' })
+    expect(version(16)).toHaveFocus()
+    await fireEvent.keyDown(version(16), { key: 'ArrowDown' })
     expect(item(/^Generate heightmap/)).toHaveFocus()
     await fireEvent.keyDown(item(/^Generate heightmap/), { key: 'ArrowUp' })
+    expect(version(16)).toHaveFocus()
+    await fireEvent.keyDown(version(16), { key: 'End' })
     expect(item(/^Generate scenario/)).toHaveFocus()
 
     await fireEvent.keyDown(item(/^Generate scenario/), { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
     expect(toggle()).toHaveFocus()
+  })
+
+  it('chooses the OpenTTD version without closing, and sends it with the request', async () => {
+    const selection = placed()
+    const onGenerate = setup(selection)
+    await fireEvent.click(toggle())
+    expect(version(15)).toHaveAttribute('aria-checked', 'true')
+    expect(version(16)).toHaveAttribute('aria-checked', 'false')
+
+    await fireEvent.click(version(16))
+    expect(selection.openttd).toBe(16)
+    expect(version(16)).toHaveAttribute('aria-checked', 'true')
+    expect(version(15)).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    await fireEvent.click(item(/^Generate heightmap/))
+    expect(onGenerate.mock.calls[0][1].openttd).toBe(16)
   })
 
   it('offers town JSON only while the Towns feature is on', async () => {

@@ -17,6 +17,7 @@ const request: GenerateRequest = {
   map: { width: 64, height: 64 },
   features: { towns: {} },
   accurateCoastlines: true,
+  openttd: 16,
 }
 const grid = mapGrid(request)
 
@@ -139,8 +140,17 @@ describe('generateHeightmap', () => {
     expect(text.Software).toBe('osm2ottd 1.2.3')
     expect(text.Copyright).toBe('Elevation: test\nCoastline: test')
     expect(text.Description).toContain(`highest peak ${result.highestPeak}`)
+    expect(text.Description).toContain('OpenTTD 16 with map size 64×64')
+    expect(text.Description).toContain('heightmap rotation counter clockwise')
     expect(result.attribution).toEqual(['Elevation: test', 'Coastline: test'])
     expect(result.fileName).toMatch(/^osm2ottd-64x64-52\.\d{3}_4\.250\.png$/)
+  })
+
+  it('describes the clockwise import for OpenTTD 15, with the sizes swapped', async () => {
+    const wide: GenerateRequest = { ...request, map: { width: 128, height: 64 }, openttd: 15 }
+    const { text } = decode((await generateHeightmap(wide, deps())).png)
+    expect(text.Description).toContain('OpenTTD 15 with map size 64×128')
+    expect(text.Description).toContain('heightmap rotation clockwise')
   })
 
   it('recommends a Highest peak from the land relief', async () => {

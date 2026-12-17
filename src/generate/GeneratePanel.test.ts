@@ -11,6 +11,7 @@ const request: GenerateRequest = {
   map: { width: 512, height: 256 },
   features: {},
   accurateCoastlines: false,
+  openttd: 16,
 }
 
 function setup() {
@@ -111,8 +112,29 @@ describe('GeneratePanel', () => {
     expect(screen.getByText('osm2ottd-512x256-52.250_4.500.png')).toBeInTheDocument()
     expect(screen.getByText(/512 × 256/)).toBeInTheDocument()
     expect(screen.getByText('Counter clockwise', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText(/In OpenTTD 16,/)).toBeInTheDocument()
+    expect(screen.getByText(/north row and\s+east column/)).toBeInTheDocument()
     expect(screen.getByText(/57\. This sets how tall/)).toBeInTheDocument()
     expect(screen.getByText('Coastline: test')).toBeInTheDocument()
+  })
+
+  it('gives OpenTTD 15 players the clockwise import with the sizes swapped', async () => {
+    const { generation, handlers } = setup()
+    generation.start({ ...request, openttd: 15 })
+    handlers().onDone({
+      png: new Uint8Array([1]),
+      fileName: 'osm2ottd-512x256-52.250_4.500.png',
+      width: 512,
+      height: 256,
+      highestPeak: 57,
+      attribution: [],
+    })
+    expect(await screen.findByText(/In OpenTTD 15,/)).toBeInTheDocument()
+    expect(screen.getByText(/256 × 512/)).toBeInTheDocument()
+    expect(screen.queryByText(/512 × 256/)).toBeNull()
+    expect(screen.getByText('Clockwise', { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText(/Counter clockwise/)).toBeNull()
+    expect(screen.getByText(/north row and\s+west column/)).toBeInTheDocument()
   })
 
   it('shows a failure and tries again', async () => {

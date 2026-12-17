@@ -48,7 +48,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
-| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (currently town JSON and scenario). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Planned with town data (see `docs/towns/intent.md`): two buttons in the menu, **OpenTTD 15** and **OpenTTD 16**, to choose the version the files are made for, and a choice between native and English town names. The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
+| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (currently town JSON and scenario). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Above the outputs, two buttons, **OpenTTD 15** (the default) and **OpenTTD 16**, choose the version the files are made for (see `docs/towns/spec.md`); choosing one keeps the menu open. The heightmap's import instructions follow the version: OpenTTD 15 loads it clockwise with the map size swapped. The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
 
 Heightmap settings will be added to this bar later, as the conversion features are built.
 
@@ -58,7 +58,7 @@ The terrain (heightmap) is always generated. On top of it, the user chooses whic
 
 | Feature | Default | OSM source | In OpenTTD |
 |---|---|---|---|
-| Cities and towns | on | `place=city/town` (optionally `village`) | Towns, sized from population |
+| Cities and towns | on | `place=city/town` (optionally `village`); option **English names** (off) | Towns, sized from their buildings |
 | Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
 | Water | on | `natural=water`, `waterway=river` | Lakes and rivers |
 | Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
@@ -82,9 +82,10 @@ The selection state is the single source of truth. It holds:
 - the map width and height in tiles
 - the enabled features and their detail options
 - whether to use accurate coastlines
+- the OpenTTD version the files are made for (15 or 16)
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features and the coastline choice are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast` (`coastlines=accurate` turns accurate coastlines on). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice and the OpenTTD version are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&ottd=15` (`coastlines=accurate` turns accurate coastlines on; `ottd=16` makes files for OpenTTD 16). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

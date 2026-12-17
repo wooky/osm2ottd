@@ -4,6 +4,7 @@ import { defaultFeatures } from './features'
 import {
   decodeBox,
   decodeCoastlines,
+  decodeOpenTTD,
   decodeFeatures,
   decodeSelection,
   decodeSize,
@@ -17,6 +18,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   height: 256,
   features: defaultFeatures(),
   accurateCoastlines: false,
+  openttd: 15,
   ...overrides,
 })
 
@@ -62,6 +64,21 @@ describe('encodeSelection', () => {
       snapshot({ bounds: { north: 10, south: -10, east: 550, west: 530 } }),
     )
     expect(params.get('box')).toBe('170,-10,190,10')
+  })
+})
+
+describe('decodeOpenTTD', () => {
+  it('reads 15 and 16 and ignores anything else', () => {
+    expect(decodeOpenTTD('15')).toBe(15)
+    expect(decodeOpenTTD('16')).toBe(16)
+    for (const v of ['14', '17', '15.3', ' 15', '', null]) expect(decodeOpenTTD(v)).toBeUndefined()
+  })
+
+  it('round-trips through the URL', () => {
+    const params = encodeSelection(snapshot({ openttd: 16 }))
+    expect(params.get('ottd')).toBe('16')
+    expect(decodeSelection(params).openttd).toBe(16)
+    expect(decodeSelection(new URLSearchParams('')).openttd).toBeUndefined()
   })
 })
 
@@ -139,7 +156,7 @@ describe('decodeFeatures', () => {
 
   it('sets sub-options, ignoring unknown ones', () => {
     const f = decodeFeatures(null, 'towns.includeVillages,towns.capitals,roads')!
-    expect(f.towns.options).toEqual({ includeVillages: true })
+    expect(f.towns.options).toEqual({ includeVillages: true, englishNames: false })
     expect(f.roads.options.includeSecondary).toBe(false)
     expect(f.towns.enabled).toBe(true) // features param absent → default
   })

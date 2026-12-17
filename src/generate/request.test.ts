@@ -9,6 +9,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   height: 256,
   features: defaultFeatures(),
   accurateCoastlines: false,
+  openttd: 15,
   ...overrides,
 })
 
@@ -20,12 +21,17 @@ describe('buildGenerateRequest', () => {
       projection: 'EPSG:3857',
       map: { width: 512, height: 256 },
       features: {
-        towns: { includeVillages: false },
+        towns: { includeVillages: false, englishNames: false },
         roads: { includeSecondary: false },
         water: {},
       },
       accurateCoastlines: false,
+      openttd: 15,
     })
+  })
+
+  it('carries the OpenTTD version', () => {
+    expect(buildGenerateRequest(snapshot({ openttd: 16 })).openttd).toBe(16)
   })
 
   it('carries the coastline choice', () => {
@@ -40,7 +46,7 @@ describe('buildGenerateRequest', () => {
     features.roads.enabled = false
     features.forests.enabled = true
     expect(buildGenerateRequest(snapshot({ features })).features).toEqual({
-      towns: { includeVillages: true },
+      towns: { includeVillages: true, englishNames: false },
       water: {},
       forests: {},
     })

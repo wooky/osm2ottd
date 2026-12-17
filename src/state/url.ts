@@ -7,6 +7,7 @@
  *   features=towns,roads,water  enabled features (empty value = none)
  *   detail=towns.includeVillages  sub-options that are on (empty value = none)
  *   coastlines=accurate         OSM coastlines for sea and land (`fast`: elevation only)
+ *   ottd=15                     the OpenTTD version the files are made for (15 or 16)
  *
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
  * the app falls back to its defaults for that part.
@@ -14,6 +15,7 @@
 import { MAX_LAT, normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { defaultFeatures, featureDef, FEATURES, type FeatureSettings } from './features'
 import { isMapSize, type MapSize } from './mapSize'
+import { isOpenTTDVersion, type OpenTTDVersion } from './openttd'
 
 export interface SelectionSnapshot {
   bounds: Bounds | null
@@ -22,15 +24,17 @@ export interface SelectionSnapshot {
   features: FeatureSettings
   /** Decide sea and land from OSM coastlines (slower) instead of elevation alone. */
   accurateCoastlines: boolean
+  /** The OpenTTD version the files are made for. */
+  openttd: OpenTTDVersion
 }
 
 export type RestoredSelection = Partial<
-  Pick<SelectionSnapshot, 'width' | 'height' | 'features' | 'accurateCoastlines'>
+  Pick<SelectionSnapshot, 'width' | 'height' | 'features' | 'accurateCoastlines' | 'openttd'>
 > & {
   bounds?: Bounds
 }
 
-const PARAMS = ['box', 'size', 'features', 'detail', 'coastlines'] as const
+const PARAMS = ['box', 'size', 'features', 'detail', 'coastlines', 'ottd'] as const
 const DECIMALS = 5
 
 const round = (n: number) => Number(n.toFixed(DECIMALS))
@@ -53,7 +57,14 @@ export function encodeSelection(s: SelectionSnapshot, params = new URLSearchPara
   )
   params.set('detail', detail.join(','))
   params.set('coastlines', s.accurateCoastlines ? 'accurate' : 'fast')
+  params.set('ottd', String(s.openttd))
   return params
+}
+
+export function decodeOpenTTD(value: string | null): OpenTTDVersion | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined
+  const n = Number(value)
+  return isOpenTTDVersion(n) ? n : undefined
 }
 
 export function decodeCoastlines(value: string | null): boolean | undefined {
@@ -121,5 +132,7 @@ export function decodeSelection(params: URLSearchParams): RestoredSelection {
   if (features) restored.features = features
   const coastlines = decodeCoastlines(params.get('coastlines'))
   if (coastlines !== undefined) restored.accurateCoastlines = coastlines
+  const openttd = decodeOpenTTD(params.get('ottd'))
+  if (openttd !== undefined) restored.openttd = openttd
   return restored
 }
