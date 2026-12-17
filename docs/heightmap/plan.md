@@ -132,9 +132,16 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 
 - `toGrey(elevations, sea)`: sea gives 0. Land maps linearly from the lowest land elevation (grey 1) to the highest (grey 255), rounded half up. If all land has one elevation, it gets 1. If there is no land, every tile is 0.
 - `recommendedHeight(elevations, sea, metresPerTile)`: an OpenTTD height level is half a tile's width, so a true-scale height is `2 × relief / metresPerTile` levels. The recommendation is that value times an exaggeration factor, rounded and clamped to `[H_MIN, H_MAX]`. Start with an exaggeration of 2 and `H_MIN` = 16. `H_MAX` is 255, OpenTTD's limit for Highest peak. The constants are tuned in Phase 9.
+- `landRange(elevations, sea)`: the lowest and highest land elevation, shared by both.
 - Test the edge cases above, and that the result is monotonic: higher ground never gets a lower grey value.
 
 **Done when** the tests pass.
+
+**Status:** done, in `heightmap/heights.ts`. Grey values are computed as `1 + ⌊(e − min) × 254 / span + 0.5⌋`, multiplying before dividing, so exact halves round up reliably. Example recommendations with the starting constants:
+- Netherlands (512 tiles at 160 m, 50 m relief): 16, the minimum.
+- Alps (1024 tiles at 100 m, 3,500 m relief): 140.
+- Western Norway (1024 tiles at 215 m, 2,000 m relief): 37.
+- Himalaya (4096 tiles at 500 m, 8,000 m relief): 64.
 
 ### 7. Fetching and sources
 
