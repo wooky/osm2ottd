@@ -44,6 +44,8 @@ All ten phases of the frontend plan are built. The frontend ends at `GenerateReq
 
 The heightmap step (the first part of the conversion pipeline) is designed in `docs/heightmap/` (`intent.md`, `spec.md`, `plan.md`) and all nine phases of its plan are built (the plan marks what is still to check by hand, in a browser and in OpenTTD). In short: the pipeline's stages are pure TypeScript in `src/heightmap/`, data sources sit behind adapters, everything runs in a Web Worker, and the heightmap ignores `features`, which are only for scenarios. Sea and land come from elevation alone unless the request asks for `accurateCoastlines`, which fetches OSM coastlines from Overpass. The recommended "Highest peak" is chosen by simulating OpenTTD's import (`FixSlopes` included) in `heights.ts`.
 
+The town JSON output (Generate town JSON, for OpenTTD's Scenario Editor **Load from file**) is being designed in `docs/towns/` (`intent.md`, `spec.md`, `plan.md` with 9 phases, none started). It reads OpenTTD 15.3/16 behaviour from their source: 15.x places towns wrongly for counter-clockwise heightmaps, so OpenTTD 15 players load the same PNG clockwise.
+
 `dev/sources.html` is a development-only page (open `/dev/sources.html` under `npm run dev`) that checks the heightmap data sources from a real browser. Vite's production build only includes `index.html`. Overpass rejects Node's and curl's default `User-Agent` with 406, so scripts that query it need their own.
 
 When a plan phase is finished, keep these docs in step with what was actually built.

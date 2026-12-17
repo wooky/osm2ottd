@@ -97,6 +97,20 @@ describe('GenerateButton', () => {
     expect(toggle()).toHaveFocus()
   })
 
+  it('offers town JSON only while the Towns feature is on', async () => {
+    const options = GENERATE_OPTIONS.map((o) => ({ ...o, supported: true }))
+    const selection = placed()
+    setup(selection, { options })
+    await fireEvent.click(toggle())
+    expect(item(/^Generate town JSON/)).toBeEnabled()
+
+    selection.toggleFeature('towns')
+    await vi.waitFor(() => expect(item(/^Generate town JSON/)).toBeDisabled())
+    expect(item(/^Generate town JSON/)).toHaveTextContent(/turn on Cities and towns in Features/)
+    expect(item(/^Generate heightmap/)).toBeEnabled()
+    expect(item(/^Generate scenario/)).toBeEnabled()
+  })
+
   it('closes when clicking outside', async () => {
     setup(placed())
     await fireEvent.click(toggle())

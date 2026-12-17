@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import { featureDef, type FeatureId } from '../state/features'
+
   export type GenerateKind = 'heightmap' | 'towns' | 'scenario'
 
   export interface GenerateOption {
@@ -7,6 +9,8 @@
     description: string
     /** False while the converter can't produce it yet: shown disabled, "coming soon". */
     supported: boolean
+    /** A feature that must be turned on for this output to be offered. */
+    requires?: FeatureId
   }
 
   export const GENERATE_OPTIONS: readonly GenerateOption[] = [
@@ -21,6 +25,7 @@
       label: 'Generate town JSON',
       description: 'Towns to load with the heightmap (Load Town Data)',
       supported: false,
+      requires: 'towns',
     },
     {
       kind: 'scenario',
@@ -52,6 +57,15 @@
   const generation = getGeneration()
   const menuId = $props.id()
   const problem = $derived(requestProblem(selection.snapshot))
+
+  /** Why an output can't be chosen right now, or null if it can. */
+  const unavailable = (option: GenerateOption): string | null => {
+    if (!option.supported) return 'coming soon'
+    if (option.requires && !selection.features[option.requires].enabled) {
+      return `turn on ${featureDef(option.requires).label} in Features`
+    }
+    return null
+  }
 
   let open = $state(false)
   let button: HTMLButtonElement
@@ -138,15 +152,16 @@
       onkeydown={onMenuKey}
     >
       {#each options as option (option.kind)}
+        {@const reason = unavailable(option)}
         <button
           type="button"
           role="menuitem"
-          disabled={!option.supported}
+          disabled={reason !== null}
           onclick={() => choose(option.kind)}
         >
           <span class="label">
             {option.label}
-            {#if !option.supported}<em class="soon">coming soon</em>{/if}
+            {#if reason}<em class="soon">{reason}</em>{/if}
           </span>
           <small>{option.description}</small>
         </button>
