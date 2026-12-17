@@ -2,8 +2,9 @@
  * OSM places to settlements: which places become towns, where they are on the map, and their
  * names as OpenTTD will show them (see docs/towns/spec.md, "Places").
  */
-import { latToY, lngToX, type Point } from '../geo/mercator'
+import type { Point } from '../geo/mercator'
 import type { MapGrid } from '../heightmap/tiles'
+import { gridPoint, tileIndexAt } from './grid'
 
 export type PlaceType = 'city' | 'town' | 'village'
 export type OsmType = 'node' | 'way' | 'relation'
@@ -140,7 +141,6 @@ function compareIds(a: Place, b: Place): number {
  * wins. The result is sorted by OSM type and id, whatever order the response came in.
  */
 export function parsePlaces(json: OverpassPlaces, grid: MapGrid, options: PlaceOptions): Place[] {
-  const { rect } = grid
   const found: Place[] = []
   const where = new Map<Place, { lat: number; lon: number }>()
   for (const e of json.elements) {
@@ -151,13 +151,11 @@ export function parsePlaces(json: OverpassPlaces, grid: MapGrid, options: PlaceO
     if (at?.lat === undefined || at.lon === undefined) continue
     const chosen = chooseName(e.tags, options.englishNames)
     if (!chosen) continue
-    // Overpass gives longitudes in [-180, 180]; the grid's may run past 180 (antimeridian).
-    const lngX = lngToX(at.lon)
-    const x = lngX - Math.floor(lngX - rect.left)
-    const y = latToY(at.lat)
-    if (x >= rect.right || y < rect.top || y >= rect.bottom) continue
-    const col = Math.min(grid.width - 1, Math.floor((x - rect.left) / grid.tileWidth))
-    const row = Math.min(grid.height - 1, Math.floor((y - rect.top) / grid.tileHeight))
+    const point = gridPoint(grid, at.lat, at.lon)
+    const index = tileIndexAt(grid, point)
+    if (index < 0) continue
+    const col = index % grid.width
+    const row = (index - col) / grid.width
     found.push({
       type,
       osmType: e.type,
@@ -165,7 +163,7 @@ export function parsePlaces(json: OverpassPlaces, grid: MapGrid, options: PlaceO
       name: fitName(chosen),
       col,
       row,
-      point: { x, y },
+      point,
     })
     where.set(found[found.length - 1], { lat: at.lat, lon: at.lon })
   }

@@ -129,7 +129,7 @@ From the `building=*` value:
 | **Industry** | `industrial`, `warehouse`, `manufacture`, `service`, `hangar`, `depot`, `storage_tank`, `silo` |
 | **Untyped** | `yes`, and any value not listed |
 
-79% of OSM's buildings are untyped worldwide (fewer in some countries: about a quarter in central Utrecht, 54% around Düsseldorf and the Ruhr, where 14% are garages and 14% have `building:levels` or `height`). An untyped building counts as a town building with the same probability as the typed buildings in its tile: the tile's share of town buildings among its typed buildings, or, if the tile has fewer than 5 typed buildings, the share across the whole box. So a tile of farm sheds doesn't turn into a town because the sheds are untyped, and a town mapped only with `building=yes` still counts.
+79% of OSM's buildings are untyped worldwide (fewer in some countries: about a quarter in central Utrecht, 54% around Düsseldorf and the Ruhr, where 14% are garages and 14% have `building:levels` or `height`). An untyped building counts as a town building with the same probability as the typed buildings in its tile: the tile's share of town buildings among its typed buildings, or, if the tile has fewer than 5 typed buildings, the share across the whole box. So a tile of farm sheds doesn't turn into a town because the sheds are untyped, and a town mapped only with `building=yes` still counts. If nothing in the box is typed, every untyped building counts. An untyped building tagged mid-rise or tall (see below) counts as a town building outright: three storeys or more is almost always housing, shops or offices.
 
 ### Is the tile a town tile?
 
@@ -142,13 +142,14 @@ Each town tile gets one of three densities, which stand for OpenTTD's house type
 | Density | When | OpenTTD houses it stands for | Population per house tile |
 |---|---|---|---|
 | **Centre** | at least 15% of the tile's known-height town buildings are tall | offices, shops and offices, tall office blocks (85–220) | 150 |
-| **Flats** | otherwise, at least 30% are mid-rise or tall, or the tile has 40 or more town buildings per hectare | small blocks of flats, flats (40–100) | 70 |
+| **Flats** | otherwise, at least 30% are mid-rise or tall, or, when fewer than half of the tile's town buildings have a known height, it has 40 or more town buildings per hectare | small blocks of flats, flats (40–100) | 70 |
 | **Houses** | otherwise | cottages, houses, town houses (12–30) | 18 |
 
 - **Tall:** `building:levels` ≥ 6, or `height` ≥ 18 m.
 - **Mid-rise:** `building:levels` 3–5, or `height` 9–18 m, or, with neither tag, a type that is usually mid-rise: `apartments`, `dormitory`, `terrace`, `commercial`, `retail`, `office`, `hotel`.
 - "Known-height" town buildings are those that are tall, mid-rise, or typed as a town building. Untyped buildings without height tags don't vote.
-- Only 6% of OSM buildings have `building:levels` and 4% `height`, which is why building types also count, and why dense tiles count as flats.
+- Only 6% of OSM buildings have `building:levels` and 4% `height`, which is why building types also count, and why dense tiles count as flats when little is known about their heights. Where types and heights are known they decide: terraced houses mapped one building per dwelling (as the Dutch building register does) reach 40–80 per hectare but are still houses. In Utrecht's 1920s Tuindorp the density rule alone made most tiles flats.
+- `building:levels` and `height` must be plain non-negative numbers (`height` may end in `m`); anything else counts as a missing tag.
 
 ### Population
 

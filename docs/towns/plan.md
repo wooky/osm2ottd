@@ -133,6 +133,14 @@ In `towns/buildings.ts` and `towns/tiles.ts`:
 
 **Done when** the tests pass, and the central Utrecht CSV from the spec's measurement (13,361 buildings), kept as a test fixture, classifies its old town as centre or flats and its outskirts as houses.
 
+**Status (December 2026):** built, in `src/towns/buildings.ts`, `tiles.ts`, `grid.ts` (where points fall on the grid, tile areas per row) and `tuning.ts` (every constant), with 41 tests including places.
+
+- **Five counters, as planned**, but split differently: `town`, `other` (not town and industry), `untyped`, and `tall` and `mid` among the `town` buildings. An untyped building tagged mid-rise or tall goes into `town`, so every `town` building is a "known-height" one and no sixth counter is needed. The spec says so now.
+- **The density rule changed.** With the spec's rule, nearly every tile of central Utrecht and of Tuindorp (1920s terraced houses, no mid-rise buildings) came out as flats: the Dutch building register maps each terraced house as its own building, 40–80 per hectare. The 40-per-hectare rule now applies only where fewer than half of a tile's town buildings have a known height (`FLATS_DENSITY_MAX_KNOWN_SHARE`), as a fallback for untyped areas. The spec is updated.
+- **Utrecht fixture** (`src/towns/fixtures/utrecht-centre.tsv`, re-downloaded, the same 13,361 buildings, ODbL note alongside): on about 100 m tiles, over 80% of the town tiles within 500 m of the Dom are flats or centre, most town tiles on the terraced west edge are houses, and the office towers by the station are centre. 164 buildings fall outside the box (Overpass returns ways that cross it; their centres lie outside).
+- Tile areas use each row's latitude, since Mercator tiles shrink towards the poles.
+- Memory is as planned (about 168 MB of counters at 4096²); counting in bands is left for Phase 8 if a tab struggles.
+
 ### 5. Land use and places only
 
 In `towns/landuse.ts`:
