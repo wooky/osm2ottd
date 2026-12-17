@@ -143,6 +143,8 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 - Western Norway (1024 tiles at 215 m, 2,000 m relief): 37.
 - Himalaya (4096 tiles at 500 m, 8,000 m relief): 64.
 
+Phase 9 replaced this rule: it is now only the upper limit (`scaleLimit`), and `recommendedHeight` simulates OpenTTD's import to choose `H`.
+
 ### 7. Fetching and sources
 
 - `fetch.ts`: run requests with a concurrency limit, retry failed requests with backoff, and cancel everything through an `AbortSignal`. When a request finally fails, the whole run fails with a message naming the source and the reason.
@@ -207,6 +209,14 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 
 **Done when** the sample regions play well with the recommended `H`, and the docs match what was built.
 
+**Status:** tuned and checked outside the game; playing the sample regions in OpenTTD is still to do. Measurements are in the spec's "Tuning measurements".
+- **Method:** a temporary harness ran the real `generateHeightmap` in Node (Terrarium, and Overpass for accurate coastlines) for the four sample regions at 256, 1024 and 2048 tiles. Each result was imported in a simulation of OpenTTD 15.3 (height formula, rotation and `FixSlopes`, from `heightmap.cpp`), measured, and rendered as a hillshade.
+- **Finding:** the starting rule (twice true scale) let `FixSlopes` lower 56–72% of mountain land, which renders as ramps and streaks. Streaks start at about 10–16% trimmed.
+- **New rule** (`heights.ts`): `recommendedHeight` simulates the import and bisects for the highest `H` that trims at most 10% of land (`MAX_TRIMMED_SHARE`). It is limited above by the old rule (`scaleLimit`, `EXAGGERATION` 2), and below by `H_MIN` 16, which was kept. The TypeScript picks match the simulation in all nine cases. Choosing `H` costs about 0.1 s at 1024 tiles and 2 s at 4096.
+- **Success criteria:** the same request gives byte-identical files. Elevation-only runs take under 3 s in Node up to 2048 tiles, so a browser run is bound by its download (30–50 tiles, 3–7 MB, at 1024). The two coastline modes agree within about a tile along real coast. Elevation-only turned 24% of the Netherlands box (the polders) into sea, which accurate coastlines fix, as intended.
+- **Coastline threshold:** kept at 100 MB or 2 minutes (see the spec's "Coastline queries"). Accurate coastlines can take minutes when Overpass is busy, beyond the intent's "about a minute"; the player opts into that.
+- **Still to do by hand:** import the sample regions in OpenTTD with the recommended `H` and play them, and import the Phase 1 test images.
+
 ## Deferred
 
 - **Caching downloaded tiles** across runs (for example with the Cache API), so moving the box slightly doesn't download everything again.
@@ -215,6 +225,4 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 
 ## Open questions that affect this plan
 
-These come from [spec.md](spec.md):
-
-- **The recommended `H` formula** affects Phases 6 and 9. Phase 6 sets up the formula's shape. Phase 9 fixes its constants.
+None left. The recommended `H` formula was settled in Phase 9. Confirming OpenTTD's behaviour in-game (Phase 1) is still open, but it doesn't block any phase.

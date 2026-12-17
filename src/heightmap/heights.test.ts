@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   EXAGGERATION,
+  fixSlopes,
   H_MAX,
   H_MIN,
+  importHeights,
   landRange,
+  MAX_TRIMMED_SHARE,
   recommendedHeight,
+  scaleLimit,
   seaFromElevation,
   toGrey,
+  trimmedShare,
 } from './heights'
 
 const land = (n: number) => new Uint8Array(n)
@@ -68,31 +73,111 @@ describe('landRange', () => {
   })
 })
 
-describe('recommendedHeight', () => {
+describe('scaleLimit', () => {
   it('is true-scale levels times the exaggeration', () => {
     // 1,000 m of relief on 100 m tiles: 20 levels at true scale.
-    expect(recommendedHeight([0, 1000], land(2), 100)).toBe(20 * EXAGGERATION)
+    expect(scaleLimit([0, 1000], land(2), 100)).toBe(20 * EXAGGERATION)
   })
 
   it('never goes below the minimum for flat land', () => {
     // A polder landscape: 10 m of relief on 160 m tiles.
-    expect(recommendedHeight([-5, 5], land(2), 160)).toBe(H_MIN)
-    expect(recommendedHeight([3, 3], land(2), 160)).toBe(H_MIN)
+    expect(scaleLimit([-5, 5], land(2), 160)).toBe(H_MIN)
+    expect(scaleLimit([3, 3], land(2), 160)).toBe(H_MIN)
   })
 
   it('is capped at OpenTTD’s limit', () => {
-    expect(recommendedHeight([0, 8000], land(2), 30)).toBe(H_MAX)
+    expect(scaleLimit([0, 8000], land(2), 30)).toBe(H_MAX)
   })
 
   it('ignores the sea’s depth', () => {
-    expect(recommendedHeight([-4000, 0, 1000], [1, 0, 0], 100)).toBe(20 * EXAGGERATION)
+    expect(scaleLimit([-4000, 0, 1000], [1, 0, 0], 100)).toBe(20 * EXAGGERATION)
   })
 
   it('falls back to the minimum when there is no land', () => {
-    expect(recommendedHeight([-100], [1], 100)).toBe(H_MIN)
+    expect(scaleLimit([-100], [1], 100)).toBe(H_MIN)
   })
 
   it('rejects an invalid tile size', () => {
-    expect(() => recommendedHeight([0], land(1), 0)).toThrow(/Invalid tile size/)
+    expect(() => scaleLimit([0], land(1), 0)).toThrow(/Invalid tile size/)
+  })
+})
+
+describe('importHeights', () => {
+  it('rotates counter clockwise and scales grey like OpenTTD', () => {
+    // Pixels [0, 1, 255] in one row become tiles [255, 1, 0] reversed: x = width − 1 − column.
+    expect([...importHeights([0, 1, 255], 3, 1, 30)]).toEqual([30, 1, 0])
+    // 1 + (128 − 1) × 30 / 255 = 15.9, rounded down.
+    expect([...importHeights([128, 0, 0, 128], 2, 2, 30)]).toEqual([0, 15, 15, 0])
+  })
+})
+
+describe('fixSlopes', () => {
+  it('lowers a spike to one above its neighbours', () => {
+    const t = Uint8Array.from([0, 5, 0])
+    fixSlopes(t, 3, 1)
+    expect([...t]).toEqual([0, 1, 0])
+  })
+
+  it('turns a cliff into a ramp, scanning back from the far side', () => {
+    const t = Uint8Array.from([5, 5, 0])
+    fixSlopes(t, 3, 1)
+    expect([...t]).toEqual([2, 1, 0])
+  })
+
+  it('leaves slopes of one level per tile alone', () => {
+    const t = Uint8Array.from([0, 1, 2, 1, 2, 3])
+    fixSlopes(t, 3, 2)
+    expect([...t]).toEqual([0, 1, 2, 1, 2, 3])
+  })
+})
+
+describe('trimmedShare', () => {
+  it('counts the land tiles slope fixing lowers', () => {
+    // One spike among four land tiles; the sea tile is not counted.
+    expect(trimmedShare([0, 1, 255, 1, 1], 5, 1, 30)).toBe(1 / 4)
+    expect(trimmedShare([1, 2, 3, 4], 4, 1, 255)).toBe(0)
+    expect(trimmedShare([0, 0], 2, 1, 255)).toBe(0)
+  })
+})
+
+describe('recommendedHeight', () => {
+  const size = 64
+  /** A ramp rising 8 grey values per column, with elevations of 10 m per grey value. */
+  const ramp = Uint8Array.from({ length: size * size }, (_, k) => 1 + Math.min(254, (k % size) * 8))
+  const input = (grey: Uint8Array, metresPerTile: number) => ({
+    elevations: Float32Array.from(grey, (g) => g * 10),
+    sea: new Uint8Array(grey.length),
+    grey,
+    width: size,
+    height: size,
+    metresPerTile,
+  })
+
+  it('stops where slope fixing would lower more than the allowed share of land', () => {
+    const peak = recommendedHeight(input(ramp, 100))
+    expect(peak).toBeLessThan(
+      scaleLimit(
+        input(ramp, 100).elevations,
+        ramp.map(() => 0),
+        100,
+      ),
+    )
+    expect(trimmedShare(ramp, size, size, peak)).toBeLessThanOrEqual(MAX_TRIMMED_SHARE)
+    expect(trimmedShare(ramp, size, size, peak + 1)).toBeGreaterThan(MAX_TRIMMED_SHARE)
+  })
+
+  it('keeps to the scale limit on gentle terrain', () => {
+    // 2,540 m of relief on 4 km tiles: 1.27 levels at true scale, so the minimum.
+    expect(recommendedHeight(input(ramp, 4000))).toBe(H_MIN)
+  })
+
+  it('never goes below the minimum, even on terrain too steep for it', () => {
+    const cliff = Uint8Array.from({ length: size * size }, (_, k) => (k % size < 32 ? 1 : 255))
+    expect(trimmedShare(cliff, size, size, H_MIN)).toBeGreaterThan(MAX_TRIMMED_SHARE)
+    expect(recommendedHeight(input(cliff, 10))).toBe(H_MIN)
+  })
+
+  it('rejects grey values that do not match the map size', () => {
+    expect(() => recommendedHeight({ ...input(ramp, 100), width: 32 })).toThrow(/grey values/)
   })
 })

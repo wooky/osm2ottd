@@ -29,8 +29,16 @@ export function seaFromElevation(elevations: ArrayLike<number>): Uint8Array {
 export const H_MIN = 16
 /** OpenTTD's limit for Highest peak. */
 export const H_MAX = 255
-/** Vertical exaggeration over true scale. Tuned in Phase 9. */
+/**
+ * Most vertical exaggeration over true scale. Only gentle terrain reaches it; in hills and
+ * mountains `MAX_TRIMMED_SHARE` decides first.
+ */
 export const EXAGGERATION = 2
+/**
+ * Most of the land OpenTTD may lower when it fixes slopes, at the recommended Highest peak. Above
+ * about this, its slope fixing draws straight ramps and streaks over steep terrain (Phase 9).
+ */
+export const MAX_TRIMMED_SHARE = 0.1
 /** An OpenTTD height level is half a tile's width. */
 const LEVELS_PER_TILE_WIDTH = 2
 
@@ -78,10 +86,10 @@ export function toGrey(elevations: ArrayLike<number>, sea: ArrayLike<number>): U
 }
 
 /**
- * Recommended Highest peak: the land's relief at true scale in height levels
- * (2 × relief / metres per tile), times `EXAGGERATION`, rounded and clamped to [H_MIN, H_MAX].
+ * Highest peak at most `EXAGGERATION` times true scale: the land's relief in height levels
+ * (2 × relief / metres per tile) times `EXAGGERATION`, rounded and clamped to [H_MIN, H_MAX].
  */
-export function recommendedHeight(
+export function scaleLimit(
   elevations: ArrayLike<number>,
   sea: ArrayLike<number>,
   metresPerTile: number,
@@ -91,4 +99,101 @@ export function recommendedHeight(
   if (!range) return H_MIN
   const levels = (LEVELS_PER_TILE_WIDTH * (range.max - range.min)) / metresPerTile
   return Math.min(H_MAX, Math.max(H_MIN, Math.round(levels * EXAGGERATION)))
+}
+
+/**
+ * Tile heights as OpenTTD 15.3 imports the image (`GrayscaleToMapHeights`): rotated counter
+ * clockwise, so pixel (c, r) becomes tile (width − 1 − c, r), stored as `tiles[y * width + x]`.
+ * Grey 0 is height 0 (sea); grey g ≥ 1 is 1 + (g − 1) × peak / 255, rounded down.
+ */
+export function importHeights(
+  grey: ArrayLike<number>,
+  width: number,
+  height: number,
+  peak: number,
+  out = new Uint8Array(width * height),
+): Uint8Array {
+  const level = new Uint8Array(256)
+  for (let g = 1; g < 256; g++) level[g] = 1 + Math.floor(((g - 1) * peak) / 255)
+  for (let y = 0; y < height; y++) {
+    const row = y * width
+    for (let x = 0; x < width; x++) out[row + x] = level[grey[row + width - 1 - x]]
+  }
+  return out
+}
+
+/**
+ * OpenTTD 15.3's `FixSlopes`, in place: two scans that lower any tile standing 2 or more levels
+ * above the lower of its two already-scanned neighbours to 1 above it.
+ */
+export function fixSlopes(tiles: Uint8Array, width: number, height: number): void {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let low = 255
+      if (x > 0) low = tiles[y * width + x - 1]
+      if (y > 0) low = Math.min(low, tiles[(y - 1) * width + x])
+      if (tiles[y * width + x] >= low + 2) tiles[y * width + x] = low + 1
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      let low = 255
+      if (x < width - 1) low = tiles[y * width + x + 1]
+      if (y < height - 1) low = Math.min(low, tiles[(y + 1) * width + x])
+      if (tiles[y * width + x] >= low + 2) tiles[y * width + x] = low + 1
+    }
+  }
+}
+
+/** Share of land tiles that OpenTTD's slope fixing lowers when the image is imported at `peak`. */
+export function trimmedShare(
+  grey: ArrayLike<number>,
+  width: number,
+  height: number,
+  peak: number,
+  scratch = { wanted: new Uint8Array(width * height), fixed: new Uint8Array(width * height) },
+): number {
+  const { wanted, fixed } = scratch
+  importHeights(grey, width, height, peak, wanted)
+  fixed.set(wanted)
+  fixSlopes(fixed, width, height)
+  let land = 0
+  let lowered = 0
+  for (let k = 0; k < wanted.length; k++) {
+    if (!wanted[k]) continue
+    land++
+    if (fixed[k] < wanted[k]) lowered++
+  }
+  return land ? lowered / land : 0
+}
+
+/**
+ * Recommended Highest peak: the highest value, up to `scaleLimit`, at which OpenTTD's slope fixing
+ * lowers at most `MAX_TRIMMED_SHARE` of the land, and never below H_MIN. Found by bisection,
+ * simulating the import at each step.
+ */
+export function recommendedHeight(input: {
+  elevations: ArrayLike<number>
+  sea: ArrayLike<number>
+  grey: ArrayLike<number>
+  width: number
+  height: number
+  metresPerTile: number
+}): number {
+  const { grey, width, height } = input
+  if (grey.length !== width * height) {
+    throw new Error(`${grey.length} grey values for ${width}×${height} tiles`)
+  }
+  const scratch = { wanted: new Uint8Array(grey.length), fixed: new Uint8Array(grey.length) }
+  const ok = (peak: number) => trimmedShare(grey, width, height, peak, scratch) <= MAX_TRIMMED_SHARE
+  let hi = scaleLimit(input.elevations, input.sea, input.metresPerTile)
+  if (hi <= H_MIN || ok(hi)) return hi
+  // Invariant: lo passes (or is the floor), hi fails.
+  let lo = H_MIN
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (ok(mid)) lo = mid
+    else hi = mid
+  }
+  return lo
 }

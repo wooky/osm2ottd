@@ -30,7 +30,10 @@ export const MAX_PIECE_DEGREES = 2
  */
 export const BYTES_PER_WAY = 1730
 export const SECONDS_PER_WAY = 38 / 30684
-/** Above either, the player is asked before the download starts. Tuned in Phase 9. */
+/**
+ * Above either, the player is asked before the download starts. Kept in Phase 9: a whole fjord box
+ * (about 50–60 MB) stays below it. The server's queue time can't be estimated.
+ */
 export const CONFIRM_ABOVE_MB = 100
 export const CONFIRM_ABOVE_SECONDS = 120
 

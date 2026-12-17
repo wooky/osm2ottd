@@ -160,7 +160,14 @@ export async function generateHeightmap(
   progress('heights', 0, 1)
   const grey = toGrey(elevations, sea)
   const { metresPerTile } = realWorldSize(request.bounds, grid.width, grid.height)
-  const highestPeak = recommendedHeight(elevations, sea, metresPerTile)
+  const highestPeak = recommendedHeight({
+    elevations,
+    sea,
+    grey,
+    width: grid.width,
+    height: grid.height,
+    metresPerTile,
+  })
   progress('heights', 1, 1)
 
   // Encode.
