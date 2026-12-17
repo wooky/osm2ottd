@@ -191,7 +191,7 @@ Requirements, from the intent:
 ## User interface
 
 - **Accurate coastlines** is a checkbox in the top bar, off by default and kept in the URL like the other settings. Its tooltip says it uses OpenStreetMap coastlines to tell sea from land: slower, but right for low coasts, polders and land below sea level, while without it everything at or below 0 m becomes sea.
-- **Generate** (in the top bar) starts the pipeline and opens a panel over the map with:
+- **Generate heightmap** (in the top bar's Generate menu) starts the pipeline and opens a panel over the map with:
   - the current stage and progress, for example "Downloading elevation: 37 of 120 tiles";
   - while a download is being retried, why and when, for example "Coastline data: the server is busy. Trying again in 4 s (attempt 3 of 3).";
   - a **Cancel** button.
@@ -199,7 +199,7 @@ Requirements, from the intent:
 - **Large coastal box:** if the size check says the coastline download will be large, the panel says so before downloading it. For example: "This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes." It offers **Continue** and **Cancel**. Nothing large is downloaded until the player agrees.
 - **On failure,** the panel shows what went wrong and a **Try again** button. A failed run downloads nothing.
 - **Overpass busy** after three attempts: the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
-- **While generating,** the selection and settings can still be changed, but the run continues with the request it started with. Pressing Generate again asks whether to cancel the current run.
+- **While generating,** the selection and settings can still be changed, but the run continues with the request it started with. Choosing Generate heightmap again asks whether to cancel the current run.
 
 ## Out of scope
 

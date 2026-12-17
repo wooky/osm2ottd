@@ -1,40 +1,117 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
+import { Generation } from '../generate/generation.svelte'
 import { Selection } from '../state/selection.svelte'
 import WithSelection from '../test/WithSelection.svelte'
-import GenerateButton from './GenerateButton.svelte'
+import GenerateButton, { GENERATE_OPTIONS } from './GenerateButton.svelte'
 
-function setup(selection: Selection) {
+function setup(selection: Selection, props: Record<string, unknown> = {}) {
   const onGenerate = vi.fn()
-  render(WithSelection, { selection, component: GenerateButton, componentProps: { onGenerate } })
+  render(WithSelection, {
+    selection,
+    component: GenerateButton,
+    componentProps: { onGenerate, ...props },
+  })
   return onGenerate
 }
 
-const button = () => screen.getByRole('button', { name: 'Generate' })
+function placed() {
+  const selection = new Selection()
+  selection.initialize({ north: 60, south: 35, east: 30, west: -10 })
+  return selection
+}
+
+const toggle = () => screen.getByRole('button', { name: 'Generate' })
+const item = (name: RegExp) => screen.getByRole('menuitem', { name })
 
 describe('GenerateButton', () => {
   it('is disabled, with the reason, until the box is placed', async () => {
     const selection = new Selection()
     setup(selection)
-    expect(button()).toBeDisabled()
-    expect(button()).toHaveAttribute('title', expect.stringMatching(/Place the selection box/))
+    expect(toggle()).toBeDisabled()
+    expect(toggle()).toHaveAttribute('title', expect.stringMatching(/Place the selection box/))
 
     selection.initialize({ north: 60, south: 35, east: 30, west: -10 })
-    await vi.waitFor(() => expect(button()).toBeEnabled())
-    expect(button()).not.toHaveAttribute('title')
+    await vi.waitFor(() => expect(toggle()).toBeEnabled())
+    expect(toggle()).not.toHaveAttribute('title')
   })
 
-  it('sends the request for the current selection', async () => {
-    const selection = new Selection()
-    selection.initialize({ north: 60, south: 35, east: 30, west: -10 })
+  it('opens a menu with the three outputs, the unbuilt ones disabled', async () => {
+    setup(placed())
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false')
+
+    await fireEvent.click(toggle())
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    const items = screen.getAllByRole('menuitem')
+    expect(items.map((i) => i.querySelector('.label')?.textContent?.trim())).toEqual([
+      'Generate heightmap',
+      'Generate town JSON coming soon',
+      'Generate scenario coming soon',
+    ])
+    expect(item(/^Generate heightmap/)).toBeEnabled()
+    expect(item(/^Generate town JSON/)).toBeDisabled()
+    expect(item(/^Generate scenario/)).toBeDisabled()
+    expect(item(/^Generate heightmap/)).toHaveFocus()
+  })
+
+  it('sends the request for the current selection and closes', async () => {
+    const selection = placed()
     selection.setDimensions(1024, 512)
     const onGenerate = setup(selection)
 
-    await fireEvent.click(button())
+    await fireEvent.click(toggle())
+    await fireEvent.click(item(/^Generate heightmap/))
     expect(onGenerate).toHaveBeenCalledOnce()
-    const request = onGenerate.mock.calls[0][0]
+    const [kind, request] = onGenerate.mock.calls[0]
+    expect(kind).toBe('heightmap')
     expect(request.map).toEqual({ width: 1024, height: 512 })
     expect(request.bounds).toEqual(selection.bounds)
     expect(Object.keys(request.features)).toEqual(['towns', 'roads', 'water'])
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(toggle()).toHaveFocus()
+  })
+
+  it('passes the kind of a supported item', async () => {
+    const options = GENERATE_OPTIONS.map((o) => ({ ...o, supported: true }))
+    const onGenerate = setup(placed(), { options })
+    await fireEvent.click(toggle())
+    await fireEvent.click(item(/^Generate scenario/))
+    expect(onGenerate.mock.calls[0][0]).toBe('scenario')
+  })
+
+  it('moves between enabled items with the arrow keys and closes on Escape', async () => {
+    const options = GENERATE_OPTIONS.map((o) => ({ ...o, supported: o.kind !== 'towns' }))
+    setup(placed(), { options })
+    await fireEvent.keyDown(toggle(), { key: 'ArrowDown' })
+    await vi.waitFor(() => expect(item(/^Generate heightmap/)).toHaveFocus())
+    await fireEvent.keyDown(item(/^Generate heightmap/), { key: 'ArrowDown' })
+    expect(item(/^Generate scenario/)).toHaveFocus()
+    await fireEvent.keyDown(item(/^Generate scenario/), { key: 'ArrowDown' })
+    expect(item(/^Generate heightmap/)).toHaveFocus()
+    await fireEvent.keyDown(item(/^Generate heightmap/), { key: 'ArrowUp' })
+    expect(item(/^Generate scenario/)).toHaveFocus()
+
+    await fireEvent.keyDown(item(/^Generate scenario/), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(toggle()).toHaveFocus()
+  })
+
+  it('closes when clicking outside', async () => {
+    setup(placed())
+    await fireEvent.click(toggle())
+    await fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('starts a heightmap run by default', async () => {
+    const selection = placed()
+    const generation = new Generation({ startRun: () => ({ confirm: vi.fn(), cancel: vi.fn() }) })
+    const start = vi.spyOn(generation, 'start')
+    render(WithSelection, { selection, generation, component: GenerateButton })
+    await fireEvent.click(toggle())
+    await fireEvent.click(item(/^Generate heightmap/))
+    expect(start).toHaveBeenCalledOnce()
+    expect(start.mock.calls[0][0].bounds).toEqual(selection.bounds)
   })
 })

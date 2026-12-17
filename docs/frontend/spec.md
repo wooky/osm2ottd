@@ -10,7 +10,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 ┌──────────────────────────────────────────────────────────────┐
 │ Configuration bar                                            │
 │ [Width▾] [Height▾] [Features▾] [Accurate coastlines ☐]       │
-│ [Grid ☑] [Search…] [Generate]                                │
+│ [Grid ☑] [Search…] [Generate ▾]                              │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │                 OpenStreetMap (fills the rest)               │
@@ -48,7 +48,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
-| Generate | button | Starts the conversion. Disabled until a selection exists |
+| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (currently town JSON and scenario). The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
 
 Heightmap settings will be added to this bar later, as the conversion features are built.
 
