@@ -189,6 +189,13 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 
 **Done when** Generate in `npm run dev` produces a heightmap for a real box, Cancel stops the downloads, and a failed tile shows an error and downloads nothing.
 
+**Status:** built and tested in jsdom. The browser check above is still to do.
+- **Pipeline order:** plan, coastline size check (asking the player if large), coastline download, elevation download, classify, heights, encode. Coastlines go before elevation, so a busy Overpass fails the run before any elevation is downloaded.
+- **Protocol** (`heightmap/protocol.ts`): one worker per run. Cancel terminates it, which also aborts its downloads. The worker asks the page about a large download and waits for the answer. Retries are reported (`fetchWithRetry`'s `onRetry`), so the panel can say "busy, trying again in 4 s (attempt 2 of 3)". During coastline stages it also notes that the server can be slow.
+- **Run state** (`generate/generation.svelte.ts`): the class `Generation` takes the run factory as a dependency (`startWorkerRun` in the app, fakes in tests). Reports from a cancelled or replaced run are ignored. The preview's object URL is released when the panel closes or a new run starts.
+- **PNG metadata:** `Title`, `Software` (`osm2ottd <version>`), `Description` (import settings), `Copyright` (attribution), and `osm2ottd request` (the request as JSON).
+- **Stub:** `generate/stub.ts` is removed. `GenerateButton` still accepts an `onGenerate` prop, which its tests use.
+
 ### 9. Tune and check end to end
 
 - Generate the spec's sample regions (Netherlands, Alps, Norwegian fjords, Himalaya) at a few map sizes and import them in OpenTTD with the recommended `H`.

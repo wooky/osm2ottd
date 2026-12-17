@@ -6,7 +6,7 @@
  * them before the next piece downloads.
  */
 import { fromMercator, type LatLng } from '../../geo/mercator'
-import { FetchError, fetchWithRetry, type FetchDeps } from '../fetch'
+import { FetchError, fetchWithRetry, type FetchDeps, type RetryInfo } from '../fetch'
 import type { MapGrid } from '../tiles'
 
 export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
@@ -141,7 +141,7 @@ export interface CoastlineSource {
 }
 
 export function createOverpassSource(
-  opts: { deps?: FetchDeps; url?: string } = {},
+  opts: { deps?: FetchDeps; url?: string; onRetry?: (info: RetryInfo) => void } = {},
 ): CoastlineSource {
   const url = opts.url ?? OVERPASS_URL
 
@@ -158,6 +158,7 @@ export function createOverpassSource(
         retryDelaysMs: OVERPASS_RETRY_DELAYS_MS,
         busyStatuses: OVERPASS_BUSY_STATUSES,
         busyMessage: OVERPASS_BUSY_MESSAGE,
+        onRetry: opts.onRetry,
         signal,
         deps: opts.deps,
       },

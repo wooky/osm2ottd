@@ -40,7 +40,7 @@ The frontend is designed in `docs/frontend/`. Read these before working on it:
 
 Geometry conventions (`src/geo/`): box math runs in normalized Web Mercator space (x, y ∈ [0, 1], y grows southward), so the aspect ratios and sizes there match what's on screen. Aspect = tiles wide / tiles high. Longitudes are kept unwrapped like Leaflet's (`west < east`, either may be beyond ±180), so boxes can cross the antimeridian.
 
-All ten phases of the frontend plan are built. The frontend ends at `GenerateRequest` (`src/generate/request.ts`). The Generate button currently calls `generateStub`, which logs the request and downloads it as JSON. The conversion pipeline replaces that stub. Items still open are in the plan's "Deferred" section and the spec's "Open questions".
+All ten phases of the frontend plan are built. The frontend ends at `GenerateRequest` (`src/generate/request.ts`). The Generate button starts a heightmap run (`src/generate/generation.svelte.ts`): the pipeline (`src/heightmap/pipeline.ts`) runs in a Web Worker (`src/heightmap/worker.ts`, one per run, terminated to cancel), and `GeneratePanel.svelte` shows progress, the result and import instructions. `__APP_VERSION__` (from package.json, defined in `vite.config.ts`) goes into the PNG metadata. Items still open are in the plan's "Deferred" section and the spec's "Open questions".
 
 The heightmap step (the first part of the conversion pipeline) is designed in `docs/heightmap/` (`intent.md`, `spec.md`, `plan.md`) and is being built phase by phase; the plan marks each phase's status. In short: the pipeline's stages are pure TypeScript in `src/heightmap/`, data sources sit behind adapters, everything runs in a Web Worker, and the heightmap ignores `features`, which are only for scenarios.
 

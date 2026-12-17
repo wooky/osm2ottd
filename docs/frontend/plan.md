@@ -7,7 +7,7 @@ This is the order for building what [spec.md](spec.md) describes. Each phase end
 - **Keep the geometry pure.** Bounds math, resizing that keeps the aspect ratio, grid spacing, and real-world distances live in plain TypeScript functions with no Svelte or Leaflet. Most of the logic that can go wrong is here, and it is easy to unit test.
 - **Keep components thin.** Components turn user input into state updates and turn state into pixels. The map overlay and the configuration bar never talk to each other directly. Both go through the selection state.
 - **Let Leaflet handle live dragging.** While the user drags or resizes the box, the box and grid update through Leaflet directly. The new bounds are written to the selection state when the drag ends, or at most a few times a second during it, not on every mouse movement. This keeps dragging smooth, and the rest of the app only reacts to settled positions.
-- **Treat conversion as a boundary.** The frontend's job ends when it produces a `GenerateRequest` object. The conversion pipeline is a separate piece of work, so Generate calls a stub until that pipeline exists.
+- **Treat conversion as a boundary.** The frontend's job ends when it produces a `GenerateRequest` object. The conversion pipeline is a separate piece of work, so Generate called a stub until that pipeline existed. It now starts a heightmap run (see `docs/heightmap/plan.md`).
 
 ## Stack
 
@@ -29,7 +29,7 @@ src/
   state/      selection store (.svelte.ts), types, update functions, URL sync
   map/        Leaflet map, selection box, grid overlay
   config/     configuration bar and its controls
-  generate/   GenerateRequest type and conversion stub
+  generate/   GenerateRequest type, and (since the heightmap step) the run state and its panel
 ```
 
 ## Phases

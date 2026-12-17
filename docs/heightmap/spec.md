@@ -165,6 +165,7 @@ Requirements, from the intent:
 
 - **Generate** (in the top bar) starts the pipeline and opens a panel over the map with:
   - the current stage and progress, for example "Downloading elevation: 37 of 120 tiles";
+  - while a download is being retried, why and when, for example "Coastline data: the server is busy. Trying again in 4 s (attempt 3 of 3).";
   - a **Cancel** button.
 - **On success,** the panel shows a preview of the heightmap, starts the download, and shows the import instructions.
 - **Large coastal box:** if the size check says the coastline download will be large, the panel says so before downloading it. For example: "This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes." It offers **Continue** and **Cancel**. Nothing large is downloaded until the player agrees.

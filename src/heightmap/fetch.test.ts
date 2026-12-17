@@ -32,6 +32,18 @@ describe('fetchWithRetry', () => {
     expect(d.sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 1000])
   })
 
+  it('reports each retry before waiting', async () => {
+    const d = deps([status(503), new TypeError('offline'), ok()])
+    const onRetry = vi.fn()
+    await fetchWithRetry('u', {}, { ...opts, deps: d, onRetry })
+    expect(
+      onRetry.mock.calls.map(([i]) => [i.attempt, i.attempts, i.delayMs, i.error.kind]),
+    ).toEqual([
+      [1, 3, 500, 'http'],
+      [2, 3, 1000, 'network'],
+    ])
+  })
+
   it('fails with the last error once the retries are used up', async () => {
     const d = deps([status(500), status(500), status(503)])
     await expect(fetchWithRetry('u', {}, { ...opts, deps: d })).rejects.toMatchObject({

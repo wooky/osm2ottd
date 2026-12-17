@@ -73,8 +73,19 @@ export interface RetryOptions {
    */
   busyStatuses?: readonly number[]
   busyMessage?: string
+  /** Called before each wait, so the player can see the run is retrying, not stuck. */
+  onRetry?: (info: RetryInfo) => void
   signal?: AbortSignal
   deps?: FetchDeps
+}
+
+export interface RetryInfo {
+  source: string
+  /** The attempt that just failed, from 1. */
+  attempt: number
+  attempts: number
+  delayMs: number
+  error: FetchError
 }
 
 /**
@@ -122,6 +133,13 @@ export async function fetchWithRetry(
       )
     }
     if (attempt >= opts.retryDelaysMs.length) throw failure
+    opts.onRetry?.({
+      source,
+      attempt: attempt + 1,
+      attempts: opts.retryDelaysMs.length + 1,
+      delayMs: opts.retryDelaysMs[attempt],
+      error: failure,
+    })
     try {
       await deps.sleep(opts.retryDelaysMs[attempt], signal)
     } catch {
