@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>osm2ottd: data source check</title>
+    <style>
+      body {
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        margin: 2rem;
+        max-width: 50rem;
+      }
+      pre {
+        background: #f4f4f4;
+        padding: 0.75rem;
+        white-space: pre-wrap;
+      }
+      .pass {
+        color: #2b8a3e;
+        font-weight: 600;
+      }
+      .fail {
+        color: #c92a2a;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Data source check (development only)</h1>
+    <p>
+      Checks the heightmap pipeline's data sources from a real browser. Served by
+      <code>npm run dev</code> only; not part of the production build.
+    </p>
+    <h2>Elevation (Terrain Tiles)</h2>
+    <p>
+      Downloads tile 10/525/337 and decodes it with the browser's image decoder, then compares the
+      values with ones decoded outside the browser.
+    </p>
+    <button id="terrarium">Check Terrarium</button>
+    <pre id="terrarium-out"></pre>
+    <h2>Coastlines (Overpass API)</h2>
+    <p>
+      Counts and downloads the coastline of a small box near Haarlem, classifies it, and looks for
+      coastlines within 20 km of the Dead Sea.
+    </p>
+    <button id="overpass">Check Overpass</button>
+    <pre id="overpass-out"></pre>
+    <script type="module" src="/src/dev/sources.ts"></script>
+  </body>
+</html>

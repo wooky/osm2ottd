@@ -33,7 +33,7 @@ src/
     coastline.ts    coastline segments to a sea mask (crossings, fallback)
     heights.ts      grey values and recommended H
     png.ts          8-bit greyscale PNG with text chunks
-    fetch.ts        limited concurrency, retries, abort
+    fetch.ts        limited concurrency, retries, abort, FetchError
     sources/        ElevationSource (Terrarium) and CoastlineSource (Overpass)
     pipeline.ts     runs the stages, reports progress, honours an AbortSignal
     worker.ts       Web Worker entry: messages in, pipeline, messages out
@@ -159,6 +159,24 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 **Done when** the tests pass, and from a dev page:
 - both adapters fetch real data;
 - a decoded Terrarium tile matches the values decoded outside the browser.
+
+**Status:** done. Browser checks (December 2026):
+- **Terrarium:** PASS. The browser decodes tile 10/525/337 exactly as Pillow does.
+- **Overpass:**
+  - The Haarlem box downloaded from the browser and classified correctly (sea in the west, 49%).
+  - A 2-way download took 45 s: the server was queueing requests, which the size estimate can't predict.
+  - The following Dead Sea query got 502 and showed the busy message, as designed.
+- **Files:**
+  - `heightmap/fetch.ts`: `FetchError` with a kind (`busy`, `http`, `network`, `aborted`, `invalid`), `fetchWithRetry` and `runLimited`.
+  - `heightmap/sources/terrarium.ts`: `createTerrariumSource`, with PNG decoding injected (browser: `createImageBitmap` and `OffscreenCanvas`).
+  - `heightmap/sources/overpass.ts`: `coastlinePieces`, the queries, `createOverpassSource` (`estimate`, `fetchPieces`, `nearest`) and `needsConfirmation`.
+- **Size estimate:** one `out count` query over the union of all pieces, so ways shared by two pieces are counted once. The constants come from the western Norway measurement.
+- **Overpass errors:** an answer whose `remark` reports an error (timeout, memory) fails as "too large for the server".
+- **Live Overpass from Node:** it rejects Node's default `User-Agent` with 406, as it does curl's. With a generic one it answered 502 "at capacity" on every try (even `/api/status`), so the busy path was exercised live but a full download wasn't.
+- **Dev page:** `dev/sources.html` (open `/dev/sources.html` under `npm run dev`) runs both checks in a real browser:
+  - The Terrarium check compares tile 10/525/337 with values decoded by Python and Pillow.
+  - The Overpass check downloads a small Haarlem box, prints its sea mask, and expects no coastline within 20 km of the Dead Sea.
+  - The page isn't part of the production build.
 
 ### 8. Pipeline, worker and UI
 

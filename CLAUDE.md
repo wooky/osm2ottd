@@ -44,6 +44,8 @@ All ten phases of the frontend plan are built. The frontend ends at `GenerateReq
 
 The heightmap step (the first part of the conversion pipeline) is designed in `docs/heightmap/` (`intent.md`, `spec.md`, `plan.md`) and is being built phase by phase; the plan marks each phase's status. In short: the pipeline's stages are pure TypeScript in `src/heightmap/`, data sources sit behind adapters, everything runs in a Web Worker, and the heightmap ignores `features`, which are only for scenarios.
 
+`dev/sources.html` is a development-only page (open `/dev/sources.html` under `npm run dev`) that checks the heightmap data sources from a real browser. Vite's production build only includes `index.html`. Overpass rejects Node's and curl's default `User-Agent` with 406, so scripts that query it need their own.
+
 When a plan phase is finished, keep these docs in step with what was actually built.
 
 ## License

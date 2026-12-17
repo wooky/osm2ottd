@@ -1,0 +1,211 @@
+/**
+ * OSM coastlines from the Overpass API. See docs/heightmap/spec.md, "Coastline queries".
+ *
+ * Queries run one at a time (Overpass gives each client only a couple of slots), and each piece's
+ * ways are handed over as soon as it arrives, so the caller can turn them into crossings and drop
+ * them before the next piece downloads.
+ */
+import { fromMercator, type LatLng } from '../../geo/mercator'
+import { FetchError, fetchWithRetry, type FetchDeps } from '../fetch'
+import type { MapGrid } from '../tiles'
+
+export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
+export const OVERPASS_ATTRIBUTION =
+  'Coastline data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright), via the Overpass API.'
+export const OVERPASS_BUSY_STATUSES = [429, 502, 504] as const
+export const OVERPASS_BUSY_MESSAGE =
+  'The OpenStreetMap coastline server is busy right now. Try again in a moment.'
+export const OVERPASS_RETRY_DELAYS_MS = [1000, 2000] as const
+const SOURCE = 'Coastline data'
+
+/** Tiles of padding around the box, so coastlines just outside still give crossings. */
+export const COASTLINE_PAD_TILES = 2
+/** Largest piece, in degrees on each side. */
+export const MAX_PIECE_DEGREES = 2
+
+/**
+ * Download cost per coastline way, measured on western Norway (December 2026): 30,684 ways,
+ * about 53 MB without tags, 38 s.
+ */
+export const BYTES_PER_WAY = 1730
+export const SECONDS_PER_WAY = 38 / 30684
+/** Above either, the player is asked before the download starts. Tuned in Phase 9. */
+export const CONFIRM_ABOVE_MB = 100
+export const CONFIRM_ABOVE_SECONDS = 120
+
+/** A query box in degrees, with longitudes in [-180, 180]. */
+export interface QueryBox {
+  south: number
+  west: number
+  north: number
+  east: number
+}
+
+export interface CoastlineEstimate {
+  ways: number
+  megabytes: number
+  seconds: number
+}
+
+export function needsConfirmation(estimate: CoastlineEstimate): boolean {
+  return estimate.megabytes > CONFIRM_ABOVE_MB || estimate.seconds > CONFIRM_ABOVE_SECONDS
+}
+
+/** Split [from, to] into at most `max`-sized equal steps. */
+function split(from: number, to: number, max: number): [number, number][] {
+  const n = Math.max(1, Math.ceil((to - from) / max - 1e-9))
+  return Array.from({ length: n }, (_, i) => [
+    from + ((to - from) * i) / n,
+    i === n - 1 ? to : from + ((to - from) * (i + 1)) / n,
+  ])
+}
+
+/**
+ * The query boxes for a map: the box padded by `COASTLINE_PAD_TILES`, cut at ±180° into pieces
+ * within the world, then into pieces of at most `MAX_PIECE_DEGREES` on each side. Ordered north
+ * to south, then west to east.
+ */
+export function coastlinePieces(grid: MapGrid): QueryBox[] {
+  const padX = COASTLINE_PAD_TILES * grid.tileWidth
+  const padY = COASTLINE_PAD_TILES * grid.tileHeight
+  const padded = fromMercator({
+    left: grid.rect.left - padX,
+    right: grid.rect.right + padX,
+    top: Math.max(0, grid.rect.top - padY),
+    bottom: Math.min(1, grid.rect.bottom + padY),
+  })
+
+  // Longitude ranges within [-180, 180], one per world copy the unwrapped box touches.
+  const lngRanges: [number, number][] = []
+  const firstCopy = Math.floor((padded.west + 180) / 360)
+  const lastCopy = Math.floor((padded.east + 180) / 360 - 1e-12)
+  for (let k = firstCopy; k <= lastCopy; k++) {
+    const west = Math.max(padded.west, -180 + 360 * k) - 360 * k
+    const east = Math.min(padded.east, 180 + 360 * k) - 360 * k
+    if (east > west) lngRanges.push([west, east])
+  }
+
+  const pieces: QueryBox[] = []
+  // North to south: split() steps down when given a negative size.
+  for (const [north, south] of split(padded.north, padded.south, -MAX_PIECE_DEGREES)) {
+    for (const [lngFrom, lngTo] of lngRanges) {
+      for (const [west, east] of split(lngFrom, lngTo, MAX_PIECE_DEGREES)) {
+        pieces.push({ south, west, north, east })
+      }
+    }
+  }
+  return pieces
+}
+
+const fmt = (n: number) => String(Math.round(n * 1e7) / 1e7)
+const bbox = (b: QueryBox) => `(${fmt(b.south)},${fmt(b.west)},${fmt(b.north)},${fmt(b.east)})`
+const COASTLINE = 'way["natural"="coastline"]'
+
+export function coastlineQuery(piece: QueryBox): string {
+  return `[out:json][timeout:180];${COASTLINE}${bbox(piece)};out skel geom;`
+}
+
+export function countQuery(pieces: readonly QueryBox[]): string {
+  return `[out:json][timeout:90];(${pieces.map((p) => `${COASTLINE}${bbox(p)};`).join('')});out count;`
+}
+
+export function nearestQuery(center: LatLng, radiusM: number): string {
+  return `[out:json][timeout:90];${COASTLINE}(around:${Math.round(radiusM)},${fmt(center.lat)},${fmt(center.lng)});out skel geom;`
+}
+
+interface OverpassResponse {
+  remark?: string
+  elements?: {
+    type: string
+    geometry?: ({ lat: number; lon: number } | null)[]
+    tags?: Record<string, string>
+  }[]
+}
+
+export interface CoastlineSource {
+  readonly attribution: string
+  /** Count the coastline ways in `pieces` (deduplicated) and estimate the download. */
+  estimate(pieces: readonly QueryBox[], signal?: AbortSignal): Promise<CoastlineEstimate>
+  /**
+   * Download the pieces one at a time, calling `onWay` for each coastline way (in OSM order) and
+   * `onPiece` after each piece.
+   */
+  fetchPieces(
+    pieces: readonly QueryBox[],
+    onWay: (way: LatLng[]) => void,
+    opts?: { signal?: AbortSignal; onPiece?: (done: number, total: number) => void },
+  ): Promise<void>
+  /** Coastline ways within `radiusM` metres of `center`. */
+  nearest(center: LatLng, radiusM: number, signal?: AbortSignal): Promise<LatLng[][]>
+}
+
+export function createOverpassSource(
+  opts: { deps?: FetchDeps; url?: string } = {},
+): CoastlineSource {
+  const url = opts.url ?? OVERPASS_URL
+
+  async function query(q: string, signal?: AbortSignal): Promise<OverpassResponse> {
+    const res = await fetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ data: q }).toString(),
+      },
+      {
+        source: SOURCE,
+        retryDelaysMs: OVERPASS_RETRY_DELAYS_MS,
+        busyStatuses: OVERPASS_BUSY_STATUSES,
+        busyMessage: OVERPASS_BUSY_MESSAGE,
+        signal,
+        deps: opts.deps,
+      },
+    )
+    let json: OverpassResponse
+    try {
+      json = (await res.json()) as OverpassResponse
+    } catch {
+      if (signal?.aborted) throw new FetchError('The run was cancelled.', 'aborted', SOURCE)
+      throw new FetchError(`${SOURCE}: the server's answer could not be read.`, 'invalid', SOURCE)
+    }
+    // Overpass reports timeouts and memory limits as a remark on an otherwise normal answer.
+    if (json.remark && /error/i.test(json.remark)) {
+      throw new FetchError(
+        `${SOURCE}: the query was too large for the server (${json.remark.trim()}).`,
+        'invalid',
+        SOURCE,
+      )
+    }
+    return json
+  }
+
+  const ways = (json: OverpassResponse): LatLng[][] =>
+    (json.elements ?? [])
+      .filter((e) => e.type === 'way' && e.geometry)
+      .map((e) => e.geometry!.filter((g) => g !== null).map((g) => ({ lat: g.lat, lng: g.lon })))
+
+  return {
+    attribution: OVERPASS_ATTRIBUTION,
+
+    async estimate(pieces, signal) {
+      const json = await query(countQuery(pieces), signal)
+      const count = json.elements?.find((e) => e.type === 'count')
+      const n = Number(count?.tags?.ways)
+      if (!Number.isFinite(n)) {
+        throw new FetchError(`${SOURCE}: the server's count could not be read.`, 'invalid', SOURCE)
+      }
+      return { ways: n, megabytes: (n * BYTES_PER_WAY) / 1e6, seconds: n * SECONDS_PER_WAY }
+    },
+
+    async fetchPieces(pieces, onWay, { signal, onPiece } = {}) {
+      for (let i = 0; i < pieces.length; i++) {
+        for (const way of ways(await query(coastlineQuery(pieces[i]), signal))) onWay(way)
+        onPiece?.(i + 1, pieces.length)
+      }
+    },
+
+    async nearest(center, radiusM, signal) {
+      return ways(await query(nearestQuery(center, radiusM), signal))
+    },
+  }
+}

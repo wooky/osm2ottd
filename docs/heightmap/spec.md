@@ -151,6 +151,7 @@ Requirements, from the intent:
   - Sends `Access-Control-Allow-Origin: *`. Its error page says the public endpoint "is intended for browser-based and human-operated tools", which fits this app.
   - The main instance sometimes answers 502 "at capacity" and asks for retries with exponential backoff. The alternative instance tried (`overpass.private.coffee`) was broken, so there's no fallback instance for now.
   - It rejects curl's default `User-Agent` with 406. Browsers send their own, so this only affects scripts.
+  - Under load, even tiny queries can wait in the server's queue: a 2-way download from the browser took 45 s. The size estimate predicts data volume, not server load.
   - Volume: western Norway (60–62°N, 4.5–7.5°E, about 220 × 220 km of fjords, the worst case) returned 1.0 million points: 71 MB of JSON, about 53 MB without tags, 15 MB gzipped. It took 38 s. A small Dutch coast box returned at once.
 - **OpenFreeMap** (`tiles.openfreemap.org/planet`), considered and rejected:
   - Technically a good fit: it sends `Access-Control-Allow-Origin: *`, and its `water` layer has class `ocean` separate from `lake` and `river`. A tile fully in the sea carries one ocean polygon covering the whole tile, from z0 to z14. The IJsselmeer is `lake`, not `ocean`.
