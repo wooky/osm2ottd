@@ -15,7 +15,7 @@ import {
   type TilePoint,
 } from './coastline'
 import { FetchError } from './fetch'
-import { recommendedHeight, toGrey } from './heights'
+import { recommendedHeight, seaFromElevation, toGrey } from './heights'
 import { encodeGreyscalePng, type PngText } from './png'
 import { createResampler } from './resample'
 import {
@@ -89,22 +89,27 @@ export async function generateHeightmap(
   // Plan.
   const plan = planElevationTiles(request, deps.elevation.maxZoom)
   const { grid } = plan
-  const pieces = coastlinePieces(grid)
 
-  // Coastlines first: if Overpass is busy, fail before downloading any elevation.
-  progress('coastline-check', 0, 1)
-  const estimate = await deps.coastline.estimate(pieces, signal)
-  progress('coastline-check', 1, 1)
-  check()
-  if (needsConfirmation(estimate) && !(await deps.confirmLarge(estimate))) throw cancelled()
+  // Coastlines, only when asked for, and first: if Overpass is busy, fail before downloading any
+  // elevation.
+  let crossings: CrossingIndex | null = null
+  if (request.accurateCoastlines) {
+    const pieces = coastlinePieces(grid)
+    progress('coastline-check', 0, 1)
+    const estimate = await deps.coastline.estimate(pieces, signal)
+    progress('coastline-check', 1, 1)
+    check()
+    if (needsConfirmation(estimate) && !(await deps.confirmLarge(estimate))) throw cancelled()
 
-  const crossings = new CrossingIndex(grid.width, grid.height)
-  progress('coastline', 0, pieces.length)
-  await deps.coastline.fetchPieces(pieces, (way) => crossings.addWay(wayToTileCoords(grid, way)), {
-    signal,
-    onPiece: (done, total) => progress('coastline', done, total),
-  })
-  check()
+    const index = new CrossingIndex(grid.width, grid.height)
+    progress('coastline', 0, pieces.length)
+    await deps.coastline.fetchPieces(pieces, (way) => index.addWay(wayToTileCoords(grid, way)), {
+      signal,
+      onPiece: (done, total) => progress('coastline', done, total),
+    })
+    check()
+    crossings = index
+  }
 
   // Elevation.
   const resampler = createResampler(grid, plan.zoom, plan.tiles)
@@ -123,7 +128,9 @@ export async function generateHeightmap(
 
   // Sea and land.
   progress('classify', 0, 1)
-  let sea = seaMask(crossings)
+  // Without coastlines, elevation alone decides; with them, the crossings do, unless the box has
+  // no coastline in it, in which case it is all land or all sea.
+  let sea = crossings ? seaMask(crossings) : seaFromElevation(elevations)
   if (!sea) {
     const center: TilePoint = { u: grid.width / 2, v: grid.height / 2 }
     const centerLatLng = unproject({
@@ -158,7 +165,8 @@ export async function generateHeightmap(
 
   // Encode.
   progress('encode', 0, 1)
-  const attribution = [deps.elevation.attribution, deps.coastline.attribution]
+  const attribution = [deps.elevation.attribution]
+  if (request.accurateCoastlines) attribution.push(deps.coastline.attribution)
   const text: PngText[] = [
     ['Title', 'osm2ottd heightmap'],
     ['Software', `osm2ottd ${deps.appVersion}`],

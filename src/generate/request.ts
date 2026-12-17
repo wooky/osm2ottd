@@ -23,6 +23,11 @@ export interface GenerateRequest {
   map: { width: MapSize; height: MapSize }
   /** Enabled features only, each with its sub-options. Terrain is always generated. */
   features: Partial<Record<FeatureId, Record<string, boolean>>>
+  /**
+   * Decide sea and land from OSM coastlines (slower, needs the Overpass API) instead of from
+   * elevation alone.
+   */
+  accurateCoastlines: boolean
 }
 
 /** Why a request can't be made yet, or null if it can. */
@@ -48,5 +53,6 @@ export function buildGenerateRequest(s: SelectionSnapshot): GenerateRequest {
     projection: 'EPSG:3857',
     map: { width: s.width, height: s.height },
     features,
+    accurateCoastlines: s.accurateCoastlines,
   }
 }

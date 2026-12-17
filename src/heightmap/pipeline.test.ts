@@ -16,6 +16,7 @@ const request: GenerateRequest = {
   projection: 'EPSG:3857',
   map: { width: 64, height: 64 },
   features: { towns: {} },
+  accurateCoastlines: true,
 }
 const grid = mapGrid(request)
 
@@ -243,6 +244,42 @@ describe('generateHeightmap', () => {
       20_000,
       undefined,
     )
+  })
+
+  describe('without accurate coastlines', () => {
+    const fast: GenerateRequest = { ...request, accurateCoastlines: false }
+    /** 200 m at the west edge down to −100 m at the east edge: sea level two thirds across. */
+    const sloping = (x: number) =>
+      ((grid.rect.right - x) / (grid.rect.right - grid.rect.left)) * 300 - 100
+
+    it('makes sea wherever the elevation is at or below 0 m, without asking Overpass', async () => {
+      const coast = coastline({ ways: [coastNorth] })
+      const d = deps({ coastline: coast, elevation: elevationFrom(sloping) })
+      const result = await generateHeightmap(fast, d)
+      const row = Array.from(decode(result.png).pixels.subarray(32 * 64, 33 * 64))
+      const firstSea = row.indexOf(0)
+      expect(firstSea).toBeGreaterThan(40)
+      expect(firstSea).toBeLessThan(45)
+      expect(row.slice(0, firstSea).every((g) => g >= 1)).toBe(true)
+      expect(row.slice(firstSea).every((g) => g === 0)).toBe(true)
+      expect(coast.estimate).not.toHaveBeenCalled()
+      expect(coast.fetchPieces).not.toHaveBeenCalled()
+      expect(coast.nearest).not.toHaveBeenCalled()
+      expect(d.confirmLarge).not.toHaveBeenCalled()
+    })
+
+    it('skips the coastline stages and credits only the elevation source', async () => {
+      const seen: Progress[] = []
+      const result = await generateHeightmap(fast, deps({ onProgress: (p) => seen.push(p) }))
+      expect([...new Set(seen.map((p) => p.stage))]).toEqual([
+        'elevation',
+        'classify',
+        'heights',
+        'encode',
+      ])
+      expect(result.attribution).toEqual(['Elevation: test'])
+      expect(decode(result.png).text.Copyright).toBe('Elevation: test')
+    })
   })
 
   it('stops when cancelled', async () => {

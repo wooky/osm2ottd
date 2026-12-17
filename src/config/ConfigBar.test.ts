@@ -72,4 +72,14 @@ describe('ConfigBar', () => {
     await fireEvent.click(grid)
     expect(selection.display.grid).toBe(true)
   })
+
+  it('turns accurate coastlines on and off, off by default', async () => {
+    const selection = setup()
+    const box = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Accurate coastlines' })
+    expect(box.checked).toBe(false)
+    await fireEvent.click(box)
+    expect(selection.accurateCoastlines).toBe(true)
+    await fireEvent.click(box)
+    expect(selection.accurateCoastlines).toBe(false)
+  })
 })

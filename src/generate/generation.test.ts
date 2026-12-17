@@ -9,6 +9,7 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
   projection: 'EPSG:3857',
   map: { width, height: 64 },
   features: {},
+  accurateCoastlines: false,
 })
 
 const result: HeightmapResult = {

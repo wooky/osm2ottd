@@ -8,6 +8,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   width: 512,
   height: 256,
   features: defaultFeatures(),
+  accurateCoastlines: false,
   ...overrides,
 })
 
@@ -23,7 +24,14 @@ describe('buildGenerateRequest', () => {
         roads: { includeSecondary: false },
         water: {},
       },
+      accurateCoastlines: false,
     })
+  })
+
+  it('carries the coastline choice', () => {
+    expect(buildGenerateRequest(snapshot({ accurateCoastlines: true })).accurateCoastlines).toBe(
+      true,
+    )
   })
 
   it('includes sub-options and leaves out disabled features', () => {

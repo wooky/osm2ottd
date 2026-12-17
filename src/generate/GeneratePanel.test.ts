@@ -10,6 +10,7 @@ const request: GenerateRequest = {
   projection: 'EPSG:3857',
   map: { width: 512, height: 256 },
   features: {},
+  accurateCoastlines: false,
 }
 
 function setup() {

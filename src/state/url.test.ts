@@ -3,6 +3,7 @@ import { MAX_LAT } from '../geo/mercator'
 import { defaultFeatures } from './features'
 import {
   decodeBox,
+  decodeCoastlines,
   decodeFeatures,
   decodeSelection,
   decodeSize,
@@ -15,6 +16,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   width: 512,
   height: 256,
   features: defaultFeatures(),
+  accurateCoastlines: false,
   ...overrides,
 })
 
@@ -28,6 +30,13 @@ describe('encodeSelection', () => {
     expect(params.get('size')).toBe('512x256')
     expect(params.get('features')).toBe('towns,roads,water,forests')
     expect(params.get('detail')).toBe('towns.includeVillages')
+    expect(params.get('coastlines')).toBe('fast')
+  })
+
+  it('writes the coastline choice', () => {
+    expect(encodeSelection(snapshot({ accurateCoastlines: true })).get('coastlines')).toBe(
+      'accurate',
+    )
   })
 
   it('writes empty lists when nothing is enabled', () => {
@@ -53,6 +62,21 @@ describe('encodeSelection', () => {
       snapshot({ bounds: { north: 10, south: -10, east: 550, west: 530 } }),
     )
     expect(params.get('box')).toBe('170,-10,190,10')
+  })
+})
+
+describe('decodeCoastlines', () => {
+  it('reads accurate and fast and ignores anything else', () => {
+    expect(decodeCoastlines('accurate')).toBe(true)
+    expect(decodeCoastlines('fast')).toBe(false)
+    expect(decodeCoastlines('yes')).toBeUndefined()
+    expect(decodeCoastlines(null)).toBeUndefined()
+  })
+
+  it('round-trips through decodeSelection', () => {
+    const params = encodeSelection(snapshot({ accurateCoastlines: true }))
+    expect(decodeSelection(params).accurateCoastlines).toBe(true)
+    expect(decodeSelection(new URLSearchParams('')).accurateCoastlines).toBeUndefined()
   })
 })
 

@@ -28,6 +28,8 @@ export class Selection {
   height = $state<MapSize>(DEFAULT_MAP_SIZE)
   features = $state<FeatureSettings>(defaultFeatures())
   display = $state<DisplayOptions>({ grid: true })
+  /** Decide sea and land from OSM coastlines: slower, but right for polders and low coasts. */
+  accurateCoastlines = $state(false)
 
   /** Box width / height, equal to tiles wide / tiles high. */
   aspect = $derived(this.width / this.height)
@@ -40,6 +42,7 @@ export class Selection {
       width: this.width,
       height: this.height,
       features: this.features,
+      accurateCoastlines: this.accurateCoastlines,
     })
   }
 
@@ -53,6 +56,7 @@ export class Selection {
       this.height = r.height
     }
     if (r.features) this.features = r.features
+    if (r.accurateCoastlines !== undefined) this.accurateCoastlines = r.accurateCoastlines
     if (r.bounds) this.bounds = setDimensions(r.bounds, this.width, this.height)
   }
 
@@ -89,6 +93,10 @@ export class Selection {
 
   setFeatureOption(id: FeatureId, option: string, value: boolean): void {
     this.features[id].options[option] = value
+  }
+
+  setAccurateCoastlines(on: boolean): void {
+    this.accurateCoastlines = on
   }
 
   setGrid(on: boolean): void {

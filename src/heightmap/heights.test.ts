@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { EXAGGERATION, H_MAX, H_MIN, landRange, recommendedHeight, toGrey } from './heights'
+import {
+  EXAGGERATION,
+  H_MAX,
+  H_MIN,
+  landRange,
+  recommendedHeight,
+  seaFromElevation,
+  toGrey,
+} from './heights'
 
 const land = (n: number) => new Uint8Array(n)
 
@@ -44,6 +52,12 @@ describe('toGrey', () => {
 
   it('rejects mismatched lengths', () => {
     expect(() => toGrey([1, 2], [0])).toThrow(/2 elevations but 1/)
+  })
+})
+
+describe('seaFromElevation', () => {
+  it('makes sea of everything at or below 0 m', () => {
+    expect([...seaFromElevation([-5, 0, 0.01, 300, -0.5])]).toEqual([1, 1, 0, 0, 1])
   })
 })
 

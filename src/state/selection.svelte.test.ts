@@ -84,6 +84,9 @@ describe('Selection', () => {
   it('keeps defaults for parts that are not restored', () => {
     const s = new Selection()
     s.restore({ width: 64, height: 64 })
+    expect(s.accurateCoastlines).toBe(false)
+    s.restore({ accurateCoastlines: true })
+    expect(s.accurateCoastlines).toBe(true)
     expect(s.bounds).toBeNull()
     expect(s.features).toEqual(defaultFeatures())
   })
@@ -97,6 +100,7 @@ describe('Selection', () => {
       width: 256,
       height: 256,
       features: defaultFeatures(),
+      accurateCoastlines: false,
     })
     s.toggleFeature('forests')
     expect(snap.features.forests.enabled).toBe(false)
@@ -107,6 +111,8 @@ describe('Selection', () => {
     s.toggleFeature('forests')
     s.setFeatureOption('towns', 'includeVillages', true)
     s.setGrid(false)
+    s.setAccurateCoastlines(true)
+    expect(s.accurateCoastlines).toBe(true)
     expect(s.features.forests.enabled).toBe(true)
     expect(s.features.towns.options.includeVillages).toBe(true)
     expect(s.display.grid).toBe(false)

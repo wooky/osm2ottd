@@ -9,7 +9,8 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ Configuration bar                                            │
-│ [Width▾] [Height▾] [Features▾] [Grid ☑] [Search…] [Generate] │
+│ [Width▾] [Height▾] [Features▾] [Accurate coastlines ☐]       │
+│ [Grid ☑] [Search…] [Generate]                                │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │                 OpenStreetMap (fills the rest)               │
@@ -44,6 +45,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Map width | 64, 128, …, 4096 | OpenTTD map sides are powers of two |
 | Map height | 64, 128, …, 4096 | |
 | Features | checklist (see below) | What to bring over from OSM besides terrain |
+| Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
 | Generate | button | Starts the conversion. Disabled until a selection exists |
@@ -79,9 +81,10 @@ The selection state is the single source of truth. It holds:
 - the bounds as `{north, south, east, west}`. Longitudes are not wrapped, so a box across the antimeridian is stored as, for example, west 170 and east 190
 - the map width and height in tiles
 - the enabled features and their detail options
+- whether to use accurate coastlines
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size and features are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages`. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features and the coastline choice are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast` (`coastlines=accurate` turns accurate coastlines on). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

@@ -12,6 +12,19 @@ export const SEA_GREY = 0
 export const LAND_GREY_MIN = 1
 export const LAND_GREY_MAX = 255
 
+/**
+ * Without coastlines, a map tile is sea when its elevation is at or below this (metres). Fast, but
+ * land below sea level (polders, the Dead Sea shore) becomes sea too.
+ */
+export const SEA_LEVEL_M = 0
+
+/** Sea flags from elevation alone: 1 where the elevation is at or below `SEA_LEVEL_M`. */
+export function seaFromElevation(elevations: ArrayLike<number>): Uint8Array {
+  const sea = new Uint8Array(elevations.length)
+  for (let k = 0; k < elevations.length; k++) sea[k] = elevations[k] <= SEA_LEVEL_M ? 1 : 0
+  return sea
+}
+
 /** Lowest recommended Highest peak, so flat regions don't come out as one plane. */
 export const H_MIN = 16
 /** OpenTTD's limit for Highest peak. */

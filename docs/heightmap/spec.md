@@ -13,6 +13,7 @@ The step uses only these fields of `GenerateRequest`:
 | `bounds` | Area to cover. West is in [-180, 180). East may pass 180, for a box across the antimeridian. |
 | `projection` | Always `EPSG:3857`. Tile columns and rows are equal steps in Web Mercator, not in latitude. |
 | `map.width`, `map.height` | Image size in pixels (one pixel per tile). |
+| `accurateCoastlines` | How sea and land are decided: from OSM coastlines (`true`) or from elevation alone (`false`, the default). See [Sea and land](#sea-and-land). |
 
 `features` is ignored, including Water. Features are used only when building scenarios, so the same box and map size always give the same terrain. (The full request, features included, is still recorded in the metadata.)
 
@@ -53,7 +54,7 @@ The panel also shows the data attribution and a **Download again** button.
 The pipeline runs in a Web Worker, so the page stays responsive. Each stage reports progress, and the whole run can be cancelled, which aborts any requests still in flight.
 
 1. **Plan:** choose the elevation zoom level and list the elevation tiles that cover the box.
-2. **Fetch:** download the elevation tiles and the coastline data (see [Data sources](#data-sources)). Elevation tiles download a few at a time, with retries. Coastline queries run one at a time, after a size check that may ask the player first (see [Coastline queries](#data-sources)).
+2. **Fetch:** download the elevation tiles, and the coastline data if accurate coastlines are on (see [Data sources](#data-sources)). Elevation tiles download a few at a time, with retries. Coastline queries run first, one at a time, after a size check that may ask the player first (see [Coastline queries](#data-sources)). With accurate coastlines off, nothing is fetched from Overpass.
 3. **Decode:** turn elevation tiles into metres.
 4. **Resample:** compute one elevation per map tile.
 5. **Classify:** mark each map tile as sea or land.
@@ -73,13 +74,16 @@ The pipeline runs in a Web Worker, so the page stays responsive. Each stage repo
 
 ## Sea and land
 
-OpenTTD makes grey 0 sea, so sea and land must be decided before heights are assigned. Elevation alone can't do it:
-- Land below sea level, as in Dutch polders or around the Dead Sea, has elevation ≤ 0.
-- The Terrarium sources fill lakes with 0, the same as the sea.
+OpenTTD makes grey 0 sea, so sea and land must be decided before heights are assigned. The player chooses how, with the **Accurate coastlines** setting:
 
-Rules:
+- **Off (the default): elevation only.** A map tile is sea if its elevation is at or below 0 m. Nothing is downloaded besides elevation, so it's fast and never waits on Overpass. But elevation alone gets some places wrong:
+  - Land below sea level, as in Dutch polders or around the Dead Sea, has elevation ≤ 0 and becomes sea.
+  - The Terrarium sources fill some lakes with 0, the same as the sea, so those become sea too.
+  - Low, flat shores are fuzzy at the resampled resolution.
+- **On: OSM coastlines.** A map tile is sea if OSM coastline data puts its center in the sea. Everything else is land. See [Classifying from coastlines](#classifying-from-coastlines). This is right for the places above, but the coastline download can be slow and large, and depends on a server that is often busy.
 
-- **A map tile is sea if** OSM coastline data puts its center in the sea. Everything else is land. See [Classifying from coastlines](#classifying-from-coastlines).
+Rules in both modes:
+
 - **Sea tiles get grey 0. Land tiles get at least 1,** whatever their elevation, so land never floods.
 - **Lakes and rivers stay land** at their surface elevation. A heightmap can only show water at sea level. Drawing lakes and rivers is a job for the Water feature in scenarios.
 - **The sea is always written as 0.** The Water feature doesn't change this.
@@ -130,9 +134,9 @@ Requirements, from the intent:
 | Need | Candidate | Notes |
 |---|---|---|
 | Elevation | **Terrain Tiles** (Terrarium PNG), fetched directly from `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | Web Mercator 256 px tiles, zoom 0–15. Decode: `(R × 256 + G + B / 256) − 32768` metres. Land data comes from SRTM, national datasets and others; the sea from ETOPO1 bathymetry. |
-| Sea/land | **Overpass API**, `https://overpass-api.de/api/interpreter` | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
+| Sea/land (accurate coastlines only) | **Overpass API**, `https://overpass-api.de/api/interpreter` | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
 
-**Coastline queries:**
+**Coastline queries** (only with accurate coastlines on):
 - The query box is the selection padded by 2 tiles. A box across the antimeridian is split in two at 180°.
 - Large boxes are split into pieces of at most 2° × 2°. Queries run one at a time, and each piece is turned into crossings and dropped before the next one downloads.
 - **Size check:** before downloading, one cheap query (`out count;` over the same pieces) counts the coastline ways. Western Norway measured about 1.7 KB and 33 points per way. If the estimate passes a threshold (to be set in Phase 9, around 100 MB or 2 minutes), the app asks the player before going on (see [User interface](#user-interface)). Below the threshold it doesn't ask.
@@ -159,10 +163,11 @@ Requirements, from the intent:
 
 **Attribution** shown in the result panel and written into the PNG metadata:
 - Elevation: "Terrain Tiles: ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration. 3DEP, GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey," plus the regional sources' lines (EU-DEM, Canada, Australia, Norway and others) from the [Terrain Tiles attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The metadata also notes that the data was resampled and rescaled, as GMTED2010 asks.
-- Sea: "Coastline data © OpenStreetMap contributors, ODbL", via the Overpass API.
+- Sea, when accurate coastlines are on: "Coastline data © OpenStreetMap contributors, ODbL", via the Overpass API. Without them, only the elevation attribution is shown and written.
 
 ## User interface
 
+- **Accurate coastlines** is a checkbox in the top bar, off by default and kept in the URL like the other settings. Its tooltip says it uses OpenStreetMap coastlines to tell sea from land: slower, but right for low coasts, polders and land below sea level, while without it everything at or below 0 m becomes sea.
 - **Generate** (in the top bar) starts the pipeline and opens a panel over the map with:
   - the current stage and progress, for example "Downloading elevation: 37 of 120 tiles";
   - while a download is being retried, why and when, for example "Coastline data: the server is busy. Trying again in 4 s (attempt 3 of 3).";

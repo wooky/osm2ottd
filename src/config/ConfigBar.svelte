@@ -50,6 +50,18 @@
 
   <FeaturesMenu />
 
+  <label
+    class="group"
+    title="Uses OpenStreetMap coastlines to tell sea from land. Slower, but gets low coasts, polders and land below sea level right. Without it, everything at or below 0 m becomes sea."
+  >
+    <input
+      type="checkbox"
+      checked={selection.accurateCoastlines}
+      onchange={(e) => selection.setAccurateCoastlines(e.currentTarget.checked)}
+    />
+    Accurate coastlines
+  </label>
+
   <label class="group">
     <input
       type="checkbox"

@@ -6,6 +6,7 @@
  *   size=512x256                map width × height in tiles
  *   features=towns,roads,water  enabled features (empty value = none)
  *   detail=towns.includeVillages  sub-options that are on (empty value = none)
+ *   coastlines=accurate         OSM coastlines for sea and land (`fast`: elevation only)
  *
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
  * the app falls back to its defaults for that part.
@@ -19,15 +20,17 @@ export interface SelectionSnapshot {
   width: MapSize
   height: MapSize
   features: FeatureSettings
+  /** Decide sea and land from OSM coastlines (slower) instead of elevation alone. */
+  accurateCoastlines: boolean
 }
 
 export type RestoredSelection = Partial<
-  Pick<SelectionSnapshot, 'width' | 'height' | 'features'>
+  Pick<SelectionSnapshot, 'width' | 'height' | 'features' | 'accurateCoastlines'>
 > & {
   bounds?: Bounds
 }
 
-const PARAMS = ['box', 'size', 'features', 'detail'] as const
+const PARAMS = ['box', 'size', 'features', 'detail', 'coastlines'] as const
 const DECIMALS = 5
 
 const round = (n: number) => Number(n.toFixed(DECIMALS))
@@ -49,7 +52,14 @@ export function encodeSelection(s: SelectionSnapshot, params = new URLSearchPara
     f.options.filter((o) => s.features[f.id].options[o.id]).map((o) => `${f.id}.${o.id}`),
   )
   params.set('detail', detail.join(','))
+  params.set('coastlines', s.accurateCoastlines ? 'accurate' : 'fast')
   return params
+}
+
+export function decodeCoastlines(value: string | null): boolean | undefined {
+  if (value === 'accurate') return true
+  if (value === 'fast') return false
+  return undefined
 }
 
 export function decodeBox(value: string | null): Bounds | undefined {
@@ -109,5 +119,7 @@ export function decodeSelection(params: URLSearchParams): RestoredSelection {
   if (size) Object.assign(restored, size)
   const features = decodeFeatures(params.get('features'), params.get('detail'))
   if (features) restored.features = features
+  const coastlines = decodeCoastlines(params.get('coastlines'))
+  if (coastlines !== undefined) restored.accurateCoastlines = coastlines
   return restored
 }
