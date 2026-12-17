@@ -180,7 +180,7 @@ For boxes too large for buildings, the player can choose one of two lighter ways
 Land use instead of buildings. It has far fewer elements (a 16 km box around Utrecht holds 194,000 buildings but only 452 land-use areas), but each area carries its full outline, so in bytes it saves less than that suggests: in the densest piece measured (Düsseldorf and the Ruhr), land use was 18.5 MB against 34.4 MB for buildings, about half.
 
 - **Source:** `landuse=residential`, `commercial` and `retail` ways and multipolygon relations, with geometry.
-- **Town tiles:** a tile whose centre lies inside a `residential` area is a **Houses** tile; inside `commercial` or `retail`, a **Flats** tile. Inside-tests use the even-odd rule over all of an area's member ways, so multipolygons don't need assembling.
+- **Town tiles:** a tile whose centre lies inside a `residential` area is a **Houses** tile; inside `commercial` or `retail`, a **Flats** tile. Where areas overlap, flats win. Inside-tests use the even-odd rule over all of an area's member ways, so multipolygons don't need assembling. A way whose ends differ is closed; of relations only `type=multipolygon` counts.
 - Everything after that is the same. The result is coarser: no centres, and towns are only as complete as their land-use mapping, which varies by country.
 
 ### Places only

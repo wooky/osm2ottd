@@ -150,6 +150,14 @@ In `towns/landuse.ts`:
 
 **Done when** the tests pass.
 
+**Status (December 2026):** built, in `src/towns/landuse.ts` with 10 tests.
+
+- `landUseTiles(json, grid, out?)` adds one Overpass response into a tile array (the same bytes as `classifyTiles`), so pieces of a large box add up in one array; an area that comes in two pieces fills the same tiles twice.
+- Ways are closed if their ends differ. Of relations, only `type=multipolygon` counts, and of its members only ways, whatever their role. Overpass gaps (`null` points) split a line.
+- Each line is unwrapped point to point, then shifted by whole turns to lie nearest the box, so areas across the antimeridian work.
+- **Places only** needs no code of its own here: it is choosing towns without town tiles, which Phase 6 does (its tests include it).
+- **Real data:** the Ruhr piece from Phase 1 (11,578 areas, 18.5 MB) fills a 512 × 512 grid in 83 ms; 24% of its tiles become town tiles.
+
 ### 6. Choosing towns and writing the file
 
 In `towns/choose.ts` and `towns/output.ts`:
