@@ -51,7 +51,7 @@ This phase writes no product code. Write the answers into the spec as they are f
 
 - **OpenTTD 15 and 16, in-game**, with a hand-made heightmap (a flat plateau with an asymmetric marker in one corner) and a hand-written town file with four towns near the corners and one in the middle:
   - With 16 and counter-clockwise rotation, and with 15 and clockwise rotation, each town is founded on the tile the spec's formulas aim at.
-  - With 15, a counter-clockwise load sends the towns off the map, as the source suggests (so the version buttons are needed).
+  - With 15, a counter-clockwise load misplaces the towns as the emulation predicts (so the version buttons are needed).
   - The same PNG loaded clockwise is turned by 90°, not mirrored, and the map size to choose is `H × W`.
   - A town 11 tiles from the edge, two towns 19 tiles apart, a 32-character name and a duplicate name each fail as the source says, leaving a sign.
   - The labels and steps in the spec's import instructions, in the Scenario Editor.
@@ -65,6 +65,17 @@ This phase writes no product code. Write the answers into the spec as they are f
 - **Fonts:** how OpenTTD 15 shows a town name in Chinese or Arabic script with its default settings.
 
 **Done when** each item above is confirmed or the spec is changed to match what was found.
+
+**Status (December 2026):** the checks that can run outside the game are done; the in-game checks are packed and waiting.
+- **Positions, emulated:** OpenTTD's town-placement arithmetic, compiled in C with single-precision floats and the file's 6-decimal values, lands every town on its intended tile, for both versions, at every allowed position on every map size from 64 to 4096 (111,440 positions).
+- **The 15.x bug, emulated:** with x86 builds, the counter-clockwise formula wraps around and puts each town at X + 3, Y − 1 from its target; with ARM builds (Apple Silicon) it gives 0 and piles towns on the map edge. It is undefined behaviour, so it can't be compensated for. Clockwise for 15 stands. The spec's wording was corrected (it had said "off the map").
+- **In-game test pack:** `dev/openttd-tests/towns/` holds two heightmaps, town files for 15 and 16, the expected probe tiles, and a README with the steps and what to report. It covers the positions (exact, through signs left by probe towns aimed into a lake), turned versus mirrored, the name rules, whether the rotation is saved, growth towards targets from 500 to 50,000, and four non-Latin names. **Still to run, in OpenTTD 15 and 16.**
+- **Overpass** (December 2026, from Node with a generic `User-Agent`; most first attempts got 502 and the retry succeeded):
+  - Places for the Netherlands box: 3,199 places, 1.3 MB, 92 s.
+  - A single `out count` over that box ran out of server memory; one request with 40 per-piece counts took 67 s. Per-piece counting is the only way.
+  - Buildings: 15.9 million in the Netherlands box (about 477 MB), 471,000 in the fjord box (about 14 MB). The densest 0.5° piece (1.18 million buildings) downloaded as CSV in 44 s, 34.4 MB, 29.3 bytes per building, without timing out.
+  - Land use for that piece: 11,578 areas, 18.5 MB, only about half the bytes of its buildings. So the large-box question now offers both lighter ways: land use, and places only (no sizes).
+- **Not done:** the fonts check (in the test pack) and the land-use count for the whole Netherlands box (Overpass stayed busy, and the piece measurement already answered the question).
 
 ### 2. Version and name settings
 
@@ -106,7 +117,7 @@ In `towns/buildings.ts` and `towns/tiles.ts`:
 
 **Done when** the tests pass, and the central Utrecht CSV from the spec's measurement (13,361 buildings), kept as a test fixture, classifies its old town as centre or flats and its outskirts as houses.
 
-### 5. Land use instead of buildings
+### 5. Land use and places only
 
 In `towns/landuse.ts`:
 
@@ -124,7 +135,7 @@ In `towns/choose.ts` and `towns/output.ts`:
 - `townsJson(towns, grid, version)` and `townsFileName(grid, version)`.
 - Tests:
   - Coordinates: for every corner and the middle of 64×64, 512×256 and 4096×4096 maps, for both versions, OpenTTD's own formula (re-implemented in the test with single-precision rounding, `Math.fround`) lands on the intended tile. Every `x` and `y` is strictly between 0 and 1.
-  - Choosing: two towns sharing a cluster, a cluster with no place, a place with no tiles, two towns 19 and 20 tiles apart, a town near the edge, ties in population.
+  - Choosing: places only (no town tiles at all: ordered by type, population 0), two towns sharing a cluster, a cluster with no place, a place with no tiles, two towns 19 and 20 tiles apart, a town near the edge, ties in population.
   - Output: field order, the `osm` field, 6 decimals, identical text for identical input.
 
 **Done when** the tests pass.
@@ -135,7 +146,7 @@ In `towns/choose.ts` and `towns/output.ts`:
 
 - `places(box)`: the places query.
 - `pieces(box)`: 0.5° × 0.5° pieces, split at 180°.
-- `countBuildings(pieces)`: one request with an `out count` per piece. Pieces over 1 million buildings are split into four and counted again. Returns the pieces to download (empty ones dropped) and the estimate (buildings, MB at 30 bytes each).
+- `countBuildings(pieces)`: one request with an `out count` per piece for buildings and one for land-use areas. Pieces over 1 million buildings are split into four and counted again. Returns the pieces to download (empty ones dropped) and the estimates for buildings (MB at 30 bytes each) and land use (MB at 1.6 KB per area).
 - `fetchBuildings(pieces, onPiece)` and `fetchLandUse(pieces, onPiece)`: one piece at a time, handing each piece's text to the caller and keeping nothing.
 - `needsConfirmation(estimate)`: above 100 MB.
 - Tests with a mocked `fetch`: the queries, piece splitting and re-counting, the CSV and JSON handed over, retries, busy, abort.
@@ -144,10 +155,10 @@ In `towns/choose.ts` and `towns/output.ts`:
 
 ### 8. Pipeline, worker and UI
 
-- `towns/pipeline.ts` runs the spec's [Pipeline](spec.md#pipeline): places, the size check (asking when large), buildings or land use, town tiles, towns, the file. Progress as `{ stage, done, total }`. It returns the JSON text, the file name, the towns (for the panel), the number dropped and the attribution. Tested in Vitest with fake sources, like the heightmap pipeline.
-- `towns/protocol.ts` and `towns/worker.ts`, like the heightmap's. The large-box question has three answers: buildings, land use, cancel.
+- `towns/pipeline.ts` runs the spec's [Pipeline](spec.md#pipeline): places, the size check (asking when large), buildings, land use or neither, town tiles, towns, the file. Progress as `{ stage, done, total }`. It returns the JSON text, the file name, the towns (for the panel), the number dropped and the attribution. Tested in Vitest with fake sources, like the heightmap pipeline.
+- `towns/protocol.ts` and `towns/worker.ts`, like the heightmap's. The large-box question has four answers: buildings, land use, places only, cancel.
 - **Run state:** `Generation` handles both kinds of run. A run remembers its kind; the result is a heightmap result or a towns result; starting either kind during a run asks whether to cancel it. `startRun` takes the kind, and `workerRun.ts` starts the matching worker.
-- **Panel:** the towns stages and their labels, the three-way question, the "nothing found" message, and the result: town count, the ten largest, the number dropped, **Download again**, the version's import instructions, the font note for native names, and the attribution.
+- **Panel:** the towns stages and their labels, the four-way question with each way's size, the "nothing found" message, and the result: town count, the ten largest, the number dropped, **Download again**, the version's import instructions, the font note for native names, and the attribution.
 - **Generate menu:** Generate town JSON becomes `supported`, still only while Cities and towns is on.
 - Update `CLAUDE.md` and the frontend spec.
 

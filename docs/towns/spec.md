@@ -47,7 +47,7 @@ OpenTTD reads `x` and `y` as proportions of the map's largest tile coordinates (
 | 15 | Clockwise | `TileXY(x × MaxX, y × MaxY)` | `(r, c)` | `(r + 0.5) / (H − 1)` | `(c + 0.5) / (W − 1)` |
 
 - The half-tile offsets aim at the middle of the intended tile, so rounding and OpenTTD's single-precision floats can't tip a town into the next tile.
-- **Why OpenTTD 15 uses clockwise:** 15.x computes the counter-clockwise tile as `TileXY((1 − y × MaxX), …)`, a misplaced parenthesis that sends every town off the map. 16.0 fixes it. 15's clockwise formula is correct.
+- **Why OpenTTD 15 uses clockwise:** 15.x computes the counter-clockwise tile as `TileXY((1 − y × MaxX), …)`, a misplaced parenthesis. `1 − y × MaxX` is negative, and converting a negative float to an unsigned integer is undefined in C++, so the result depends on the build. Emulated with the game's arithmetic: on x86 builds the value wraps around into the previous row, putting every town at X + 3, Y − 1 from its target tile; on ARM builds (Apple Silicon Macs) it becomes 0, piling every town onto the map's X = 0 edge. Either way the positions are wrong, and undefined behaviour can't be compensated for reliably. 16.0 fixes it. 15's clockwise formula is correct.
 - **The same PNG works for both rotations.** Loading it clockwise instead of counter clockwise turns the map by 90° in OpenTTD; it doesn't mirror it. Only the import instructions change (see [Changes to the heightmap step](#changes-to-the-heightmap-step)).
 - With clockwise rotation, OpenTTD's map is `H` tiles along X and `W` along Y, so the map size to choose is `H × W` (see [Import instructions](#import-instructions)).
 - Positions are kept at least 12 tiles from every map edge, because OpenTTD refuses to found a town closer (`TownCanBePlacedHere`). So `12 ≤ c ≤ W − 13` and `12 ≤ r ≤ H − 13`, which also keeps `x` and `y` strictly between 0 and 1.
@@ -88,7 +88,7 @@ It runs in a Web Worker, like the heightmap, with progress and Cancel.
 1. **Plan:** the tile grid (the heightmap's `mapGrid`) and the query pieces.
 2. **Places:** download the box's settlements (see [Places](#places)).
 3. **Size check:** count the buildings. If the download would be large, ask the player (see [User interface](#user-interface)).
-4. **Buildings:** download building points piece by piece and add each to its map tile's counts. Or, if the player chose it, download land use instead (see [Land use instead of buildings](#land-use-instead-of-buildings)).
+4. **Buildings:** download building points piece by piece and add each to its map tile's counts. Or, if the player chose it, download land use instead, or skip this step for places only (see [Lighter alternatives for large boxes](#lighter-alternatives-for-large-boxes)).
 5. **Town tiles:** classify every map tile (see [Town tiles](#town-tiles)).
 6. **Towns:** assign town tiles to places, add up populations, choose and order the towns, and compute positions (see [Choosing towns](#choosing-towns)).
 7. **Write:** the JSON file, handed to the page for download.
@@ -129,7 +129,7 @@ From the `building=*` value:
 | **Industry** | `industrial`, `warehouse`, `manufacture`, `service`, `hangar`, `depot`, `storage_tank`, `silo` |
 | **Untyped** | `yes`, and any value not listed |
 
-79% of OSM's buildings are untyped worldwide (much fewer in some countries; about a quarter in central Utrecht). An untyped building counts as a town building with the same probability as the typed buildings in its tile: the tile's share of town buildings among its typed buildings, or, if the tile has fewer than 5 typed buildings, the share across the whole box. So a tile of farm sheds doesn't turn into a town because the sheds are untyped, and a town mapped only with `building=yes` still counts.
+79% of OSM's buildings are untyped worldwide (fewer in some countries: about a quarter in central Utrecht, 54% around Düsseldorf and the Ruhr, where 14% are garages and 14% have `building:levels` or `height`). An untyped building counts as a town building with the same probability as the typed buildings in its tile: the tile's share of town buildings among its typed buildings, or, if the tile has fewer than 5 typed buildings, the share across the whole box. So a tile of farm sheds doesn't turn into a town because the sheds are untyped, and a town mapped only with `building=yes` still counts.
 
 ### Is the tile a town tile?
 
@@ -170,13 +170,24 @@ All constants in this section (4 per hectare, 5 typed buildings, the class thres
 
 The result panel says how many places were dropped for spacing.
 
-## Land use instead of buildings
+## Lighter alternatives for large boxes
 
-For boxes too large for buildings, the player can choose land use instead (see [User interface](#user-interface)). It is much lighter: a 16 km box around Utrecht holds 194,000 buildings but only 452 land-use areas.
+For boxes too large for buildings, the player can choose one of two lighter ways instead (see [User interface](#user-interface)).
+
+### Land use
+
+Land use instead of buildings. It has far fewer elements (a 16 km box around Utrecht holds 194,000 buildings but only 452 land-use areas), but each area carries its full outline, so in bytes it saves less than that suggests: in the densest piece measured (Düsseldorf and the Ruhr), land use was 18.5 MB against 34.4 MB for buildings, about half.
 
 - **Source:** `landuse=residential`, `commercial` and `retail` ways and multipolygon relations, with geometry.
 - **Town tiles:** a tile whose centre lies inside a `residential` area is a **Houses** tile; inside `commercial` or `retail`, a **Flats** tile. Inside-tests use the even-odd rule over all of an area's member ways, so multipolygons don't need assembling.
 - Everything after that is the same. The result is coarser: no centres, and towns are only as complete as their land-use mapping, which varies by country.
+
+### Places only
+
+No buildings and no land use: the towns come from the places query alone (1.3 MB for the Netherlands box), every one with population 0, so OpenTTD founds each at its smallest size and the player grows them in the Scenario Editor if wanted.
+
+- Choosing towns works without town tiles: order by type (cities, then towns, then villages), then by name and OSM id; the same edge clamp and 20-tile spacing, with dropped places simply left out; `city` from `place=city`.
+- The result panel says that the towns have no sizes, and how to grow them in the Scenario Editor (Town Generation → **Expand all towns**, or a town's **Expand** button).
 
 ## Data sources
 
@@ -184,13 +195,13 @@ Everything comes from the **Overpass API** (`https://overpass-api.de/api/interpr
 
 | Query | Form | Size |
 |---|---|---|
-| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` | Small (hundreds of places) |
-| Size check | One request with an `out count;` per piece | Tiny, but counting can take a while |
-| Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per piece | About **30 bytes per building** (measured: 13,361 buildings in central Utrecht in 400 KB) |
-| Land use | `nwr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece | Much smaller than buildings |
+| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
+| Size check | One request with an `out count;` per piece, for buildings and for land use | Tiny. 40 pieces counted in 67 s. A single count over the whole box ran out of memory on the server (2 GB), so counts must be per piece |
+| Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per piece | About **30 bytes per building** (measured: 29.3 bytes over 1,175,003 buildings, 34.4 MB in 44 s, without timing out) |
+| Land use | `nwr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense piece |
 
 - **Pieces:** the box is split into pieces of at most 0.5° × 0.5°, split at 180° like coastlines. A piece whose count is over 1 million buildings is split into four, repeatedly. Empty pieces aren't downloaded. Pieces download one at a time and are added to the tile counts and dropped before the next.
-- **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below; a 1024-tile map of the whole Netherlands (about 10 million buildings, about 300 MB) doesn't.
+- **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below. Measured (December 2026): the Netherlands box (3.4–7.2° E, 51.1–53.4° N, which also takes in the Ruhr) has 15.9 million buildings, about 477 MB, in 36 non-empty pieces, 3 of them over 1 million; the western Norway fjord box has 471,000, about 14 MB.
 - **Buildings mapped as relations** (multipolygons, about 0.2% of buildings) are left out; nodes tagged `building` are left out too. Neither changes a tile's class noticeably.
 - **Attribution:** "Town data © OpenStreetMap contributors, ODbL", in the result panel.
 
@@ -199,8 +210,13 @@ Everything comes from the **Overpass API** (`https://overpass-api.de/api/interpr
 - **The version buttons:** the Generate menu has two buttons, **OpenTTD 15** and **OpenTTD 16**, as a choice between the two (one is always selected). It applies to everything in the menu: the town file's positions and the heightmap's import instructions. The default is **OpenTTD 15**, the current release. The choice is kept in the URL (`ottd=15` or `ottd=16`) like the other settings.
 - **Names:** a new option under Cities and towns in Features, **English names**, off by default (native names). Kept in the URL with the other options.
 - **Generate town JSON** is enabled only while Cities and towns is on, with the hint "turn on Cities and towns in Features" otherwise.
-- **Progress:** the same panel as the heightmap, with the stages "Finding towns", "Counting buildings", "Downloading buildings: 3 of 12 pieces" (or land use), "Measuring towns" and "Writing the file". Retries and the busy message are shown as for coastlines.
-- **Large box:** when the size check is over the threshold, the panel says so, for example "This area has about 10 million buildings. Downloading them needs about 300 MB from OpenStreetMap and may take a long time." and offers **Download buildings**, **Use land use instead** (faster, coarser) and **Cancel**.
+- **Progress:** the same panel as the heightmap, with the stages "Finding towns", "Counting buildings", "Downloading buildings: 3 of 12 pieces" (or land use; places only skips it), "Measuring towns" and "Writing the file". Retries and the busy message are shown as for coastlines.
+- **Large box:** when the size check is over the threshold, the panel says so, with the size of each way, and offers four choices. For example: "This area has about 16 million buildings. Downloading them needs about 480 MB from OpenStreetMap and may take a long time."
+  - **Download buildings** (about 480 MB): towns sized from their buildings, as for smaller boxes.
+  - **Use land use** (about 250 MB): towns sized from land-use areas; coarser, no centres.
+  - **Places only** (already downloaded): the towns at their real positions, all founded at the smallest size.
+  - **Cancel.**
+  The land-use size comes from the size check's land-use counts at 1.6 KB per area.
 - **Result:** the panel lists the number of towns, the ten largest with their populations, how many places were dropped for spacing, the file name with **Download again**, the import instructions for the chosen version, and the attribution. The file downloads automatically, as the heightmap does.
 - **Nothing found:** a box with no cities or towns (or villages, if included) says so and downloads nothing, suggesting "Include villages".
 
@@ -223,6 +239,5 @@ The version buttons affect the heightmap too, so a heightmap and town file made 
 ## Open questions
 
 - **Tuning:** the town-tile threshold, the class thresholds and the populations per house tile, against real regions in OpenTTD 15 and 16, including whether OpenTTD actually reaches the targets.
-- **Counting speed:** whether `out count` on buildings is fast enough for large boxes, or the size check should estimate from fewer, smaller counts.
 - **Once OpenTTD 16 is released:** whether to keep the version buttons and which version to default to.
-- **Still to confirm in-game:** the positions in both rotations, the clockwise map size, and that the PNG loaded clockwise is turned, not mirrored.
+- **Still to confirm in-game:** the positions in both rotations, the clockwise map size, and that the PNG loaded clockwise is turned, not mirrored. The test pack is in `dev/openttd-tests/towns/` (see the plan's Phase 1). The positions are already confirmed by emulating OpenTTD's arithmetic.
