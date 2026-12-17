@@ -104,13 +104,13 @@ It runs in a Web Worker, like the heightmap, with progress and Cancel.
 | `village` | Only with "Include villages" |
 | everything else (`hamlet`, `suburb`, `quarter`, `neighbourhood`, `isolated_dwelling`, `farm`, `locality`, …) | No. Their buildings still count towards the town they belong to. |
 
-A place without any name is skipped. If a place is mapped both as a node and as an area with the same name, the node wins.
+A place without any name is skipped. If a place is mapped both as a node and as an area (way or relation) with the same type and name, and their centres are within 20 km, the node wins; farther apart they are two places that share a name. Places outside the box are dropped; in a box across the antimeridian, longitudes are unwrapped to match the box.
 
 ### Names
 
-- **Native** (the default): `name`.
+- **Native** (the default): `name`. A place with no `name` but one of the keys below uses that instead of being skipped.
 - **English** (the Towns option "English names"): `name:en`, else `int_name`, else `name:latin`, else `name`. `name:en` is on about 63% of cities, 49% of towns and 24% of villages; many of the rest are spelled the same in English.
-- Names are cut to 31 characters (Unicode code points, as OpenTTD counts them), at a word boundary when one is within the last 8 characters, with no trailing space or punctuation.
+- Names are cut to 31 characters (Unicode code points, as OpenTTD counts them), at a word boundary when one is within the last 8 characters, with no trailing space or punctuation. Names that already fit are kept as they are, punctuation included.
 - **Duplicates:** if two kept towns would have the same name, the less important ones get ` 2`, ` 3` and so on (cut further if needed to stay within 31 characters).
 - With native names, a note in the result panel says that names in scripts other than Latin, Greek and Cyrillic need a font that has them (OpenTTD's **Fonts** settings), or they show as boxes.
 

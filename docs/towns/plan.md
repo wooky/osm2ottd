@@ -113,6 +113,13 @@ In `towns/places.ts`:
 
 **Done when** the tests pass.
 
+**Status (December 2026):** built, in `src/towns/places.ts` with 20 tests.
+
+- `Place` holds the type, OSM type and id, the fitted name, the map tile (`col`, `row`) and the Mercator point (unwrapped like the grid, for the distances in Phase 6).
+- A node replaces an area of the same type and name only within 20 km (`SAME_PLACE_METRES`), so two far-apart places that share a name both stay.
+- With native names, a place with no `name` falls back to `name:en`, `int_name` or `name:latin` rather than being dropped.
+- `parsePlaces` sorts its result by OSM type and id, so it doesn't depend on the response order. `comparePlaces` is the founding-order tie-break (type, name, OSM id) for Phase 6 and for places only.
+
 ### 4. Buildings per tile
 
 In `towns/buildings.ts` and `towns/tiles.ts`:
