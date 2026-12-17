@@ -151,7 +151,7 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
   - Splits the padded box into pieces of at most 2° × 2°, and in two at 180° if needed.
   - Queries the pieces one at a time and adds each piece's segments to the `CrossingIndex`.
   - `estimateCoastline(box)`: runs the `out count` queries and returns the estimated MB and time, for the size check.
-  - Fails at once with a `busy` error on 429, 502 and 504. Retries other network failures twice.
+  - Attempts each query 3 times with exponential backoff (2 s, then 4 s), for busy answers (429, 502, 504) and other failures alike. If the last attempt is busy, it fails with a `busy` error and the "try again in a moment" message.
   - Runs the around-queries for the no-crossings fallback.
 - Each adapter has a fixed attribution text.
 - Test with a mocked `fetch`: concurrency limit, retries, abort, the final error message, and the split into pieces.
@@ -165,7 +165,7 @@ Implement [Classifying from coastlines](spec.md#classifying-from-coastlines) in 
 - **Overpass:**
   - The Haarlem box downloaded from the browser and classified correctly (sea in the west, 49%).
   - A 2-way download took 45 s: the server was queueing requests, which the size estimate can't predict.
-  - The following Dead Sea query got 502 and showed the busy message, as designed.
+  - The following Dead Sea query got 502 and showed the busy message, as designed at the time. Busy answers have since been retried: 3 attempts in all.
 - **Files:**
   - `heightmap/fetch.ts`: `FetchError` with a kind (`busy`, `http`, `network`, `aborted`, `invalid`), `fetchWithRetry` and `runLimited`.
   - `heightmap/sources/terrarium.ts`: `createTerrariumSource`, with PNG decoding injected (browser: `createImageBitmap` and `OffscreenCanvas`).

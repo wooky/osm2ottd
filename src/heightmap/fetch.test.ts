@@ -59,16 +59,31 @@ describe('fetchWithRetry', () => {
     expect(d.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('fails at once with the busy message on a busy status', async () => {
-    const d = deps([status(504)])
-    await expect(
-      fetchWithRetry(
-        'u',
-        {},
-        { ...opts, deps: d, busyStatuses: [429, 504], busyMessage: 'Busy, try again soon.' },
-      ),
-    ).rejects.toMatchObject({ kind: 'busy', status: 504, message: 'Busy, try again soon.' })
-    expect(d.fetch).toHaveBeenCalledTimes(1)
+  const busyOpts = { ...opts, busyStatuses: [429, 504], busyMessage: 'Busy, try again soon.' }
+
+  it('retries busy answers, including a 4xx busy status, then fails with the busy message', async () => {
+    const d = deps([status(429), status(504), status(504)])
+    await expect(fetchWithRetry('u', {}, { ...busyOpts, deps: d })).rejects.toMatchObject({
+      kind: 'busy',
+      status: 504,
+      message: 'Busy, try again soon.',
+    })
+    expect(d.fetch).toHaveBeenCalledTimes(3)
+    expect(d.sleep.mock.calls.map(([ms]) => ms)).toEqual([500, 1000])
+  })
+
+  it('succeeds when a busy server recovers', async () => {
+    const d = deps([status(429), ok()])
+    const res = await fetchWithRetry('u', {}, { ...busyOpts, deps: d })
+    expect(res.ok).toBe(true)
+  })
+
+  it('reports the last failure, not an earlier busy one', async () => {
+    const d = deps([status(504), status(504), status(500)])
+    await expect(fetchWithRetry('u', {}, { ...busyOpts, deps: d })).rejects.toMatchObject({
+      kind: 'http',
+      status: 500,
+    })
   })
 
   it('passes the signal and stops when it aborts', async () => {

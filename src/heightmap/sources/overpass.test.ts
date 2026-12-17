@@ -11,6 +11,7 @@ import {
   nearestQuery,
   needsConfirmation,
   OVERPASS_BUSY_MESSAGE,
+  OVERPASS_RETRY_DELAYS_MS,
   OVERPASS_URL,
   type QueryBox,
 } from './overpass'
@@ -183,15 +184,23 @@ describe('createOverpassSource', () => {
     ])
   })
 
-  it('stops at once with the busy message when Overpass is busy', async () => {
+  it('tries a busy Overpass 3 times with exponential backoff, then shows the busy message', async () => {
     for (const status of [429, 502, 504]) {
       const o = overpass(() => new Response('busy', { status }))
       await expect(
         createOverpassSource({ deps: o.deps }).fetchPieces(pieces, () => {}),
       ).rejects.toMatchObject({ kind: 'busy', message: OVERPASS_BUSY_MESSAGE })
-      expect(o.fetch).toHaveBeenCalledTimes(1)
-      expect(o.sleep).not.toHaveBeenCalled()
+      expect(o.fetch).toHaveBeenCalledTimes(3)
+      expect(o.sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
+      expect(OVERPASS_RETRY_DELAYS_MS).toEqual([2000, 4000])
     }
+  })
+
+  it('carries on when a busy Overpass recovers', async () => {
+    const answers = [new Response('', { status: 502 }), new Response('', { status: 429 })]
+    const o = overpass(() => answers.shift() ?? json({ elements: [] }))
+    await createOverpassSource({ deps: o.deps }).nearest({ lat: 0, lng: 0 }, 20000)
+    expect(o.fetch).toHaveBeenCalledTimes(3)
   })
 
   it('retries other failures twice', async () => {

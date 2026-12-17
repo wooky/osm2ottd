@@ -136,7 +136,7 @@ Requirements, from the intent:
 - The query box is the selection padded by 2 tiles. A box across the antimeridian is split in two at 180°.
 - Large boxes are split into pieces of at most 2° × 2°. Queries run one at a time, and each piece is turned into crossings and dropped before the next one downloads.
 - **Size check:** before downloading, one cheap query (`out count;` over the same pieces) counts the coastline ways. Western Norway measured about 1.7 KB and 33 points per way. If the estimate passes a threshold (to be set in Phase 9, around 100 MB or 2 minutes), the app asks the player before going on (see [User interface](#user-interface)). Below the threshold it doesn't ask.
-- **Busy server:** HTTP 429, 502 or 504 means Overpass is busy. The run stops without retrying and tells the player to try again in a moment. Other network failures are retried twice, then the run fails.
+- **Busy server:** HTTP 429, 502 or 504 means Overpass is busy. Each query is attempted 3 times with exponential backoff (waiting 2 s, then 4 s). If the third attempt is busy too, the run stops and tells the player to try again in a moment. Other network failures get the same 3 attempts, then the run fails.
 - Coordinates finer than a tile are wasted, but Overpass can't simplify. The data volume tracks the length of coastline, not the box's area.
 
 **Findings (December 2026):**
@@ -169,7 +169,7 @@ Requirements, from the intent:
 - **On success,** the panel shows a preview of the heightmap, starts the download, and shows the import instructions.
 - **Large coastal box:** if the size check says the coastline download will be large, the panel says so before downloading it. For example: "This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes." It offers **Continue** and **Cancel**. Nothing large is downloaded until the player agrees.
 - **On failure,** the panel shows what went wrong and a **Try again** button. A failed run downloads nothing.
-- **Overpass busy:** the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
+- **Overpass busy** after three attempts: the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
 - **While generating,** the selection and settings can still be changed, but the run continues with the request it started with. Pressing Generate again asks whether to cancel the current run.
 
 ## Out of scope

@@ -15,7 +15,8 @@ export const OVERPASS_ATTRIBUTION =
 export const OVERPASS_BUSY_STATUSES = [429, 502, 504] as const
 export const OVERPASS_BUSY_MESSAGE =
   'The OpenStreetMap coastline server is busy right now. Try again in a moment.'
-export const OVERPASS_RETRY_DELAYS_MS = [1000, 2000] as const
+/** Three attempts in all, with exponential backoff, for busy answers and other failures alike. */
+export const OVERPASS_RETRY_DELAYS_MS = [2000, 4000] as const
 const SOURCE = 'Coastline data'
 
 /** Tiles of padding around the box, so coastlines just outside still give crossings. */

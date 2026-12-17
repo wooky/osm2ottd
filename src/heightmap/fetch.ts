@@ -67,7 +67,10 @@ export interface RetryOptions {
   source: string
   /** Wait before each retry; its length is the number of retries. */
   retryDelaysMs: readonly number[]
-  /** Statuses that mean "busy": fail at once with kind `busy` and `busyMessage`. */
+  /**
+   * Statuses that mean "busy" (e.g. 429, even though it's a 4xx). They are retried like other
+   * failures; if the last attempt is busy too, the error has kind `busy` and `busyMessage`.
+   */
   busyStatuses?: readonly number[]
   busyMessage?: string
   signal?: AbortSignal
@@ -75,8 +78,8 @@ export interface RetryOptions {
 }
 
 /**
- * Fetch `url`, retrying network failures and 5xx answers (other than busy ones) after each of
- * `retryDelaysMs`. 4xx answers fail at once. Returns the successful response.
+ * Fetch `url`, retrying network failures, 5xx answers and busy answers after each of
+ * `retryDelaysMs`. Other 4xx answers fail at once. Returns the successful response.
  */
 export async function fetchWithRetry(
   url: string,
@@ -92,20 +95,21 @@ export async function fetchWithRetry(
       const res = await deps.fetch(url, { ...init, signal })
       if (res.ok) return res
       if (opts.busyStatuses?.includes(res.status)) {
-        throw new FetchError(
+        failure = new FetchError(
           opts.busyMessage ?? `${source}: the server is busy. Try again in a moment.`,
           'busy',
           source,
           res.status,
         )
+      } else {
+        failure = new FetchError(
+          `${source}: the server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ''}.`,
+          'http',
+          source,
+          res.status,
+        )
+        if (res.status < 500) throw failure
       }
-      failure = new FetchError(
-        `${source}: the server answered ${res.status}${res.statusText ? ` ${res.statusText}` : ''}.`,
-        'http',
-        source,
-        res.status,
-      )
-      if (res.status < 500) throw failure
     } catch (e) {
       if (e instanceof FetchError) throw e
       if (isAbortError(e) || signal?.aborted) {
