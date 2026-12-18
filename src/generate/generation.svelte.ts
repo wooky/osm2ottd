@@ -1,13 +1,18 @@
 /**
- * The state of heightmap generation: at most one run at a time, each with the request it started
- * with. The run itself (normally a Web Worker, see `workerRun.ts`) is injected, so this can be
- * tested without one.
+ * The state of generation: at most one run at a time, a heightmap or a town file, each with the
+ * request it started with. The run itself (normally a Web Worker, see `workerRun.ts`) is
+ * injected, so this can be tested without one.
  */
 import { getContext, setContext } from 'svelte'
 import type { FetchErrorKind, RetryInfo } from '../heightmap/fetch'
 import type { HeightmapResult, Progress } from '../heightmap/pipeline'
 import type { CoastlineEstimate } from '../heightmap/sources/overpass'
+import type { TownProgress, TownSizing, TownsResult } from '../towns/pipeline'
+import type { TownEstimate } from '../towns/sources/overpass'
 import type { GenerateRequest } from './request'
+
+/** What a run makes. */
+export type RunKind = 'heightmap' | 'towns'
 
 export interface RetryNotice extends Omit<RetryInfo, 'error'> {
   message: string
@@ -16,35 +21,65 @@ export interface RetryNotice extends Omit<RetryInfo, 'error'> {
 
 export type ErrorKind = FetchErrorKind | 'internal'
 
+export type RunProgress = Progress | TownProgress
+
+/** A question the run asks before a large download. */
+export type Question =
+  { kind: 'coastline'; estimate: CoastlineEstimate } | { kind: 'towns'; estimate: TownEstimate }
+
+/** The answer to a question: go on (coastlines), or the way to size towns. */
+export type Answer = 'continue' | TownSizing
+
+export type RunResult = HeightmapResult | TownsResult
+
 export interface RunHandlers {
-  onProgress(progress: Progress): void
+  onProgress(progress: RunProgress): void
   onRetry(retry: RetryNotice): void
-  onConfirm(estimate: CoastlineEstimate): void
-  onDone(result: HeightmapResult): void
+  onQuestion(question: Question): void
+  onDone(result: RunResult): void
   onError(message: string, kind: ErrorKind): void
 }
 
 export interface Run {
-  /** Answer a pending large-download question. */
-  confirm(ok: boolean): void
+  /** Answer a pending question. */
+  answer(answer: Answer): void
   /** Stop the run and its downloads. No handler is called afterwards. */
   cancel(): void
 }
 
-export type StartRun = (request: GenerateRequest, handlers: RunHandlers) => Run
+export type StartRun = (output: RunKind, request: GenerateRequest, handlers: RunHandlers) => Run
 
 export type GenerationState =
   | { status: 'idle' }
   | {
       status: 'running'
+      output: RunKind
       request: GenerateRequest
-      progress: Progress | null
+      progress: RunProgress | null
       retry: RetryNotice | null
-      /** Set while the player is asked about a large coastline download. */
-      estimate: CoastlineEstimate | null
+      /** Set while the player is asked about a large download. */
+      question: Question | null
     }
-  | { status: 'done'; request: GenerateRequest; result: HeightmapResult; url: string }
-  | { status: 'failed'; request: GenerateRequest; message: string; kind: ErrorKind }
+  | {
+      status: 'done'
+      output: RunKind
+      request: GenerateRequest
+      result: RunResult
+      /** The file as an object URL, or null when there is no file (no towns found). */
+      url: string | null
+    }
+  | {
+      status: 'failed'
+      output: RunKind
+      request: GenerateRequest
+      message: string
+      kind: ErrorKind
+    }
+
+export interface PendingRestart {
+  output: RunKind
+  request: GenerateRequest
+}
 
 export interface GenerationDeps {
   startRun: StartRun
@@ -61,10 +96,17 @@ export function downloadUrl(url: string, fileName: string) {
   link.click()
 }
 
+/** The result's file, or null when there is none. */
+function resultBlob(result: RunResult): Blob | null {
+  if (result.kind === 'heightmap') return new Blob([result.png as BlobPart], { type: 'image/png' })
+  if (result.towns.length === 0) return null
+  return new Blob([result.json], { type: 'application/json' })
+}
+
 export class Generation {
   state = $state.raw<GenerationState>({ status: 'idle' })
-  /** A request waiting for the player to confirm cancelling the current run. */
-  pendingRestart = $state.raw<GenerateRequest | null>(null)
+  /** A run waiting for the player to confirm cancelling the current one. */
+  pendingRestart = $state.raw<PendingRestart | null>(null)
 
   private run: Run | null = null
   private runId = 0
@@ -84,23 +126,23 @@ export class Generation {
   }
 
   /** Start a run, or, while one is running, ask whether to cancel it and start this one. */
-  start(request: GenerateRequest) {
+  start(output: RunKind, request: GenerateRequest) {
     if (this.running) {
-      this.pendingRestart = request
+      this.pendingRestart = { output, request }
       return
     }
-    this.begin(request)
+    this.begin(output, request)
   }
 
-  /** Cancel the current run and start the pending request. */
+  /** Cancel the current run and start the pending one. */
   confirmRestart() {
-    const request = this.pendingRestart
-    if (!request) return
+    const pending = this.pendingRestart
+    if (!pending) return
     this.stopRun()
-    this.begin(request)
+    this.begin(pending.output, pending.request)
   }
 
-  /** Keep the current run; forget the pending request. */
+  /** Keep the current run; forget the pending one. */
   keepRunning() {
     this.pendingRestart = null
   }
@@ -110,22 +152,23 @@ export class Generation {
     this.state = { status: 'idle' }
   }
 
-  /** Answer the large-download question. */
-  answerLarge(ok: boolean) {
+  /** Answer the large-download question; null cancels the run. */
+  answer(answer: Answer | null) {
     const s = this.state
-    if (s.status !== 'running' || !s.estimate) return
-    if (!ok) return this.cancel()
-    this.run?.confirm(true)
-    this.state = { ...s, estimate: null }
+    if (s.status !== 'running' || !s.question) return
+    if (answer === null) return this.cancel()
+    this.run?.answer(answer)
+    this.state = { ...s, question: null }
   }
 
   /** Run the failed request again. */
   retry() {
-    if (this.state.status === 'failed') this.begin(this.state.request)
+    if (this.state.status === 'failed') this.begin(this.state.output, this.state.request)
   }
 
   downloadAgain() {
-    if (this.state.status === 'done') this.deps.download(this.state.url, this.state.result.fileName)
+    const s = this.state
+    if (s.status === 'done' && s.url) this.deps.download(s.url, s.result.fileName)
   }
 
   /** Close the panel after a result or a failure. */
@@ -135,7 +178,7 @@ export class Generation {
     this.state = { status: 'idle' }
   }
 
-  private begin(request: GenerateRequest) {
+  private begin(output: RunKind, request: GenerateRequest) {
     this.clearResult()
     this.pendingRestart = null
     const id = ++this.runId
@@ -143,22 +186,23 @@ export class Generation {
     const update = (patch: Partial<Extract<GenerationState, { status: 'running' }>>) => {
       if (current() && this.state.status === 'running') this.state = { ...this.state, ...patch }
     }
-    this.state = { status: 'running', request, progress: null, retry: null, estimate: null }
-    this.run = this.deps.startRun(request, {
+    this.state = { status: 'running', output, request, progress: null, retry: null, question: null }
+    this.run = this.deps.startRun(output, request, {
       onProgress: (progress) => update({ progress, retry: null }),
       onRetry: (retry) => update({ retry }),
-      onConfirm: (estimate) => update({ estimate }),
+      onQuestion: (question) => update({ question }),
       onDone: (result) => {
         if (!current()) return
         this.run = null
-        const url = this.deps.createUrl(new Blob([result.png as BlobPart], { type: 'image/png' }))
-        this.state = { status: 'done', request, result, url }
-        this.deps.download(url, result.fileName)
+        const blob = resultBlob(result)
+        const url = blob && this.deps.createUrl(blob)
+        this.state = { status: 'done', output, request, result, url }
+        if (url) this.deps.download(url, result.fileName)
       },
       onError: (message, kind) => {
         if (!current()) return
         this.run = null
-        this.state = { status: 'failed', request, message, kind }
+        this.state = { status: 'failed', output, request, message, kind }
       },
     })
   }
@@ -171,7 +215,7 @@ export class Generation {
   }
 
   private clearResult() {
-    if (this.state.status === 'done') this.deps.revokeUrl(this.state.url)
+    if (this.state.status === 'done' && this.state.url) this.deps.revokeUrl(this.state.url)
   }
 }
 

@@ -48,6 +48,7 @@ export interface PipelineDeps {
 }
 
 export interface HeightmapResult {
+  kind: 'heightmap'
   png: Uint8Array
   fileName: string
   width: number
@@ -194,6 +195,7 @@ export async function generateHeightmap(
   progress('encode', 1, 1)
 
   return {
+    kind: 'heightmap',
     png,
     fileName: heightmapFileName(grid),
     width: grid.width,

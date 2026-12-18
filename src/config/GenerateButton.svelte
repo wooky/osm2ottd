@@ -24,7 +24,7 @@
       kind: 'towns',
       label: 'Generate town JSON',
       description: 'Towns to load with the heightmap (Load Town Data)',
-      supported: false,
+      supported: true,
       requires: 'towns',
     },
     {
@@ -48,7 +48,7 @@
     onGenerate,
     options = GENERATE_OPTIONS,
   }: {
-    /** Receives the request. Defaults to starting a heightmap run (see generation.svelte.ts). */
+    /** Receives the request. Defaults to starting a run (see generation.svelte.ts). */
     onGenerate?: (kind: GenerateKind, request: GenerateRequest) => void
     /** Menu items; only overridden in tests. */
     options?: readonly GenerateOption[]
@@ -100,7 +100,7 @@
     close(true)
     const request = buildGenerateRequest(selection.snapshot)
     if (onGenerate) onGenerate(kind, request)
-    else if (kind === 'heightmap') generation?.start(request)
+    else if (kind !== 'scenario') generation?.start(kind, request)
   }
 
   function onMenuKey(e: KeyboardEvent) {

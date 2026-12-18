@@ -1,16 +1,19 @@
 <script lang="ts" module>
-  import type { Progress } from '../heightmap/pipeline'
   import type { CoastlineEstimate } from '../heightmap/sources/overpass'
-  import type { RetryNotice } from './generation.svelte'
+  import type { TownEstimate } from '../towns/sources/overpass'
+  import type { RetryNotice, RunKind, RunProgress } from './generation.svelte'
 
-  export function stageLabel(progress: Progress | null): string {
+  const pieces = (done: number, total: number) =>
+    `${done} of ${total} ${total === 1 ? 'piece' : 'pieces'}`
+
+  export function stageLabel(progress: RunProgress | null): string {
     if (!progress) return 'Starting…'
     const { stage, done, total } = progress
     switch (stage) {
       case 'coastline-check':
         return 'Checking how much coastline the area has…'
       case 'coastline':
-        return `Downloading coastlines: ${done} of ${total} ${total === 1 ? 'piece' : 'pieces'}`
+        return `Downloading coastlines: ${pieces(done, total)}`
       case 'elevation':
         return `Downloading elevation: ${done} of ${total} tiles`
       case 'classify':
@@ -19,6 +22,18 @@
         return 'Mapping heights…'
       case 'encode':
         return 'Writing the PNG…'
+      case 'places':
+        return 'Finding towns…'
+      case 'count':
+        return 'Counting buildings…'
+      case 'buildings':
+        return `Downloading buildings: ${pieces(done, total)}`
+      case 'land-use':
+        return `Downloading land use: ${pieces(done, total)}`
+      case 'towns':
+        return 'Measuring towns…'
+      case 'write':
+        return 'Writing the file…'
     }
   }
 
@@ -35,12 +50,32 @@
       `from OpenStreetMap and may take ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
     )
   }
+
+  /** A rough count: "16 million", "3.3 million", "480,000". */
+  export function aboutCount(n: number): string {
+    if (n >= 1e6) {
+      const millions = n >= 1e7 ? Math.round(n / 1e6) : Math.round(n / 1e5) / 10
+      return `${millions} million`
+    }
+    const rounded = n >= 1e4 ? Math.round(n / 1e3) * 1e3 : n
+    return rounded.toLocaleString('en-US')
+  }
+
+  export function largeTownsLabel(e: TownEstimate): string {
+    return (
+      `This area has about ${aboutCount(e.buildings)} buildings. Downloading them needs about ` +
+      `${Math.round(e.buildingMegabytes)} MB from OpenStreetMap and may take a long time.`
+    )
+  }
+
+  const NAMES: Record<RunKind, string> = { heightmap: 'heightmap', towns: 'town file' }
 </script>
 
 <script lang="ts">
   import { heightmapRotation, rotationLabel } from '../state/openttd'
   import { mapDimensions } from '../heightmap/heights'
   import type { Generation } from './generation.svelte'
+  import TownsResult from './TownsResult.svelte'
 
   let { generation }: { generation: Generation } = $props()
 
@@ -48,14 +83,36 @@
 </script>
 
 {#if view.status !== 'idle'}
-  <section class="panel" aria-label="Heightmap generation">
+  {@const name = NAMES[view.output]}
+  <section
+    class="panel"
+    aria-label={view.output === 'heightmap' ? 'Heightmap generation' : 'Town file generation'}
+  >
     {#if view.status === 'running'}
-      <h2>Generating heightmap</h2>
-      {#if view.estimate}
-        <p>{largeDownloadLabel(view.estimate)}</p>
+      <h2>Generating {name}</h2>
+      {#if view.question?.kind === 'coastline'}
+        <p>{largeDownloadLabel(view.question.estimate)}</p>
         <div class="actions">
-          <button type="button" onclick={() => generation.answerLarge(true)}>Continue</button>
-          <button type="button" onclick={() => generation.answerLarge(false)}>Cancel</button>
+          <button type="button" onclick={() => generation.answer('continue')}>Continue</button>
+          <button type="button" onclick={() => generation.answer(null)}>Cancel</button>
+        </div>
+      {:else if view.question?.kind === 'towns'}
+        {@const e = view.question.estimate}
+        <p>{largeTownsLabel(e)}</p>
+        <div class="choices">
+          <button type="button" onclick={() => generation.answer('buildings')}>
+            Download buildings (about {Math.round(e.buildingMegabytes)} MB)
+            <small>Towns sized from their buildings, as for smaller areas.</small>
+          </button>
+          <button type="button" onclick={() => generation.answer('land-use')}>
+            Use land use (about {Math.round(e.landUseMegabytes)} MB)
+            <small>Towns sized from land-use areas: coarser, with no town centres.</small>
+          </button>
+          <button type="button" onclick={() => generation.answer('places')}>
+            Places only (already downloaded)
+            <small>The towns at their real positions, all founded at the smallest size.</small>
+          </button>
+          <button type="button" onclick={() => generation.answer(null)}>Cancel</button>
         </div>
       {:else}
         <p aria-live="polite">{stageLabel(view.progress)}</p>
@@ -66,11 +123,14 @@
           <p class="note" role="status">{retryLabel(view.retry)}</p>
         {:else if view.progress?.stage === 'coastline' || view.progress?.stage === 'coastline-check'}
           <p class="note">The OpenStreetMap coastline server can take a while when it's busy.</p>
+        {:else if view.output === 'towns'}
+          <p class="note">
+            The OpenStreetMap server can take a few minutes when it's busy, even for a small area.
+          </p>
         {/if}
         {#if generation.pendingRestart}
           <p>
-            A heightmap is still being generated. Cancel it and start again with the current
-            selection?
+            A {name} is still being generated. Cancel it and start again with the current selection?
           </p>
           <div class="actions">
             <button type="button" onclick={() => generation.confirmRestart()}>Start again</button>
@@ -82,12 +142,14 @@
           </div>
         {/if}
       {/if}
-    {:else if view.status === 'done'}
+    {:else if view.status === 'done' && view.result.kind === 'towns'}
+      <TownsResult {generation} request={view.request} result={view.result} />
+    {:else if view.status === 'done' && view.result.kind === 'heightmap'}
       {@const r = view.result}
       {@const rotation = heightmapRotation(view.request.openttd)}
       {@const size = mapDimensions(r.width, r.height, rotation)}
       <h2>Heightmap ready</h2>
-      <img class="preview" src={view.url} alt="Preview of the heightmap" />
+      <img class="preview" src={view.url ?? undefined} alt="Preview of the heightmap" />
       <p class="file">{r.fileName}</p>
       <div class="actions">
         <button type="button" onclick={() => generation.downloadAgain()}>Download again</button>
@@ -129,7 +191,7 @@
         {/each}
       </details>
     {:else if view.status === 'failed'}
-      <h2>Couldn't generate the heightmap</h2>
+      <h2>Couldn't generate the {name}</h2>
       <p role="alert">{view.message}</p>
       <div class="actions">
         <button type="button" onclick={() => generation.retry()}>Try again</button>
@@ -179,6 +241,23 @@
     display: flex;
     gap: 0.5rem;
     margin: 0.5rem 0;
+  }
+
+  .choices {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.5rem 0;
+  }
+
+  .choices button {
+    text-align: left;
+    padding: 0.4rem 0.6rem;
+  }
+
+  .choices small {
+    display: block;
+    color: #555;
   }
 
   .note {

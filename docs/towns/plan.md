@@ -214,6 +214,15 @@ In `towns/choose.ts` and `towns/output.ts`:
 
 **Done when** in `npm run dev`, Generate town JSON for a real box produces a file, Cancel stops the downloads, a large box asks first, and the file loads in OpenTTD 15 and 16 on the heightmap of the same selection.
 
+**Status (December 2026):** built; the in-browser and in-game checks are still to do.
+
+- `towns/pipeline.ts` (`generateTowns`, 8 tests with a fake source), `protocol.ts` and `worker.ts`, like the heightmap's. Stages: `places`, `count`, `buildings` or `land-use`, `towns` (town tiles and choosing), `write`. A box with no places stops after the places query and returns no towns and no file, without counting buildings.
+- **Run state:** `Generation.start(kind, request)`; the state carries the run's kind (`output`), and results carry `kind: 'heightmap' | 'towns'`. The large-download question is one `question` field (`coastline` or `towns`), answered with `answer('continue' | sizing)` or `answer(null)` to cancel; in the worker, cancelling terminates it, so the pipeline's `chooseLarge` only ever gets a way. A run with no towns has no file: nothing is downloaded and **Download again** isn't shown. `workerRun.ts` starts the matching worker; both are bundled.
+- **Panel:** "Generating town file", the town stage labels, a busy note ("can take a few minutes when it's busy, even for a small area"), the four-way question with each way's size, and `TownsResult.svelte`: the count, the ten largest with populations (none for places only), the drops, the file name with **Download again**, the steps for the version (including the heightmap's file name, and "the value shown when you generated the heightmap" for Highest peak, since a town run doesn't know it), the places-only and signs notes, and the attribution.
+- **Font note:** shown only when a name has letters outside Latin, Greek and Cyrillic, rather than whenever native names are on, so a Dutch box doesn't get it. The spec says so now.
+- **Generate menu:** Generate town JSON is supported, still only while Cities and towns is on.
+- **Still to check by hand:** in `npm run dev`, a real box produces a file, Cancel stops the downloads, a large box asks first; and the file loads in OpenTTD 15 and 16 on the heightmap of the same selection.
+
 ### 9. Tune and check end to end
 
 - Generate heightmaps and town files for sample regions, at 256, 1024 and 2048 tiles:

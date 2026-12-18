@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { HeightmapResult } from '../heightmap/pipeline'
-import { Generation, type RunHandlers } from './generation.svelte'
+import type { TownsResult } from '../towns/pipeline'
+import { Generation, type RunHandlers, type RunKind } from './generation.svelte'
 import type { GenerateRequest } from './request'
 
 const request = (width: 64 | 128 = 64): GenerateRequest => ({
@@ -14,6 +15,7 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
 })
 
 const result: HeightmapResult = {
+  kind: 'heightmap',
   png: new Uint8Array([1, 2, 3]),
   fileName: 'osm2ottd-64x64-52.250_4.500.png',
   width: 64,
@@ -25,30 +27,35 @@ const result: HeightmapResult = {
 function setup() {
   const runs: {
     request: GenerateRequest
+    output: RunKind
     handlers: RunHandlers
-    confirm: ReturnType<typeof vi.fn>
+    answer: ReturnType<typeof vi.fn>
     cancel: ReturnType<typeof vi.fn>
   }[] = []
   const download = vi.fn()
   const revokeUrl = vi.fn()
+  const blobs: Blob[] = []
   let n = 0
   const generation = new Generation({
-    startRun: (req, handlers) => {
-      const run = { request: req, handlers, confirm: vi.fn(), cancel: vi.fn() }
+    startRun: (output, req, handlers) => {
+      const run = { output, request: req, handlers, answer: vi.fn(), cancel: vi.fn() }
       runs.push(run)
       return run
     },
     download,
-    createUrl: () => `blob:${++n}`,
+    createUrl: (blob) => {
+      blobs.push(blob)
+      return `blob:${++n}`
+    },
     revokeUrl,
   })
-  return { generation, runs, download, revokeUrl }
+  return { generation, runs, download, revokeUrl, blobs }
 }
 
 describe('Generation', () => {
   it('runs a request and reports progress', () => {
     const { generation, runs } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     expect(generation.state).toMatchObject({ status: 'running', progress: null })
     runs[0].handlers.onProgress({ stage: 'elevation', done: 3, total: 10 })
     expect(generation.state).toMatchObject({ progress: { stage: 'elevation', done: 3 } })
@@ -56,7 +63,7 @@ describe('Generation', () => {
 
   it('shows a retry until the next progress', () => {
     const { generation, runs } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     const retry = {
       source: 'Coastline data',
       attempt: 1,
@@ -73,7 +80,7 @@ describe('Generation', () => {
 
   it('downloads the result when done, and again on request', () => {
     const { generation, runs, download } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     runs[0].handlers.onDone(result)
     expect(generation.state).toMatchObject({ status: 'done', result, url: 'blob:1' })
     expect(download).toHaveBeenCalledWith('blob:1', result.fileName)
@@ -83,9 +90,9 @@ describe('Generation', () => {
 
   it('releases the preview URL when closed or replaced', () => {
     const { generation, runs, revokeUrl } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     runs[0].handlers.onDone(result)
-    generation.start(request())
+    generation.start('heightmap', request())
     expect(revokeUrl).toHaveBeenCalledWith('blob:1')
     runs[1].handlers.onDone(result)
     generation.close()
@@ -96,7 +103,7 @@ describe('Generation', () => {
   it('shows a failure and runs the same request again on retry', () => {
     const { generation, runs, download } = setup()
     const req = request(128)
-    generation.start(req)
+    generation.start('heightmap', req)
     runs[0].handlers.onError('The server is busy.', 'busy')
     expect(generation.state).toMatchObject({
       status: 'failed',
@@ -111,7 +118,7 @@ describe('Generation', () => {
 
   it('cancels a run and ignores anything it reports afterwards', () => {
     const { generation, runs } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     generation.cancel()
     expect(runs[0].cancel).toHaveBeenCalled()
     expect(generation.state).toEqual({ status: 'idle' })
@@ -122,10 +129,10 @@ describe('Generation', () => {
 
   it('asks before starting over while a run is going, and keeps it if told to', () => {
     const { generation, runs } = setup()
-    generation.start(request())
-    generation.start(request(128))
+    generation.start('heightmap', request())
+    generation.start('heightmap', request(128))
     expect(runs).toHaveLength(1)
-    expect(generation.pendingRestart?.map.width).toBe(128)
+    expect(generation.pendingRestart?.request.map.width).toBe(128)
     generation.keepRunning()
     expect(generation.pendingRestart).toBeNull()
     expect(runs[0].cancel).not.toHaveBeenCalled()
@@ -133,8 +140,8 @@ describe('Generation', () => {
 
   it('starts over with the new request when confirmed', () => {
     const { generation, runs } = setup()
-    generation.start(request())
-    generation.start(request(128))
+    generation.start('heightmap', request())
+    generation.start('heightmap', request(128))
     generation.confirmRestart()
     expect(runs[0].cancel).toHaveBeenCalled()
     expect(runs[1].request.map.width).toBe(128)
@@ -146,21 +153,87 @@ describe('Generation', () => {
 
   it('asks about a large download and passes the answer on', () => {
     const { generation, runs } = setup()
-    generation.start(request())
+    generation.start('heightmap', request())
     const estimate = { ways: 200000, megabytes: 346, seconds: 248 }
-    runs[0].handlers.onConfirm(estimate)
-    expect(generation.state).toMatchObject({ estimate })
-    generation.answerLarge(true)
-    expect(runs[0].confirm).toHaveBeenCalledWith(true)
-    expect(generation.state).toMatchObject({ status: 'running', estimate: null })
+    runs[0].handlers.onQuestion({ kind: 'coastline', estimate })
+    expect(generation.state).toMatchObject({ question: { kind: 'coastline', estimate } })
+    generation.answer('continue')
+    expect(runs[0].answer).toHaveBeenCalledWith('continue')
+    expect(generation.state).toMatchObject({ status: 'running', question: null })
   })
 
   it('cancels when the player declines a large download', () => {
     const { generation, runs } = setup()
-    generation.start(request())
-    runs[0].handlers.onConfirm({ ways: 1, megabytes: 500, seconds: 600 })
-    generation.answerLarge(false)
+    generation.start('heightmap', request())
+    runs[0].handlers.onQuestion({
+      kind: 'coastline',
+      estimate: { ways: 1, megabytes: 500, seconds: 600 },
+    })
+    generation.answer(null)
     expect(runs[0].cancel).toHaveBeenCalled()
     expect(generation.state).toEqual({ status: 'idle' })
   })
+
+  it('runs towns, downloads the file as JSON, and passes the chosen way on', async () => {
+    const { generation, runs, download, blobs } = setup()
+    generation.start('towns', request())
+    expect(runs[0].output).toBe('towns')
+    runs[0].handlers.onQuestion({ kind: 'towns', estimate: townEstimate })
+    generation.answer('land-use')
+    expect(runs[0].answer).toHaveBeenCalledWith('land-use')
+    runs[0].handlers.onDone(towns)
+    expect(generation.state).toMatchObject({ status: 'done', output: 'towns', url: 'blob:1' })
+    expect(download).toHaveBeenCalledWith('blob:1', towns.fileName)
+    expect(blobs[0].type).toBe('application/json')
+    expect(await blobs[0].text()).toBe(towns.json)
+  })
+
+  it('downloads nothing when no towns were found', () => {
+    const { generation, runs, download } = setup()
+    generation.start('towns', request())
+    runs[0].handlers.onDone({ ...towns, towns: [], json: '' })
+    expect(generation.state).toMatchObject({ status: 'done', url: null })
+    expect(download).not.toHaveBeenCalled()
+    generation.downloadAgain()
+    expect(download).not.toHaveBeenCalled()
+    generation.close()
+    expect(generation.state).toEqual({ status: 'idle' })
+  })
+
+  it('retries a failed town run as a town run', () => {
+    const { generation, runs } = setup()
+    generation.start('towns', request())
+    runs[0].handlers.onError('busy', 'busy')
+    generation.retry()
+    expect(runs[1].output).toBe('towns')
+  })
+
+  it('asks before replacing a heightmap run with a town run', () => {
+    const { generation, runs } = setup()
+    generation.start('heightmap', request())
+    generation.start('towns', request())
+    expect(generation.pendingRestart?.output).toBe('towns')
+    generation.confirmRestart()
+    expect(runs[0].cancel).toHaveBeenCalled()
+    expect(runs[1].output).toBe('towns')
+  })
 })
+
+const townEstimate = {
+  buildingPieces: [],
+  landUsePieces: [],
+  buildings: 16e6,
+  landUseAreas: 150_000,
+  buildingMegabytes: 480,
+  landUseMegabytes: 240,
+}
+
+const towns: TownsResult = {
+  kind: 'towns',
+  json: '[\n  {"name": "Utrecht"}\n]\n',
+  fileName: 'osm2ottd-64x64-52.250_4.500-towns-ottd16.json',
+  towns: [{ name: 'Utrecht', population: 100, city: true, col: 30, row: 30, osm: 'node/1' }],
+  dropped: 0,
+  sizing: 'land-use',
+  attribution: ['Town data'],
+}

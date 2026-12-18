@@ -37,7 +37,7 @@ describe('GenerateButton', () => {
     expect(toggle()).not.toHaveAttribute('title')
   })
 
-  it('opens a menu with the three outputs, the unbuilt ones disabled', async () => {
+  it('opens a menu with the three outputs, the unbuilt one disabled', async () => {
     setup(placed())
     expect(screen.queryByRole('menu')).toBeNull()
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
@@ -47,11 +47,11 @@ describe('GenerateButton', () => {
     const items = screen.getAllByRole('menuitem')
     expect(items.map((i) => i.querySelector('.label')?.textContent?.trim())).toEqual([
       'Generate heightmap',
-      'Generate town JSON coming soon',
+      'Generate town JSON',
       'Generate scenario coming soon',
     ])
     expect(item(/^Generate heightmap/)).toBeEnabled()
-    expect(item(/^Generate town JSON/)).toBeDisabled()
+    expect(item(/^Generate town JSON/)).toBeEnabled()
     expect(item(/^Generate scenario/)).toBeDisabled()
     expect(item(/^Generate heightmap/)).toHaveFocus()
   })
@@ -143,14 +143,19 @@ describe('GenerateButton', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('starts a heightmap run by default', async () => {
+  it('starts a heightmap or town run by default', async () => {
     const selection = placed()
-    const generation = new Generation({ startRun: () => ({ confirm: vi.fn(), cancel: vi.fn() }) })
+    const generation = new Generation({ startRun: () => ({ answer: vi.fn(), cancel: vi.fn() }) })
     const start = vi.spyOn(generation, 'start')
     render(WithSelection, { selection, generation, component: GenerateButton })
     await fireEvent.click(toggle())
     await fireEvent.click(item(/^Generate heightmap/))
     expect(start).toHaveBeenCalledOnce()
-    expect(start.mock.calls[0][0].bounds).toEqual(selection.bounds)
+    expect(start.mock.calls[0][0]).toBe('heightmap')
+    expect(start.mock.calls[0][1].bounds).toEqual(selection.bounds)
+    generation.cancel()
+    await fireEvent.click(toggle())
+    await fireEvent.click(item(/^Generate town JSON/))
+    expect(start.mock.calls[1][0]).toBe('towns')
   })
 })
