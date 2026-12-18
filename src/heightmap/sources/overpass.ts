@@ -5,7 +5,7 @@
  * ways are handed over as soon as it arrives, so the caller can turn them into crossings and drop
  * them before the next piece downloads.
  */
-import { fromMercator, type LatLng } from '../../geo/mercator'
+import { fromMercator, type Bounds, type LatLng } from '../../geo/mercator'
 import { FetchError, fetchWithRetry, type FetchDeps, type RetryInfo } from '../fetch'
 import type { MapGrid } from '../tiles'
 
@@ -78,22 +78,20 @@ export function coastlinePieces(grid: MapGrid): QueryBox[] {
     top: Math.max(0, grid.rect.top - padY),
     bottom: Math.min(1, grid.rect.bottom + padY),
   })
+  return splitBounds(padded, MAX_PIECE_DEGREES)
+}
 
-  // Longitude ranges within [-180, 180], one per world copy the unwrapped box touches.
-  const lngRanges: [number, number][] = []
-  const firstCopy = Math.floor((padded.west + 180) / 360)
-  const lastCopy = Math.floor((padded.east + 180) / 360 - 1e-12)
-  for (let k = firstCopy; k <= lastCopy; k++) {
-    const west = Math.max(padded.west, -180 + 360 * k) - 360 * k
-    const east = Math.min(padded.east, 180 + 360 * k) - 360 * k
-    if (east > west) lngRanges.push([west, east])
-  }
-
+/**
+ * `bounds` (longitudes unwrapped, `west < east`) as query boxes: cut at ±180° into pieces within
+ * the world, then into equal pieces of at most `maxDegrees` on each side. Ordered north to south,
+ * then west to east.
+ */
+export function splitBounds(bounds: Bounds, maxDegrees: number): QueryBox[] {
   const pieces: QueryBox[] = []
   // North to south: split() steps down when given a negative size.
-  for (const [north, south] of split(padded.north, padded.south, -MAX_PIECE_DEGREES)) {
-    for (const [lngFrom, lngTo] of lngRanges) {
-      for (const [west, east] of split(lngFrom, lngTo, MAX_PIECE_DEGREES)) {
+  for (const [north, south] of split(bounds.north, bounds.south, -maxDegrees)) {
+    for (const [lngFrom, lngTo] of worldRanges(bounds)) {
+      for (const [west, east] of split(lngFrom, lngTo, maxDegrees)) {
         pieces.push({ south, west, north, east })
       }
     }
@@ -101,8 +99,22 @@ export function coastlinePieces(grid: MapGrid): QueryBox[] {
   return pieces
 }
 
-const fmt = (n: number) => String(Math.round(n * 1e7) / 1e7)
-const bbox = (b: QueryBox) => `(${fmt(b.south)},${fmt(b.west)},${fmt(b.north)},${fmt(b.east)})`
+/** Longitude ranges within [-180, 180], one per world copy the unwrapped bounds touch. */
+function worldRanges(bounds: Bounds): [number, number][] {
+  const ranges: [number, number][] = []
+  const firstCopy = Math.floor((bounds.west + 180) / 360)
+  const lastCopy = Math.floor((bounds.east + 180) / 360 - 1e-12)
+  for (let k = firstCopy; k <= lastCopy; k++) {
+    const west = Math.max(bounds.west, -180 + 360 * k) - 360 * k
+    const east = Math.min(bounds.east, 180 + 360 * k) - 360 * k
+    if (east > west) ranges.push([west, east])
+  }
+  return ranges
+}
+
+export const fmt = (n: number) => String(Math.round(n * 1e7) / 1e7)
+export const bbox = (b: QueryBox) =>
+  `(${fmt(b.south)},${fmt(b.west)},${fmt(b.north)},${fmt(b.east)})`
 const COASTLINE = 'way["natural"="coastline"]'
 
 export function coastlineQuery(piece: QueryBox): string {
@@ -143,46 +155,74 @@ export interface CoastlineSource {
   nearest(center: LatLng, radiusM: number, signal?: AbortSignal): Promise<LatLng[][]>
 }
 
+export interface OverpassRequestOptions {
+  /** Name shown to the player, e.g. "Coastline data". */
+  source: string
+  busyMessage: string
+  deps?: FetchDeps
+  url?: string
+  onRetry?: (info: RetryInfo) => void
+  signal?: AbortSignal
+}
+
+/** POST `query` to Overpass with retries and busy handling; the successful response. */
+export function overpassRequest(query: string, opts: OverpassRequestOptions): Promise<Response> {
+  return fetchWithRetry(
+    opts.url ?? OVERPASS_URL,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ data: query }).toString(),
+    },
+    {
+      source: opts.source,
+      retryDelaysMs: OVERPASS_RETRY_DELAYS_MS,
+      busyStatuses: OVERPASS_BUSY_STATUSES,
+      busyMessage: opts.busyMessage,
+      onRetry: opts.onRetry,
+      signal: opts.signal,
+      deps: opts.deps,
+    },
+  )
+}
+
+/**
+ * `overpassRequest` for a JSON query, parsed. Overpass reports timeouts and memory limits as a
+ * remark on an otherwise normal answer; those are thrown as errors.
+ */
+export async function overpassJson<T extends { remark?: string }>(
+  query: string,
+  opts: OverpassRequestOptions,
+): Promise<T> {
+  const { source, signal } = opts
+  const res = await overpassRequest(query, opts)
+  let json: T
+  try {
+    json = (await res.json()) as T
+  } catch {
+    if (signal?.aborted) throw new FetchError('The run was cancelled.', 'aborted', source)
+    throw new FetchError(`${source}: the server's answer could not be read.`, 'invalid', source)
+  }
+  if (json.remark && /error/i.test(json.remark)) {
+    throw new FetchError(
+      `${source}: the query was too large for the server (${json.remark.trim()}).`,
+      'invalid',
+      source,
+    )
+  }
+  return json
+}
+
 export function createOverpassSource(
   opts: { deps?: FetchDeps; url?: string; onRetry?: (info: RetryInfo) => void } = {},
 ): CoastlineSource {
-  const url = opts.url ?? OVERPASS_URL
-
-  async function query(q: string, signal?: AbortSignal): Promise<OverpassResponse> {
-    const res = await fetchWithRetry(
-      url,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ data: q }).toString(),
-      },
-      {
-        source: SOURCE,
-        retryDelaysMs: OVERPASS_RETRY_DELAYS_MS,
-        busyStatuses: OVERPASS_BUSY_STATUSES,
-        busyMessage: OVERPASS_BUSY_MESSAGE,
-        onRetry: opts.onRetry,
-        signal,
-        deps: opts.deps,
-      },
-    )
-    let json: OverpassResponse
-    try {
-      json = (await res.json()) as OverpassResponse
-    } catch {
-      if (signal?.aborted) throw new FetchError('The run was cancelled.', 'aborted', SOURCE)
-      throw new FetchError(`${SOURCE}: the server's answer could not be read.`, 'invalid', SOURCE)
-    }
-    // Overpass reports timeouts and memory limits as a remark on an otherwise normal answer.
-    if (json.remark && /error/i.test(json.remark)) {
-      throw new FetchError(
-        `${SOURCE}: the query was too large for the server (${json.remark.trim()}).`,
-        'invalid',
-        SOURCE,
-      )
-    }
-    return json
-  }
+  const query = (q: string, signal?: AbortSignal) =>
+    overpassJson<OverpassResponse>(q, {
+      ...opts,
+      source: SOURCE,
+      busyMessage: OVERPASS_BUSY_MESSAGE,
+      signal,
+    })
 
   const ways = (json: OverpassResponse): LatLng[][] =>
     (json.elements ?? [])

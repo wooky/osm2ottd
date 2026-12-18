@@ -29,7 +29,7 @@
   <body>
     <h1>Data source check (development only)</h1>
     <p>
-      Checks the heightmap pipeline's data sources from a real browser. Served by
+      Checks the heightmap and town data sources from a real browser. Served by
       <code>npm run dev</code> only; not part of the production build.
     </p>
     <h2>Elevation (Terrain Tiles)</h2>
@@ -46,6 +46,15 @@
     </p>
     <button id="overpass">Check Overpass</button>
     <pre id="overpass-out"></pre>
+    <h2>Towns (Overpass API)</h2>
+    <p>
+      Finds the places in a box around Amersfoort, counts and downloads its buildings and land use,
+      classifies the tiles and chooses the towns. Maps: <code>.</code> not a town tile,
+      <code>h</code> houses, <code>f</code> flats, <code>C</code> centre, <code>@</code> a chosen
+      town.
+    </p>
+    <button id="towns">Check towns</button>
+    <pre id="towns-out"></pre>
     <script type="module" src="/src/dev/sources.ts"></script>
   </body>
 </html>

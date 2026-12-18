@@ -1,11 +1,19 @@
 /**
- * Development page (dev/sources.html): checks the heightmap data sources from a real browser.
+ * Development page (dev/sources.html): checks the heightmap and town data sources from a real
+ * browser.
  * Not part of the production build.
  */
 import { CrossingIndex, seaMask, wayToTileCoords } from '../heightmap/coastline'
 import { coastlinePieces, createOverpassSource } from '../heightmap/sources/overpass'
 import { createTerrariumSource } from '../heightmap/sources/terrarium'
-import { mapGrid } from '../heightmap/tiles'
+import { mapGrid, type MapGrid } from '../heightmap/tiles'
+import { TileCounts } from '../towns/buildings'
+import { chooseTowns, type Town } from '../towns/choose'
+import { landUseTiles } from '../towns/landuse'
+import { townsJson } from '../towns/output'
+import { parsePlaces } from '../towns/places'
+import { createTownSource, townPieces } from '../towns/sources/overpass'
+import { classifyTiles } from '../towns/tiles'
 
 /** Values for tile 10/525/337 decoded outside the browser (Python + Pillow), in 1/256 m. */
 const TERRARIUM_EXPECTED = {
@@ -112,5 +120,76 @@ async function checkOverpass() {
   }
 }
 
+/** One character per tile, with the chosen towns marked. */
+function townMap(tiles: Uint8Array, grid: MapGrid, towns: readonly Town[]): string[] {
+  const rows = Array.from({ length: grid.height }, (_, r) =>
+    Array.from(tiles.subarray(r * grid.width, (r + 1) * grid.width), (d) => '.hfC'[d]),
+  )
+  for (const t of towns) rows[t.row][t.col] = '@'
+  return rows.map((r) => r.join(''))
+}
+
+async function checkTowns() {
+  const out = output('towns-out')
+  try {
+    const source = createTownSource({
+      onRetry: (r) => out.line(`retrying after: ${r.error.message}`),
+    })
+    // About 7 × 7 km around Amersfoort, 64 × 64 tiles of about 110 m.
+    const grid = mapGrid({
+      bounds: { north: 52.185, south: 52.125, west: 5.335, east: 5.435 },
+      map: { width: 64, height: 64 },
+    })
+    let start = performance.now()
+    const json = await source.places(grid, true)
+    const places = parsePlaces(json, grid, { includeVillages: true, englishNames: false })
+    out.line(
+      `Places: ${json.elements.length} elements, ${places.length} kept (${places.map((p) => `${p.name} (${p.type})`).join(', ')}), ${Math.round(performance.now() - start)} ms.`,
+      places.some((p) => p.name === 'Amersfoort') ? 'pass' : 'fail',
+    )
+
+    start = performance.now()
+    const estimate = await source.count(townPieces(grid))
+    out.line(
+      `Count: ${estimate.buildings} buildings (${estimate.buildingMegabytes.toFixed(2)} MB), ${estimate.landUseAreas} land-use areas (${estimate.landUseMegabytes.toFixed(2)} MB), ${Math.round(performance.now() - start)} ms.`,
+    )
+
+    start = performance.now()
+    const counts = new TileCounts(grid)
+    let bytes = 0
+    let counted = 0
+    await source.fetchBuildings(estimate.buildingPieces, (csv, piece) => {
+      bytes += csv.length
+      counted += counts.addCsv(csv, piece)
+    })
+    out.line(
+      `Buildings: ${counted} counted in the box, ${(bytes / 1e6).toFixed(2)} MB, ${(bytes / Math.max(1, estimate.buildings)).toFixed(1)} bytes each, ${Math.round(performance.now() - start)} ms.`,
+    )
+    const tiles = classifyTiles(counts)
+    const chosen = chooseTowns(places, tiles, grid)
+    const share = tiles.reduce((a, d) => a + (d ? 1 : 0), 0) / tiles.length
+    out.line(
+      `Town tiles: ${(share * 100).toFixed(0)}%. Towns: ${chosen.towns.map((t) => `${t.name} ${t.population}`).join(', ')}; ${chosen.dropped} dropped for spacing.`,
+      chosen.towns[0]?.name === 'Amersfoort' ? 'pass' : 'fail',
+    )
+    for (const line of townMap(tiles, grid, chosen.towns)) out.line(line)
+
+    start = performance.now()
+    const landUse = new Uint8Array(grid.width * grid.height)
+    await source.fetchLandUse(estimate.landUsePieces, (j) => landUseTiles(j, grid, landUse))
+    const fromLandUse = chooseTowns(places, landUse, grid)
+    out.line(
+      `Land use: ${Math.round(performance.now() - start)} ms. Towns: ${fromLandUse.towns.map((t) => `${t.name} ${t.population}`).join(', ')}.`,
+    )
+    for (const line of townMap(landUse, grid, fromLandUse.towns)) out.line(line)
+
+    out.line('Town file for OpenTTD 16:')
+    out.line(townsJson(chosen.towns, grid, 16))
+  } catch (e) {
+    out.line(`FAIL: ${e instanceof Error ? e.message : String(e)}`, 'fail')
+  }
+}
+
 document.getElementById('terrarium')!.addEventListener('click', checkTerrarium)
 document.getElementById('overpass')!.addEventListener('click', checkOverpass)
+document.getElementById('towns')!.addEventListener('click', checkTowns)

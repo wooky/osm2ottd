@@ -196,12 +196,15 @@ Everything comes from the **Overpass API** (`https://overpass-api.de/api/interpr
 
 | Query | Form | Size |
 |---|---|---|
-| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
+| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` (`village` only with "Include villages"), one statement per side of 180° in a single request | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
 | Size check | One request with an `out count;` per piece, for buildings and for land use | Tiny. 40 pieces counted in 67 s. A single count over the whole box ran out of memory on the server (2 GB), so counts must be per piece |
 | Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per piece | About **30 bytes per building** (measured: 29.3 bytes over 1,175,003 buildings, 34.4 MB in 44 s, without timing out) |
-| Land use | `nwr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense piece |
+| Land use | `wr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece (ways and relations only: a land-use node has no area) | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense piece |
 
 - **Pieces:** the box is split into pieces of at most 0.5° × 0.5°, split at 180° like coastlines. A piece whose count is over 1 million buildings is split into four, repeatedly. Empty pieces aren't downloaded. Pieces download one at a time and are added to the tile counts and dropped before the next.
+- **Counting:** the counts go 40 pieces to a request, a building count and a land-use count per piece. Pieces aren't split below 0.01°.
+- **Borders between pieces:** Overpass returns every building that touches a piece, so one across a border arrives with both pieces. Each piece counts only the buildings whose centre lies in it (latitude in (south, north], longitude in [west, east)).
+- **Cut-off answers:** a CSV answer has no place for Overpass's error remark, so a building piece with more than 2% (and more than 10) fewer lines than its count is taken as cut off by the server and fails the run. JSON answers (places, counts, land use) fail on an error remark, as coastlines do.
 - **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below. Measured (December 2026): the Netherlands box (3.4–7.2° E, 51.1–53.4° N, which also takes in the Ruhr) has 15.9 million buildings, about 477 MB, in 36 non-empty pieces, 3 of them over 1 million; the western Norway fjord box has 471,000, about 14 MB.
 - **Buildings mapped as relations** (multipolygons, about 0.2% of buildings) are left out; nodes tagged `building` are left out too. Neither changes a tile's class noticeably.
 - **Attribution:** "Town data © OpenStreetMap contributors, ODbL", in the result panel.

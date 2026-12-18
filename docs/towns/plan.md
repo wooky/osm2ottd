@@ -195,6 +195,14 @@ In `towns/choose.ts` and `towns/output.ts`:
 
 **Done when** the tests pass, and the dev page (`dev/sources.html`) gets a towns check: places and buildings for a small box from a real browser, classified and printed as an ASCII map of town tiles.
 
+**Status (December 2026):** built, in `src/towns/sources/overpass.ts` with 17 tests (and one more for `addCsv`); the dev page has a **Check towns** button.
+
+- **Shared with coastlines:** `heightmap/sources/overpass.ts` now exports `splitBounds` (a box to pieces, split at 180°), `overpassRequest` and `overpassJson` (retries, busy handling, error remarks), `bbox` and `fmt`. The town source passes its own source name ("Town data") and busy message.
+- `TownSource`: `places(grid, includeVillages)`, `count(pieces)`, `fetchBuildings(pieces, onData)` and `fetchLandUse(pieces, onData)`, all with progress and an `AbortSignal`. `count` returns the pieces to download for each way (empty ones dropped, in map order after splitting), the totals and the sizes in MB; `needsConfirmation` is buildings over 100 MB.
+- **Changes from the plan:** the places query asks for villages only when they are included (they were 85% of the Netherlands' places); land use is queried as `wr`, not `nwr`; counts go 40 pieces to a request rather than all in one; `TileCounts.addCsv` takes the piece, so a building across a piece border counts once; a CSV piece much shorter than its count fails the run, since CSV can't carry Overpass's error remark.
+- **Real data** (from Node with a generic `User-Agent`, December 2026), the dev page's 7 × 7 km box around Amersfoort on 64 × 64 tiles: places 43 s, counts 50 s, buildings 36 s (67,640 buildings, 1.9 MB, 28.4 bytes each, one busy retry), land use 37 s. Amersfoort (city) and Leusden come out as towns, Stoutenburg is dropped for spacing; from buildings Amersfoort gets 22,853 and Leusden 4,376, from land use 10,200 and 5,339. Most of the time was Overpass's queue, not the download: for a box this small, the whole run took about 2½ minutes, beyond the intent's minute. Phase 8 should keep that in mind (for example skipping the count for small boxes); Phase 9 measures it properly. The buildings map shows flats scattered through Amersfoort's suburbs, for Phase 9's tuning.
+- **Still to check by hand:** the dev page's button in a real browser (the code is the same as the Node run, but CORS and the browser's own `User-Agent` are untested for these queries).
+
 ### 8. Pipeline, worker and UI
 
 - `towns/pipeline.ts` runs the spec's [Pipeline](spec.md#pipeline): places, the size check (asking when large), buildings, land use or neither, town tiles, towns, the file. Progress as `{ stage, done, total }`. It returns the JSON text, the file name, the towns (for the panel), the number dropped and the attribution. Tested in Vitest with fake sources, like the heightmap pipeline.

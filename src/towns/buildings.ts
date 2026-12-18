@@ -141,6 +141,14 @@ const MAX_COUNT = 0xffff
  * So every `town` building has a known height class or a town type: it is a "known-height" town
  * building in the spec's sense.
  */
+/** A query piece in degrees, longitudes in [-180, 180]. */
+export interface PieceBounds {
+  south: number
+  west: number
+  north: number
+  east: number
+}
+
 export class TileCounts {
   readonly town: Uint16Array
   readonly other: Uint16Array
@@ -171,8 +179,12 @@ export class TileCounts {
    * Count one piece of Overpass CSV: tab-separated latitude, longitude, `building`,
    * `building:levels` and `height`, one building per line, no header. Lines without a valid
    * position, and buildings outside the box, are skipped. Returns how many buildings were counted.
+   *
+   * With `piece`, only buildings whose centre lies in it count (latitude in (south, north],
+   * longitude in [west, east)): Overpass returns every building that touches a piece, so one
+   * across a piece border arrives twice, and this counts it once.
    */
-  addCsv(text: string): number {
+  addCsv(text: string, piece?: PieceBounds): number {
     let counted = 0
     let start = 0
     while (start < text.length) {
@@ -185,6 +197,11 @@ export class TileCounts {
       const lat = parseFloat(f[0])
       const lon = parseFloat(f[1])
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) continue
+      if (
+        piece &&
+        (lat <= piece.south || lat > piece.north || lon < piece.west || lon >= piece.east)
+      )
+        continue
       const index = tileIndexAt(this.grid, gridPoint(this.grid, lat, lon))
       if (index < 0) continue
       const value = f[2].trim()
