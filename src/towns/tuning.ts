@@ -13,6 +13,11 @@ export const TALL_METRES = 18
 /** `height` in metres from which a building is mid-rise (below TALL_METRES). */
 export const MID_METRES = 9
 
+/**
+ * Tiles smaller than this, in metres, are measured over a neighbourhood about this wide, so a
+ * tile smaller than the gaps between buildings still sees the town around it.
+ */
+export const SAMPLE_METRES = 100
 /** Below this many typed buildings, a tile's untyped buildings use the box-wide town share. */
 export const MIN_TYPED_PER_TILE = 5
 /** Town buildings per hectare from which a tile is a town tile. */

@@ -4,7 +4,7 @@ import { mapGrid, type MapGrid } from '../heightmap/tiles'
 import { TileCounts, type BuildingKind, type HeightClass } from './buildings'
 import { hectaresPerRow } from './grid'
 import utrechtCentre from './fixtures/utrecht-centre.tsv?raw'
-import { CENTRE, classifyTiles, FLATS, HOUSES, NOT_TOWN, populationOf } from './tiles'
+import { CENTRE, classifyTiles, FLATS, HOUSES, NOT_TOWN, populationOf, sampleRadius } from './tiles'
 
 const CIRCUMFERENCE = 40_075_016.686
 
@@ -220,5 +220,68 @@ describe('populationOf', () => {
     ]
     expect(populationOf(tiles)).toBe(3024)
     expect(populationOf([])).toBe(0)
+  })
+})
+
+/** A square grid of `size` × `size` tiles of `metres`, on the equator. */
+function squareGrid(size: number, metres: number): MapGrid {
+  const side = metres / CIRCUMFERENCE
+  return {
+    rect: { left: 0.5, top: 0.5, right: 0.5 + size * side, bottom: 0.5 + size * side },
+    width: size,
+    height: size,
+    tileWidth: side,
+    tileHeight: side,
+  }
+}
+
+describe('small tiles', () => {
+  it('are measured over a neighbourhood about 100 m across', () => {
+    expect([156, 117, 99.9, 70, 39, 29, 20, 15].map((m) => sampleRadius(squareGrid(8, m)))).toEqual(
+      [0, 0, 0, 0, 1, 1, 2, 3],
+    )
+  })
+
+  it('keep a town continuous where its buildings stand apart', () => {
+    // 20 m tiles, a house on every 2nd tile each way: 6.25 per hectare, but 3 tiles in 4 have none.
+    const grid = squareGrid(30, 20)
+    const counts = new TileCounts(grid)
+    for (let row = 0; row < 30; row += 2)
+      for (let col = 0; col < 30; col += 2) counts.add(row * 30 + col, 'town', 'unknown')
+    const tiles = classifyTiles(counts)
+    // Every tile at least one neighbourhood in from the edge is a houses tile, with a house or not.
+    for (let row = 3; row < 27; row++)
+      for (let col = 3; col < 27; col++) expect(tiles[row * 30 + col]).toBe(HOUSES)
+  })
+
+  it('do not turn a lone untyped building into a town tile of flats', () => {
+    // On a 15 m tile one building alone would be 44 per hectare.
+    const counts = new TileCounts(squareGrid(20, 15))
+    counts.add(10 * 20 + 10, 'untyped', 'unknown')
+    expect(Array.from(classifyTiles(counts)).every((d) => d === NOT_TOWN)).toBe(true)
+  })
+
+  it('give the same classes as large tiles over the same buildings', () => {
+    // A 100 m tile of 20 untyped buildings and 10 typed houses, against the same buildings
+    // spread over a 5 × 5 block of 20 m tiles.
+    const large = new TileCounts(squareGrid(1, 100))
+    const small = new TileCounts(squareGrid(5, 20))
+    for (let n = 0; n < 20; n++) {
+      large.add(0, 'untyped', 'unknown')
+      small.add(n % 25, 'untyped', 'unknown')
+    }
+    for (let n = 0; n < 10; n++) {
+      large.add(0, 'town', 'unknown')
+      small.add((n * 7) % 25, 'town', 'unknown')
+    }
+    expect(classifyTiles(large)[0]).toBe(HOUSES)
+    expect(classifyTiles(small)[2 * 5 + 2]).toBe(HOUSES)
+    // 40 on the hectare are flats both ways, as their heights are unknown.
+    for (let n = 0; n < 10; n++) {
+      large.add(0, 'untyped', 'unknown')
+      small.add((n * 3) % 25, 'untyped', 'unknown')
+    }
+    expect(classifyTiles(large)[0]).toBe(FLATS)
+    expect(classifyTiles(small)[2 * 5 + 2]).toBe(FLATS)
   })
 })

@@ -54,7 +54,7 @@ OpenTTD reads `x` and `y` as proportions of the map's largest tile coordinates (
 
 ### What OpenTTD does with the file
 
-- Towns are founded in file order. Each is founded small (`TSZ_SMALL`; a city starts with twice the houses) on its target tile. If that fails, OpenTTD tries every tile up to 16 tiles away. If all fail, it puts a sign with the town's name at the target and, at the end, reports how many towns it couldn't found.
+- Towns are founded in file order. Each is founded small (`TSZ_SMALL`; a city starts with twice the houses) on its target tile. If that fails, OpenTTD tries every tile up to 16 tiles away (`SpiralTileSequence(target, 16, 0, 0)`, a radius, not the one-argument form's diameter). If all fail, it puts a sign with the town's name at the target and, at the end, reports how many towns it couldn't found.
 - Founding fails on water, on a slope, on a non-empty tile, within 12 tiles of the map edge, and **within 20 tiles (Manhattan distance) of an existing town**.
 - A name must be **shorter than 32 characters and unique**, or founding fails on every tile.
 - After founding, each town is grown 10 houses at a time until it reaches its `population`, gives up after 10 failed attempts, or after 1,000 rounds.
@@ -135,6 +135,8 @@ From the `building=*` value:
 
 A tile is a town tile if its town buildings reach **4 per hectare** of tile area (for example 26 on a 254 m tile, 2.6 on an 80 m tile; fractional counts from untyped buildings count). Low suburbs have 15–30 houses per hectare, so they pass easily; scattered farms don't.
 
+**Small tiles** are measured over a neighbourhood about **100 m** across: a square of tiles centred on the tile (3 × 3 at 39 m, 5 × 5 at 20 m, 7 × 7 at 15 m; tiles of about 70 m and more are measured alone). Every count and rule in this section then applies to the neighbourhood's buildings and area. Without it, a tile smaller than the gaps between buildings is a town tile only if a building's centre happens to fall on it: on the sample regions at 2048 tiles (15–20 m), towns broke into specks (the Netherlands box went from 18% town tiles at 156 m to 9%, Cluj-Napoca and Hong Kong to 1%), one untyped building on a 15 m tile made it "44 per hectare" and so flats, and Utrecht came out smaller than Zeist. With the neighbourhood, the share of town tiles and the mix of densities stay within a point or two from 256 to 2048 tiles.
+
 ### What kind of town tile?
 
 Each town tile gets one of three densities, which stand for OpenTTD's house types in a temperate climate (`town_land.h`):
@@ -196,13 +198,13 @@ Everything comes from the **Overpass API** (`https://overpass-api.de/api/interpr
 
 | Query | Form | Size |
 |---|---|---|
-| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` (`village` only with "Include villages"), one statement per side of 180° in a single request | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
+| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` (`village` only with "Include villages"), one statement per side of 180° in a single request. For a box of up to 4 pieces the size check's counts go in the same request (see below) | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
 | Size check | One request with an `out count;` per piece, for buildings and for land use | Tiny. 40 pieces counted in 67 s. A single count over the whole box ran out of memory on the server (2 GB), so counts must be per piece |
 | Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per piece | About **30 bytes per building** (measured: 29.3 bytes over 1,175,003 buildings, 34.4 MB in 44 s, without timing out) |
 | Land use | `wr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece (ways and relations only: a land-use node has no area) | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense piece |
 
 - **Pieces:** the box is split into pieces of at most 0.5° × 0.5°, split at 180° like coastlines. A piece whose count is over 1 million buildings is split into four, repeatedly. Empty pieces aren't downloaded. Pieces download one at a time and are added to the tile counts and dropped before the next.
-- **Counting:** the counts go 40 pieces to a request, a building count and a land-use count per piece. Pieces aren't split below 0.01°.
+- **Counting:** the counts go 40 pieces to a request, a building count and a land-use count per piece. Pieces aren't split below 0.01°. For a box of up to 4 pieces the places query and the counts are one request: when Overpass is busy every request waits for a slot (about 40 s each in December 2026, however small the request), so a small box saves one wait. Larger boxes keep them apart, so neither comes near the query's time limit, and skip the counts when there are no places.
 - **Borders between pieces:** Overpass returns every building that touches a piece, so one across a border arrives with both pieces. Each piece counts only the buildings whose centre lies in it (latitude in (south, north], longitude in [west, east)).
 - **Cut-off answers:** a CSV answer has no place for Overpass's error remark, so a building piece with more than 2% (and more than 10) fewer lines than its count is taken as cut off by the server and fails the run. JSON answers (places, counts, land use) fail on an error remark, as coastlines do.
 - **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below. Measured (December 2026): the Netherlands box (3.4–7.2° E, 51.1–53.4° N, which also takes in the Ruhr) has 15.9 million buildings, about 477 MB, in 36 non-empty pieces, 3 of them over 1 million; the western Norway fjord box has 471,000, about 14 MB.
@@ -242,6 +244,8 @@ The version buttons affect the heightmap too, so a heightmap and town file made 
 
 ## Open questions
 
+- **Targets OpenTTD can't reach:** a town's target grows with its tiles, as intended, but `LoadTownData` grows a town at most 1,000 rounds of 10 houses, and its own comment puts the result at about 4,900 houses on a flat map with a 3 × 3 grid (2,800 with better roads). On the sample regions the largest targets pass that well before 2048 tiles: Utrecht 21,000 at 256 tiles (156 m), 234,000 at 1024, 737,000 at 2048; Cluj-Napoca 1.3 million at 2048. Such towns stop at OpenTTD's limit after the full 1,000 rounds, which also makes loading slow. Whether to cap targets at what OpenTTD reaches, and at what value, needs the in-game measurement.
+
 - **Tuning:** the town-tile threshold, the class thresholds and the populations per house tile, against real regions in OpenTTD 15 and 16, including whether OpenTTD actually reaches the targets.
 - **Once OpenTTD 16 is released:** whether to keep the version buttons and which version to default to.
-- **Still to confirm in-game:** the positions in both rotations, the clockwise map size, and that the PNG loaded clockwise is turned, not mirrored. The test pack is in `dev/openttd-tests/towns/` (see the plan's Phase 1). The positions are already confirmed by emulating OpenTTD's arithmetic.
+- **Still to confirm in-game:** the positions in both rotations, the clockwise map size, and that the PNG loaded clockwise is turned, not mirrored. The Phase 1 test pack meant for this (`dev/openttd-tests/towns/`) is not in the repository; the Phase 9 sample files (`npm run samples`) can stand in for it. The positions are already confirmed by emulating OpenTTD's arithmetic.

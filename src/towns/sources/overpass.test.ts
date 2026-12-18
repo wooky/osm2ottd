@@ -17,6 +17,8 @@ import {
   PIECE_DEGREES,
   placesQuery,
   quarters,
+  SURVEY_MAX_PIECES,
+  surveyQuery,
   TOWN_BUSY_MESSAGE,
   townPieces,
   type CountedPiece,
@@ -330,5 +332,73 @@ describe('createTownSource', () => {
     ).rejects.toMatchObject({ kind: 'aborted' })
     expect(o.fetch).toHaveBeenCalledTimes(1)
     expect(onData).toHaveBeenCalledTimes(1)
+  })
+
+  describe('survey', () => {
+    const grid = mapGrid({
+      bounds: { west: 5, east: 5.4, north: 52.4, south: 52.1 },
+      map: { width: 64, height: 64 },
+    })
+    const place = { type: 'node', id: 1, lat: 52.2, lon: 5.2, tags: { place: 'town', name: 'A' } }
+
+    it('asks for places and counts in one request for a small box', async () => {
+      const pieces = townPieces(grid)
+      expect(pieces.length).toBeLessThanOrEqual(SURVEY_MAX_PIECES)
+      const o = overpass(async (q) => {
+        const counted = await counting(
+          () => 500,
+          () => 2,
+        )(q).json()
+        return json({ elements: [place, ...counted.elements] })
+      })
+      const { places, estimate } = await createTownSource({ deps: o.deps }).survey(
+        grid,
+        true,
+        pieces,
+      )
+      expect(o.queries).toHaveLength(1)
+      expect(o.queries[0]).toContain('out tags center;way["building"]')
+      expect(places.elements).toEqual([place])
+      expect(estimate?.buildings).toBe(500 * pieces.length)
+    })
+
+    it('still splits a dense piece of a small box and counts its quarters', async () => {
+      const o = overpass(async (q) => {
+        const counted = await counting((p) =>
+          p.north - p.south > 0.3 ? MAX_PIECE_BUILDINGS + 1 : 10,
+        )(q).json()
+        return json({ elements: [place, ...counted.elements] })
+      })
+      const { estimate } = await createTownSource({ deps: o.deps }).survey(grid, false, [box])
+      expect(o.queries).toHaveLength(2)
+      expect(o.queries[1]).toBe(countQuery(quarters(box)))
+      expect(estimate?.buildingPieces).toHaveLength(4)
+    })
+
+    it('asks separately for a large box, and skips the counts without places', async () => {
+      const pieces = Array.from({ length: SURVEY_MAX_PIECES + 1 }, (_, i) => ({
+        ...box,
+        west: i,
+        east: i + 0.5,
+      }))
+      const empty = overpass(() => json({ elements: [] }))
+      const none = await createTownSource({ deps: empty.deps }).survey(grid, false, pieces)
+      expect(none.estimate).toBeNull()
+      expect(empty.queries).toHaveLength(1)
+      expect(empty.queries[0]).not.toContain('out count')
+
+      const o = overpass((q) =>
+        q.includes('out count') ? counting(() => 1)(q) : json({ elements: [place] }),
+      )
+      const found = await createTownSource({ deps: o.deps }).survey(grid, false, pieces)
+      expect(o.queries).toHaveLength(2)
+      expect(found.estimate?.buildingPieces).toHaveLength(pieces.length)
+    })
+
+    it('writes the places query followed by the counts', () => {
+      expect(surveyQuery([box], false, [box])).toBe(
+        placesQuery([box], false) + countQuery([box]).replace('[out:json][timeout:180];', ''),
+      )
+    })
   })
 })

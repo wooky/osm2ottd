@@ -64,23 +64,25 @@ const piece: CountedPiece = {
 }
 
 function source(opts: { places?: OverpassPlaceElement[]; estimate?: Partial<TownEstimate> } = {}) {
+  const places = vi.fn<TownSource['places']>(async () => ({
+    elements: opts.places ?? [utrecht, zeist],
+  }))
+  const count = vi.fn<TownSource['count']>(async (_pieces, o) => {
+    o?.onPiece?.(1, 1)
+    return {
+      buildingPieces: [piece],
+      landUsePieces: [piece],
+      buildings: 9000,
+      landUseAreas: 1,
+      buildingMegabytes: 0.27,
+      landUseMegabytes: 0.0016,
+      ...opts.estimate,
+    }
+  })
   const s = {
     attribution: 'Town data: test',
-    places: vi.fn<TownSource['places']>(async () => ({
-      elements: opts.places ?? [utrecht, zeist],
-    })),
-    count: vi.fn<TownSource['count']>(async (_pieces, o) => {
-      o?.onPiece?.(1, 1)
-      return {
-        buildingPieces: [piece],
-        landUsePieces: [piece],
-        buildings: 9000,
-        landUseAreas: 1,
-        buildingMegabytes: 0.27,
-        landUseMegabytes: 0.0016,
-        ...opts.estimate,
-      }
-    }),
+    places,
+    count,
     fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (pieces, onData, o) => {
       for (const p of pieces) {
         onData(csv, p)
@@ -92,6 +94,10 @@ function source(opts: { places?: OverpassPlaceElement[]; estimate?: Partial<Town
         onData(landUse, p)
         o?.onPiece?.(1, pieces.length)
       }
+    }),
+    survey: vi.fn<TownSource['survey']>(async (grid, villages, pieces, o) => {
+      const found = await places(grid, villages, o?.signal)
+      return { places: found, estimate: found.elements.length ? await count(pieces, o) : null }
     }),
   } satisfies TownSource
   return s

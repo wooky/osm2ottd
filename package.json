@@ -11,7 +11,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "samples": "vitest run --config vitest.samples.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

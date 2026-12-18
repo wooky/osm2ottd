@@ -141,15 +141,15 @@ async function checkTowns() {
       map: { width: 64, height: 64 },
     })
     let start = performance.now()
-    const json = await source.places(grid, true)
+    const survey = await source.survey(grid, true, townPieces(grid))
+    const json = survey.places
+    const estimate = survey.estimate
+    if (!estimate) throw new Error('No places found.')
     const places = parsePlaces(json, grid, { includeVillages: true, englishNames: false })
     out.line(
-      `Places: ${json.elements.length} elements, ${places.length} kept (${places.map((p) => `${p.name} (${p.type})`).join(', ')}), ${Math.round(performance.now() - start)} ms.`,
+      `Places and counts in one request: ${json.elements.length} elements, ${places.length} kept (${places.map((p) => `${p.name} (${p.type})`).join(', ')}), ${Math.round(performance.now() - start)} ms.`,
       places.some((p) => p.name === 'Amersfoort') ? 'pass' : 'fail',
     )
-
-    start = performance.now()
-    const estimate = await source.count(townPieces(grid))
     out.line(
       `Count: ${estimate.buildings} buildings (${estimate.buildingMegabytes.toFixed(2)} MB), ${estimate.landUseAreas} land-use areas (${estimate.landUseMegabytes.toFixed(2)} MB), ${Math.round(performance.now() - start)} ms.`,
     )

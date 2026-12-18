@@ -76,15 +76,17 @@ export async function generateTowns(
   const fileName = townsFileName(grid, request.openttd)
   const attribution = [source.attribution]
 
-  // Places.
+  // Places and the size check, in one request for a small box (see `TownSource.survey`).
+  const pieces = townPieces(grid)
   progress('places', 0, 1)
-  const places = parsePlaces(await source.places(grid, includeVillages, signal), grid, {
-    includeVillages,
-    englishNames,
+  const survey = await source.survey(grid, includeVillages, pieces, {
+    signal,
+    onPiece: (done, total) => progress('count', done, total),
   })
-  progress('places', 1, 1)
   check()
-  if (places.length === 0) {
+  const places = parsePlaces(survey.places, grid, { includeVillages, englishNames })
+  const estimate = survey.estimate
+  if (places.length === 0 || !estimate) {
     return {
       kind: 'towns',
       json: '',
@@ -96,14 +98,6 @@ export async function generateTowns(
     }
   }
 
-  // Size check.
-  const pieces = townPieces(grid)
-  progress('count', 0, pieces.length)
-  const estimate = await source.count(pieces, {
-    signal,
-    onPiece: (done, total) => progress('count', done, total),
-  })
-  check()
   let sizing: TownSizing = 'buildings'
   if (needsConfirmation(estimate)) {
     const choice = await deps.chooseLarge(estimate)

@@ -41,6 +41,12 @@ export const COUNT_BATCH = 40
 export const BYTES_PER_BUILDING = 30
 /** Download size per land-use area with its outline (measured: 11,578 areas in 18.5 MB). */
 export const BYTES_PER_LAND_USE_AREA = 1600
+/**
+ * Boxes of at most this many pieces ask for places and counts in one request. Overpass makes
+ * each request wait for a slot when it is busy, and for a small box that wait, not the data, is
+ * most of the time. Larger boxes keep them apart, so neither runs into the query's time limit.
+ */
+export const SURVEY_MAX_PIECES = 4
 /** Above this download size the player is asked first. */
 export const CONFIRM_ABOVE_MB = 100
 /**
@@ -59,12 +65,21 @@ export function placesQuery(boxes: readonly QueryBox[], includeVillages: boolean
   return `[out:json][timeout:180];(${boxes.map((b) => `${place}${bbox(b)};`).join('')});out tags center;`
 }
 
+const counts = (pieces: readonly QueryBox[]) =>
+  pieces.map((p) => `${BUILDINGS}${bbox(p)};out count;${LAND_USE}${bbox(p)};out count;`).join('')
+
 /** One request with a building count and a land-use count per piece, in piece order. */
 export function countQuery(pieces: readonly QueryBox[]): string {
-  const counts = pieces.map(
-    (p) => `${BUILDINGS}${bbox(p)};out count;${LAND_USE}${bbox(p)};out count;`,
-  )
-  return `[out:json][timeout:180];${counts.join('')}`
+  return `[out:json][timeout:180];${counts(pieces)}`
+}
+
+/** The places query and the counts in one request: places first, then the counts. */
+export function surveyQuery(
+  boxes: readonly QueryBox[],
+  includeVillages: boolean,
+  pieces: readonly QueryBox[],
+): string {
+  return placesQuery(boxes, includeVillages) + counts(pieces)
 }
 
 export function buildingsQuery(piece: QueryBox): string {
@@ -135,6 +150,16 @@ export interface TownSource {
    * buildings into four and counting again, until none has.
    */
   count(pieces: readonly QueryBox[], opts?: PieceProgress): Promise<TownEstimate>
+  /**
+   * The places, and the counts for `pieces` unless there are no places: in one request for a box
+   * of up to `SURVEY_MAX_PIECES` pieces, otherwise as `places` and then `count`.
+   */
+  survey(
+    grid: MapGrid,
+    includeVillages: boolean,
+    pieces: readonly QueryBox[],
+    opts?: PieceProgress,
+  ): Promise<{ places: OverpassPlaces; estimate: TownEstimate | null }>
   /** Download the pieces' buildings one piece at a time, handing over each piece's CSV. */
   fetchBuildings(
     pieces: readonly CountedPiece[],
@@ -165,8 +190,8 @@ export function createTownSource(
   })
   const invalid = (what: string) => new FetchError(`${SOURCE}: ${what}`, 'invalid', SOURCE)
 
-  async function countBatch(pieces: readonly QueryBox[], signal?: AbortSignal) {
-    const json = await overpassJson<CountResponse>(countQuery(pieces), request(signal))
+  /** The pieces with their counts, from the `count` elements of an answer, in piece order. */
+  function readCounts(pieces: readonly QueryBox[], json: CountResponse): CountedPiece[] {
     const counts = (json.elements ?? []).filter((e) => e.type === 'count')
     if (counts.length !== pieces.length * 2) throw invalid("the server's counts could not be read.")
     return pieces.map((p, i) => {
@@ -179,51 +204,88 @@ export function createTownSource(
     })
   }
 
+  async function countBatch(pieces: readonly QueryBox[], signal?: AbortSignal) {
+    return readCounts(
+      pieces,
+      await overpassJson<CountResponse>(countQuery(pieces), request(signal)),
+    )
+  }
+
+  /**
+   * Count `pieces`, splitting dense ones, as `count` does. `first` holds counts already made for
+   * the first pieces.
+   */
+  async function countAll(
+    pieces: readonly QueryBox[],
+    { onPiece, signal }: PieceProgress = {},
+    first: readonly CountedPiece[] = [],
+  ): Promise<TownEstimate> {
+    const counted: CountedPiece[] = []
+    let todo = [...pieces]
+    // Pieces counted so far, of all known pieces; a split adds its quarters to the total.
+    let done = 0
+    let total = todo.length
+    let ready = [...first]
+    while (todo.length) {
+      const next: QueryBox[] = []
+      for (let i = 0; i < todo.length;) {
+        const batch = ready.length
+          ? ready
+          : await countBatch(todo.slice(i, i + COUNT_BATCH), signal)
+        ready = []
+        for (const p of batch) {
+          if (p.buildings > MAX_PIECE_BUILDINGS && p.north - p.south > MIN_PIECE_DEGREES) {
+            next.push(...quarters(p))
+            total += 4
+          } else counted.push(p)
+        }
+        i += batch.length
+        done += batch.length
+        onPiece?.(done, total)
+      }
+      todo = next
+    }
+    // Quarters are counted after their neighbours; put the pieces back in map order.
+    counted.sort((a, b) => b.north - a.north || a.west - b.west)
+    const buildingPieces = counted.filter((p) => p.buildings > 0)
+    const landUsePieces = counted.filter((p) => p.landUse > 0)
+    const buildings = buildingPieces.reduce((a, p) => a + p.buildings, 0)
+    const landUseAreas = landUsePieces.reduce((a, p) => a + p.landUse, 0)
+    return {
+      buildingPieces,
+      landUsePieces,
+      buildings,
+      landUseAreas,
+      buildingMegabytes: (buildings * BYTES_PER_BUILDING) / 1e6,
+      landUseMegabytes: (landUseAreas * BYTES_PER_LAND_USE_AREA) / 1e6,
+    }
+  }
+
+  const places = (grid: MapGrid, includeVillages: boolean, signal?: AbortSignal) =>
+    overpassJson<OverpassPlaces & { remark?: string }>(
+      placesQuery(placeBoxes(grid), includeVillages),
+      request(signal),
+    ).then((json) => ({ elements: json.elements ?? [] }))
+
   return {
     attribution: TOWN_ATTRIBUTION,
 
-    places(grid, includeVillages, signal) {
-      return overpassJson<OverpassPlaces & { remark?: string }>(
-        placesQuery(placeBoxes(grid), includeVillages),
-        request(signal),
-      ).then((json) => ({ elements: json.elements ?? [] }))
-    },
+    places,
 
-    async count(pieces, { onPiece, signal } = {}) {
-      const counted: CountedPiece[] = []
-      let todo = [...pieces]
-      // Pieces counted so far, of all known pieces; a split adds its quarters to the total.
-      let done = 0
-      let total = todo.length
-      while (todo.length) {
-        const next: QueryBox[] = []
-        for (let i = 0; i < todo.length; i += COUNT_BATCH) {
-          const batch = await countBatch(todo.slice(i, i + COUNT_BATCH), signal)
-          for (const p of batch) {
-            if (p.buildings > MAX_PIECE_BUILDINGS && p.north - p.south > MIN_PIECE_DEGREES) {
-              next.push(...quarters(p))
-              total += 4
-            } else counted.push(p)
-          }
-          done += batch.length
-          onPiece?.(done, total)
-        }
-        todo = next
+    count: (pieces, opts) => countAll(pieces, opts),
+
+    async survey(grid, includeVillages, pieces, opts = {}) {
+      if (pieces.length > SURVEY_MAX_PIECES) {
+        const found = await places(grid, includeVillages, opts.signal)
+        if (found.elements.length === 0) return { places: found, estimate: null }
+        return { places: found, estimate: await countAll(pieces, opts) }
       }
-      // Quarters are counted after their neighbours; put the pieces back in map order.
-      counted.sort((a, b) => b.north - a.north || a.west - b.west)
-      const buildingPieces = counted.filter((p) => p.buildings > 0)
-      const landUsePieces = counted.filter((p) => p.landUse > 0)
-      const buildings = buildingPieces.reduce((a, p) => a + p.buildings, 0)
-      const landUseAreas = landUsePieces.reduce((a, p) => a + p.landUse, 0)
-      return {
-        buildingPieces,
-        landUsePieces,
-        buildings,
-        landUseAreas,
-        buildingMegabytes: (buildings * BYTES_PER_BUILDING) / 1e6,
-        landUseMegabytes: (landUseAreas * BYTES_PER_LAND_USE_AREA) / 1e6,
-      }
+      const json = await overpassJson<OverpassPlaces & { remark?: string }>(
+        surveyQuery(placeBoxes(grid), includeVillages, pieces),
+        request(opts.signal),
+      )
+      const found = { elements: (json.elements ?? []).filter((e) => e.type !== 'count') }
+      return { places: found, estimate: await countAll(pieces, opts, readCounts(pieces, json)) }
     },
 
     async fetchBuildings(pieces, onData, { onPiece, signal } = {}) {
