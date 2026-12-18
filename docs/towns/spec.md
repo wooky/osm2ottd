@@ -162,11 +162,11 @@ All constants in this section (4 per hectare, 5 typed buildings, the class thres
 ## Choosing towns
 
 1. **Clusters:** town tiles that touch (including diagonally) form clusters.
-2. **Assigning tiles:** each tile in a cluster goes to the nearest kept-type place (city, town, and village if included) inside the same cluster. A cluster with no such place goes to the nearest one within 20 tiles of the cluster's nearest tile, measured from the place's tile; otherwise it is left out (an unnamed estate or an industrial park).
+2. **Assigning tiles:** each tile in a cluster goes to the nearest kept-type place (city, town, and village if included) inside the same cluster. Distances run between tile centres, from the place's own tile; ties go to the place first in the tie-break order of step 4. A cluster with no such place goes to the nearest one within 20 tiles of the cluster's nearest tile, measured from the place's tile; otherwise it is left out (an unnamed estate or an industrial park).
 3. **Targets:** each place's population is the sum of its tiles (see [Population](#population)). A place with no town tiles (too small to fill a tile at this scale) gets population 0: OpenTTD still founds it at its smallest size.
 4. **Order:** by population, largest first. Ties: cities before towns before villages, then by name, then by OSM id.
 5. **Positions:** the place's own tile (where its `place` node is), moved inward to stay 12 tiles from every edge.
-6. **Spacing:** walking down the order, a place is kept only if its position is at least 20 tiles (Manhattan distance) from every place kept before it. A place that is too close is dropped, and its population is added to the kept place nearest to it, which is growing into the same land anyway.
+6. **Spacing:** walking down the order, a place is kept only if its position is at least 20 tiles (Manhattan distance) from every place kept before it. A place that is too close is dropped, and its population is added to the kept place nearest to it, which is growing into the same land anyway. Nearest is by Manhattan distance, ties going to the town kept first. The kept towns are then ordered again by their merged populations, with the same tie-breaks, and that is the file's order (and the order in which duplicate names get their numbers).
 7. **City flag:** `place=city`.
 
 The result panel says how many places were dropped for spacing.

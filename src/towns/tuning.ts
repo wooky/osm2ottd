@@ -39,3 +39,9 @@ export const POPULATION_FLATS = 70
 export const POPULATION_CENTRE = 150
 /** The share of a town's tiles OpenTTD fills with houses rather than roads. */
 export const HOUSE_SHARE = 0.6
+
+/**
+ * A cluster of town tiles without a place of its own goes to the nearest place within this many
+ * tiles of it (from the place's tile to the cluster's nearest tile); otherwise it is left out.
+ */
+export const ORPHAN_CLUSTER_TILES = 20

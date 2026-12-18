@@ -172,6 +172,16 @@ In `towns/choose.ts` and `towns/output.ts`:
 
 **Done when** the tests pass.
 
+**Status (December 2026):** built, in `src/towns/choose.ts` and `output.ts` with 30 tests.
+
+- `chooseTowns(places, tiles | undefined, grid)` returns `{ towns, dropped }`; each `Town` has its fitted, unique name, population, `city`, the clamped pixel (`col`, `row`) and `osm` (`node/123`). `undefined` tiles is places only.
+- **Distances run between tile centres** (the place's tile, not its exact point), so they are exact and a tie is a real tie, broken by the founding-order tie-break (type, name, OSM id). Mercator points made distances depend on rounding noise.
+- **Order after merging:** spacing walks the order by the places' own populations; once dropped places' populations are merged into their nearest kept town (Manhattan, ties to the town founded first), the kept towns are sorted again, so the file is largest first. Duplicate names get their numbers in that final order.
+- Nearest-place search uses a 16-tile bucket index when a cluster holds more than 16 places; spacing uses a hash of 20-tile cells. A 4096² map, 35% town tiles in one giant cluster, with 3,200 places, takes about 1.2 s.
+- `ORPHAN_CLUSTER_TILES` (20) is in `tuning.ts`; `EDGE_TILES` (12) and `SPACING_TILES` (20) are OpenTTD's and live in `choose.ts`.
+- **Coordinates:** OpenTTD's scaling, re-implemented with `Math.fround`, lands on the intended tile at the corners and middle of 64², 512 × 256 and 4096² for both versions, and at every allowed pixel of 512 × 256.
+- `townsJson` writes one town per line (`[]` when empty); `townsFileName` reuses `heightmapFileName`.
+
 ### 7. Town source
 
 `towns/sources/overpass.ts`, a `TownSource` on the existing Overpass helpers (`fetchWithRetry`, busy handling, attribution):
