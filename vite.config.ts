@@ -12,6 +12,8 @@ const { version } = JSON.parse(
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Relative asset URLs, so the build works under GitHub Pages' /osm2ottd/ path (or any other).
+  base: './',
   // svelteTesting only acts under Vitest: browser resolution for Svelte, plus DOM cleanup after each test.
   plugins: [svelte(), svelteTesting()],
   // Written into each heightmap's metadata.
