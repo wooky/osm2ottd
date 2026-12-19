@@ -202,7 +202,7 @@ Each town gets a record (`CITY` chunk) set the way founding a town in the Scenar
 - **Centre** (`xy`): the place's tile. Town growth starts from a road on or right next to the centre (`GrowTown` looks at the centre and 12 tiles around it), so if there is none, the centre moves to the town's nearest road tile; a town with no roads at all gets a one-tile road on its centre.
 - **City:** `place=city` towns are cities (`larger_town`), which grow faster.
 - **Layout:** OpenTTD's default, "original". The grid layouts would fight a real street network.
-- **Everything else** as `DoCreateTown` sets it: ratings 500 (the initial value) for all 15 companies, no statues, no exclusivity (`0xFF`), no funding, `time_until_rebuild` 10, the growth rate and counter it starts with (OpenTTD recomputes both every month), empty cargo history. Population, house counts and the town's zones are recomputed by OpenTTD on load (`RebuildTownCaches`).
+- **Everything else** as `DoCreateTown` sets it: ratings 500 (the initial value) for all 15 companies, no statues, no exclusivity (`0xFF`), no funding, `time_until_rebuild` 10, the growth rate and counter it starts with (`GetNormalGrowthRate` with no stations and the default growth speed, then `UpdateTownGrowCounter`; OpenTTD recomputes both every month), and an empty cargo history (the `supplied` list empty, `received` six zero entries). Population, house counts and the town's zones are recomputed by OpenTTD on load (`RebuildTownCaches`).
 - **Spacing:** OpenTTD doesn't check spacing on load, but the town JSON's rules (20 tiles apart, 12 from the edge) are kept, so the player can edit and grow towns as usual.
 
 Town tiles left out by the town JSON's rules (clusters with no place within 20 tiles) stay empty land.
@@ -261,12 +261,12 @@ OpenTTD doesn't require any chunk to be present. Before reading a file it starts
 | Chunk | Contents | Why |
 |---|---|---|
 | `MAPS` and the map arrays | see above | Without them the map is an empty 256 × 256 |
-| `DATE` | `date` and `economy_date` both 1 January of the start year (days since 1 January of year 0), their fractions 0, `cur_tileloop_tile` 1, the competitor timer as a new game has it (0, 0, fired) | Play Scenario starts on this date; the Scenario Editor shows and changes `starting_year` |
+| `DATE` | `date` and `economy_date` both 1 January of the start year (days since 1 January of year 0), their fractions 0, `cur_tileloop_tile` 1, the competitor timer as a new game has it (0, 0, fired), the random state and the first disaster delay (730 + up to 511 days, as `StartupDisasters` sets it) from a seed, so the file stays the same for the same request | Play Scenario starts on this date; the Scenario Editor shows and changes `starting_year` |
 | `PATS` | `game_creation.landscape` 0 (temperate), `game_creation.starting_year`, `construction.map_height_limit` (see [Terrain](#terrain)), `construction.freeform_edges` 1, `economy.timekeeping_units` 0 (calendar) | The map depends on these. Every other setting is left out, so it is the player's own, as for a scenario they start themselves. (The map size is not a setting; it comes from `MAPS`.) |
 | `CITY` | the towns, see [Town records](#town-records) | |
 | `NGRF` | no records | An empty list loads no NewGRFs; without the chunk, the player's own new-game NewGRFs would be used |
 | `GSDT` | no records | An empty list means no GameScript; without the chunk, the player's configured GameScript would start |
-| `VIEW` | the map's centre, normal zoom | Where the camera starts |
+| `VIEW` | the map's centre, normal zoom | Where the camera starts. OpenTTD saves the scroll position of the window's top-left corner, so the centre is worked out for a 1280 × 720 window; larger or smaller windows start a little off centre |
 
 Left out, because OpenTTD fills them in: the gamelog, companies (OpenTTD creates company 0 itself after loading), engines (Play Scenario starts them at the scenario's date), the rail and road type label maps (with none, road type 0 is 'ROAD'), water regions, animated tiles, and every pool the scenario doesn't use (industries, stations, vehicles, signs, and so on).
 

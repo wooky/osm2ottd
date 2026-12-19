@@ -8,7 +8,7 @@ This is the order for building what [spec.md](spec.md) describes: **Generate sce
 - **Check loading without a person where possible.** The stock OpenTTD build (the Steam install, reachable from WSL; no patched build) can load a file with no window: `openttd -v null:ticks=N -s null -m null -x -c <config> -g <file>` loads the scenario as a game, runs `N` ticks and quits (`video/null_v.cpp`). With a throwaway config and debug output, a dev script can tell whether a file loads and survives some game time. Phase 3 finds out what it reports; looking at the map stays a job for a person.
 - **Reuse the other outputs.** The terrain is the heightmap pipeline's; the towns are the town pipeline's up to its chosen towns; the downloads use the same Overpass pieces, counts, retries and busy handling; the run, the worker, the panel and the samples tool already exist. Code moves into a shared place when the scenario needs it, not before.
 - **Keep stages pure.** Rasterising lines and areas, levelling heights, choosing houses, routing detours and encoding chunks are plain TypeScript on typed arrays, tested in Vitest with synthetic maps. Only the source adapters touch the network.
-- **One map model.** The build works on one set of per-tile arrays (corner heights, tile kind, owner, town, road pieces, and so on) that every step reads and writes, and that the writer turns into OpenTTD's eleven map arrays at the end. Steps only see each other through it.
+- **One map model.** The build works on OpenTTD's own eleven per-tile arrays, which every step reads and writes and the writer saves as they are. Steps only see each other through it.
 - **Make determinism structural.** Every random choice is a hash of the tile index and a fixed salt. Every ordering has a full tie-break ending in an OSM id. Compression uses `fflate` (pure JavaScript), not the browser's `CompressionStream`, whose output can differ between browsers.
 
 ## Stack
@@ -35,7 +35,7 @@ src/
       table.ts       CH_TABLE headers and records from a field list
       writer.ts      container, chunk order, streaming zlib
       reader.ts      test-only reader: container, chunks, tables, map arrays
-    map.ts          the map model: per-tile arrays, corner heights, slopes
+    map.ts          OpenTTD's per-tile arrays, corner heights, slopes
     tiles.ts        each tile kind to OpenTTD's type and m1–m8 (the spec's table)
     chunks.ts       MAPS and map arrays, DATE, PATS, CITY, NGRF, GSDT, VIEW
     terrain.ts      heights from the heightmap image, sea and shore, void edges, height limit
@@ -54,8 +54,8 @@ src/
     tuning.ts       every tuning constant
   generate/
     ScenarioResult.svelte  the scenario's result panel
-dev/
-  scenarios/        hand-made test maps and the headless load check
+  dev/
+    testmaps.sample.ts  the hand-made test maps (npm run testmaps)
 ```
 
 ## Phases
@@ -71,7 +71,10 @@ The settings the spec adds, end to end in the frontend, before any scenario code
 
 **Done when** check, lint and tests pass, and a URL with `year=1925` restores the year.
 
-**Status (December 2026):** the start year is built (`src/state/startYear.ts`; the selection, URL, request and config bar; tests for each). The feature texts are still to change.
+**Status (December 2026):** built.
+
+- The start year: `src/state/startYear.ts` (default 1950, limits 0 to 5,000,000); the selection store, the URL (`year=`), the request (`startYear`) and the config bar's **Start year** input, which puts back a value outside the limits or not a whole number. Tests for each.
+- Water's description is "Lakes and rivers (the sea is always there)", and the frontend spec's feature table says the same. Major roads' description already named its classes ("Motorways, trunk and primary roads") and is unchanged.
 
 ### 2. Savegame writer
 
@@ -82,12 +85,21 @@ In `scenario/savegame/`, `map.ts`, `tiles.ts` and `chunks.ts`:
 - `chunks.ts`: `MAPS` and the eleven map arrays, `DATE` (days from a year, both dates), `PATS` (the five settings), `CITY` (the spec's field list and `DoCreateTown`'s values), empty `NGRF` and `GSDT`, `VIEW`.
 - `reader.ts`, for tests only: reads the container, decompresses, splits chunks, parses table headers and records, and returns the map arrays.
 - Tests: gamma at every length boundary; a table with every field type, read back; each tile kind's bytes against values worked out by hand from 15.3's `*_map.h`; `DATE` for 1950, 2000 and year 0 against OpenTTD's `DateAtStartOfYear`; the chunk order; two writes of the same map are identical.
-- **Test maps** (`dev/scenarios/`, made by a script from the writer):
+- **Test maps** (made by a script from the writer):
   1. 64 × 64, flat grass at height 1, void edges, no towns: the smallest file.
   2. The same with one town: a crossroads, a few houses of each size, a church.
   3. Every tile kind: sea and shore around an island, a lake and a stepped river, trees, a road over a bridge across the river, a road through a tunnel, roads on every slope the spec allows.
 
 **Done when** the tests pass and the three test maps are written.
+
+**Status (December 2026):** built, with 36 tests.
+
+- `src/scenario/savegame/`: `bytes.ts` (big-endian writer and gamma code), `table.ts` (`CH_TABLE` headers and records from a field list, nested struct lists included), `writer.ts` (container, RIFF lengths, streaming zlib, returns the file as parts for a `Blob`) and `reader.ts` (for tests and scripts). The tests check gamma at every length boundary, a table chunk byte for byte, every field type read back, and that two writes are identical.
+- **One map model, simpler than planned:** `map.ts` holds OpenTTD's own eleven per-tile arrays (12 bytes a tile), with slopes and the height rule worked out from them, rather than a separate model converted at the end. The later steps write tiles through `tiles.ts`. If they need more per-tile state, it goes in arrays of their own.
+- `tiles.ts`: grass, trees, sea, shore, river, road, house tiles and whole multi-tile houses, bridge heads, tunnel ends, "bridge above" bits and void edges, each checked byte for byte against 15.3's `Make*` functions.
+- `chunks.ts`: `MAPS` and the map arrays, `DATE` (`dateAtStartOfYear`, checked against the Gregorian calendar), `VIEW`, `PATS`, `CITY` (`DoCreateTown`'s values, the first growth rate and counter), and empty `GSDT` and `NGRF`.
+- **Brought forward from Phase 4:** `terrain.ts` `seaAndShore`, OpenTTD's `ConvertGroundTilesIntoWaterTiles`, which the third test map needed.
+- **Test maps:** `src/dev/testmaps.sample.ts`, run with `npm run testmaps`, writes `1-flat.scn`, `2-town.scn` and `3-features.scn` to `.samples/scenarios/` (gitignored), checking the slopes it relies on as it goes. The roads on slopes in map 3 are the common cases (along an incline, across one on a foundation); every slope against OpenTTD's table is Phase 6's. `npm run samples` now runs only the sample regions.
 
 ### 3. Verify in OpenTTD
 

@@ -61,7 +61,7 @@ The terrain (heightmap) is always generated. On top of it, the user chooses whic
 |---|---|---|---|
 | Cities and towns | on | `place=city/town` (optionally `village`); option **English names** (off) | Towns, sized from their buildings |
 | Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
-| Water | on | `natural=water`, `waterway=river` | Lakes and rivers |
+| Water | on | `natural=water`, `waterway=river` | Lakes and rivers above sea level (the sea comes from the terrain, so it is always there) |
 | Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
 | Industries *(tentative)* | off | e.g. `landuse=quarry`, `man_made=works`, power plants | Closest OpenTTD industry type |
 

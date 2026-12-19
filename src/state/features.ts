@@ -51,7 +51,7 @@ export const FEATURES = [
   {
     id: 'water',
     label: 'Water',
-    description: 'Sea, lakes and rivers',
+    description: 'Lakes and rivers (the sea is always there)',
     defaultEnabled: true,
     supported: true,
     options: [],
