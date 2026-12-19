@@ -118,6 +118,16 @@ This phase writes no product code. Write the answers into the spec as they are f
 
 **Done when** each item above is confirmed or the spec is changed to match what was found.
 
+**Status (December 2026):** done except the checks in OpenTTD, which are deferred (see Deferred).
+
+- **Headless load check, with the Steam build:** not possible. OpenTTD for Windows is a GUI program: `-h` and `-q` (savegame info) show their text in a message box on the desktop, and debug output (`-d`) goes to a console window it opens itself (`os/windows/win32.cpp`), so nothing reaches WSL.
+- **Headless load check, instead:** OpenTTD's official Linux builds of 15.3 and 16.0-beta5 (`cdn.openttd.org`, checked against the release manifest's checksums) run in WSL with console output and exit codes, using the OpenGFX graphics from the Steam install and a throwaway home directory, so the player's own settings and saves are never touched. These are stock releases, not a patched build. **Deferred:** not run yet; running them needs the user's approval.
+- **In-game checks:** deferred, by hand in the Steam build, with the three test maps from `npm run testmaps`.
+- **Overpass, done** (Utrecht 40 km box, December 2026):
+  - Main roads with `out body geom`: 6.4 MB for 6,930 ways, about 930 bytes a way, 12% more than without node ids.
+  - Water with full geometry is over 59 MB (the server cut the answer off at 59 MB): 23,737 `natural=water` areas, of which only 39 are lakes or reservoirs and 87 river areas; the rest are ponds, ditches and canals. Bounding boxes alone (`out ids bb`) are 3.8 MB. Only areas at least a tile across can show, so the spec now downloads water in two steps: boxes first, then the geometry of the 18% (156 m tiles) to 75% (20 m tiles) that are large enough.
+  - The rest of the spec's measurements stand.
+
 ### 4. Terrain
 
 In `scenario/terrain.ts`:
@@ -224,12 +234,13 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**
 
 ## Open questions that affect this plan
 
-- **Headless load check:** if the Steam build can't run headless from WSL, or doesn't say why a load failed, every load check in Phases 3 to 12 is done by hand in the game, and the phases take longer.
+- **Headless load check:** the Steam build can't run headless from WSL (Phase 3). The official Linux builds can, once the user approves running them; otherwise every load check is done by hand in the game. Deferred for now.
 - **Wide rivers that fall** (spec): Phase 5 builds the simple case first (one level per stretch between straight steps) and leaves the rest to Phase 12.
 - **Very large maps** (spec): Phase 10 decides between writing in row bands and warning about 4096 × 4096.

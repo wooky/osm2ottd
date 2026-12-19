@@ -287,11 +287,12 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 | Query | Form | Size measured (40 km box around Utrecht, December 2026) |
 |---|---|---|
 | Places, buildings, land use | as in the town JSON step | as there |
-| Main roads | `way["highway"~"^(motorway\|trunk\|primary)(_link)?$"](S,W,N,E); out tags geom;` (`secondary` with the option) | 6,930 ways, 5.7 MB: about **830 bytes per way** |
+| Main roads | `way["highway"~"^(motorway\|trunk\|primary)(_link)?$"](S,W,N,E); out body geom;` (`secondary` with the option). `body` adds the node ids that junctions need | 6,930 ways, 6.4 MB: about **930 bytes per way** (830 without node ids) |
 | Town streets | the classes the scale allows, per town's box | 48,948 tertiary, unclassified, residential and living streets, 31.5 MB: about **640 bytes per way** |
-| Water | `wr["natural"="water"]; way["waterway"~"^(river\|canal\|riverbank)$"]; wr["waterway"="riverbank"]`, `out tags geom` | not yet measured (the server was busy) |
+| Water | in two steps, see below: `wr["natural"="water"]` and `wr["waterway"="riverbank"]` areas with `out ids bb` first, then the geometry of those large enough; `way["waterway"~"^(river\|canal)$"]` lines with `out body geom` | 23,737 water areas: 3.8 MB of bounding boxes (160 bytes each); all their geometry is over 59 MB (the server cut the answer off there). 126 river and 1,462 canal ways |
 | Forests | `wr["landuse"="forest"]; wr["natural"="wood"]`, `out tags geom` | 3,464 areas, 4.4 MB: about **1.3 KB per area** |
 
+- **Water in two steps.** Most water areas are far smaller than a tile: in the Utrecht box only 39 of the 23,737 `natural=water` areas are lakes or reservoirs and 87 are rivers; the rest are ponds, ditches and canals, 3,320 of them tagged as such, most untagged. A water area smaller than a tile disappears anyway (see [Lakes](#lakes)), so the bounding boxes come first, and only areas whose box is at least a tile across on its narrow side are downloaded in full, by id, in batches. At 156 m tiles that keeps 4,196 areas (18%), at 39 m about 13,400 (56%), at 20 m 17,852 (75%). The pieces for water are split by count like buildings, since a whole 0.5° piece of the Netherlands is far over the server's limits.
 - Only the tags the build uses are read: `highway`, `oneway`, `ref`, `name`, `bridge`, `tunnel`, `layer` for roads; `natural`, `water`, `waterway` for water.
 - **Attribution:** the elevation attribution as for the heightmap, and "Map data © OpenStreetMap contributors, ODbL" for everything from OSM, in the result panel. OpenTTD has no place for it in the file.
 
