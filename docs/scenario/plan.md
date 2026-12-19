@@ -161,6 +161,16 @@ In `scenario/raster.ts` and `water.ts`, and `ScenarioSource.water`:
 
 **Done when** the tests pass and the samples' water (the Dutch rivers and lakes, the Inn valley in the Alps box) loads in OpenTTD and looks right.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `geo/raster.ts` (in `geo/`, since the town JSON's land use shares it): `geometryLines`, `areaLines` and `fillArea` moved from `towns/landuse.ts`, and `lineCells`, a grid walk that turns a polyline into 4-connected cells in its direction, along the column first at a corner.
+- `scenario/water.ts` `buildWater(map, input)` in tile space: wide river areas without a line become lakes; short lines are dropped; lakes are levelled (`lowerCorners` on the shore, inside corners set); lines longest first, cut where they meet water, levelled by `riverLevels` (one pass down, one back up); wide rivers take the nearest line corner's height (`ScenarioMap.settle`, new, makes heights valid after corners were set directly); a last pass lowers any water tile that isn't flat or inclined to its lowest corner; then river-class tiles (sea for a lake at 0) and `seaAndShore` again. `tileHash` (`hash.ts`) gives the river tiles' random bits; `tuning.ts` holds `NOT_LAKE_WATER` and `MIN_RIVER_TILES`.
+- `scenario/waterInput.ts` `WaterCollector`: areas and lines from Overpass to the tile masks and paths, mirrored into OpenTTD's orientation; `joinWays` joins ways at nodes where exactly one ends and one starts. Underground ways (`tunnel=*`, `covered=yes`) are left out: the first Alps run dug a 20-level trench along a 15 km hydropower tunnel tagged `waterway=canal`.
+- `scenario/sources/overpass.ts` `createScenarioSource().fetchWater`: per 0.5° piece, the lines and the areas' bounding boxes in one request, then the areas at least a tile across by id, 500 a request, each area and way once.
+- Tests: `geo/raster.test.ts`, `water.test.ts` (a lake in a bowl, a lake with a dip, a lake at 0, the river levels, a river down a valley with a dam, a bend at a step, short rivers, a river ending in a lake and at the sea, a tributary, wide rivers with and without a line), `waterInput.test.ts`, `sources/overpass.test.ts`.
+- **Samples** (`npm run scenarios`, Utrecht and Innsbruck at 256 and 1024; Cluj, Hong Kong and 2048 not run yet because Overpass was at capacity): every map passes the height and water-slope checks. Utrecht 1024: 6,037 lakes (10,701 tiles), 872 rivers (13,273 tiles), corners lowered 0.7%, at most by 4; Innsbruck 1024: 120 lakes, 34 rivers (6,596 tiles), 0.3%, at most by 3. Building the water takes under 0.5 s.
+- **Download time:** the water download is the slow part. Utrecht at 1024 tiles asks for 13,237 areas' geometry in 27 requests, and with Overpass busy one request of 500 areas took 35 s, so about 7 minutes in all. Phase 10's size check has to count this time, and the batch size is worth tuning (fewer, larger requests) when the server is quieter.
+
 ### 6. Roads
 
 In `scenario/roads.ts`, and `ScenarioSource.roads`:
@@ -243,7 +253,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

@@ -5,8 +5,9 @@
  *
  * For each sample region and map size it runs the heightmap pipeline from Node, as the scenario
  * does (counter clockwise, so as for OpenTTD 16), builds what the scenario has built so far and
- * writes `.samples/scenarios/<region>/<size>-terrain.scn` with a report. So far that is the
- * terrain: heights, sea and shore, and the void edges. Downloads are cached in `.samples/cache/`.
+ * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
+ * (heights, sea and shore), lakes and rivers, and the void edges. Downloads are cached in
+ * `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -18,8 +19,13 @@ import { heightLimit, scenarioChunks } from '../scenario/chunks'
 import { TileClass } from '../scenario/map'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
+import { createScenarioSource, scenarioPieces } from '../scenario/sources/overpass'
 import { seaAndShore, terrainMap } from '../scenario/terrain'
 import { setVoidEdges } from '../scenario/tiles'
+import { buildWater, waterSlope } from '../scenario/water'
+import { WaterCollector } from '../scenario/waterInput'
+import { mapGrid, tileCenter } from '../heightmap/tiles'
+import { unproject } from '../geo/mercator'
 import type { MapSize } from '../state/mapSize'
 import { cachedDeps, decodePng, REGIONS, regionBounds, ROOT, SIZES } from './sampleData'
 
@@ -59,20 +65,53 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
 
       const map = terrainMap(grey, hm.width, hm.height, hm.highestPeak)
       seaAndShore(map)
+
+      const grid = mapGrid(request)
+      const collector = new WaterCollector(grid)
+      const tw = performance.now()
+      const counts = await createScenarioSource({ deps: cachedDeps }).fetchWater(
+        grid,
+        scenarioPieces(grid),
+        { areas: (e) => collector.addAreas(e), lines: (w) => collector.addLines(w) },
+      )
+      const before = map.height.slice()
+      const water = buildWater(map, collector.input())
+      let lowered = 0
+      let deepest = 0
+      let deepestAt = 0
+      for (let i = 0; i < map.size; i++) {
+        const d = before[i] - map.height[i]
+        if (d > 0) lowered++
+        if (d > deepest) [deepest, deepestAt] = [d, i]
+      }
+      // The deepest corner's place, for looking it up: tile (x, y) is grid cell (W − 1 − x, y).
+      const deepPlace = unproject(
+        tileCenter(
+          grid,
+          map.sizeX - 1 - (deepestAt % map.sizeX),
+          Math.floor(deepestAt / map.sizeX),
+        ),
+      )
+      const waterTime = performance.now() - tw
       setVoidEdges(map)
       expect(map.heightsValid()).toBe(true)
+      for (let i = 0; i < map.size; i++) {
+        if (map.tileClass(i) === TileClass.water && map.m1[i] >> 5 === 2) {
+          expect(waterSlope(map.slope(i % map.sizeX, Math.floor(i / map.sizeX)).slope)).toBe(true)
+        }
+      }
 
       const file = concatParts(
         writeSavegame(scenarioChunks(map, { startYear: 1950, towns: [], seed: 1 })),
       )
       readSavegame(file)
-      const name = `${size}-terrain.scn`
+      const name = `${size}.scn`
       writeFileSync(`${out}${name}`, file)
 
       let sea = 0
       let shore = 0
       for (let i = 0; i < map.size; i++) {
-        if (map.tileClass(i) !== TileClass.water) continue
+        if (map.tileClass(i) !== TileClass.water || map.m1[i] >> 5 !== 0) continue // sea class only
         if (map.m5[i] === 0x10) shore++
         else sea++
       }
@@ -81,6 +120,10 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
         `- ${name}: highest peak ${hm.highestPeak}, highest height ${map.maxHeight()}, ` +
           `height limit ${heightLimit(map.maxHeight())}; sea ${pct(sea, inner)}, shore ${shore} tiles; ` +
           `${(file.length / 1024).toFixed(0)} KB; ${((performance.now() - t) / 1000).toFixed(1)} s`,
+        `  - water: ${counts.areas} areas, ${counts.largeAreas} downloaded, ${counts.lines} river ways; ` +
+          `${water.lakes} lakes (${water.lakeTiles} tiles), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
+          `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
+          `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
       )
       console.log(`${region.id} ${size} done`)
     }

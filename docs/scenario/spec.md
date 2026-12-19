@@ -88,24 +88,26 @@ The **Water** feature brings OSM's lakes and rivers. They are **river-class** wa
 | Wide rivers | `natural=water` + `water=river` areas, and the older `waterway=riverbank` areas | water along the river's course |
 | River lines | `waterway=river` and `waterway=canal` ways | one-tile-wide rivers |
 
-Ways and multipolygon relations, with geometry. Streams, ditches and drains are left out.
+Ways and multipolygon relations, with geometry. Streams, ditches and drains are left out, and so are river and canal ways underground (`tunnel=*` other than `no`, which includes culverts, and `covered=yes`): the Alps box has hydropower tunnels tagged as canals that run 15 km through the mountains, and 277 of the Utrecht box's 1,167 river and canal ways are culverts or tunnels.
 
 ### Lakes
 
 - **Tiles:** a tile is water if its centre lies inside a lake (even-odd rule over all of an area's member ways, as land use is in the town JSON step). Lakes smaller than a tile disappear, and so do arms narrower than a tile.
-- **Level:** each connected group of lake tiles is flat at one height: the **lowest corner height on its shore** (the corners shared with land tiles), so water never stands above its shore. Lake tiles are set to that height (lowered, except for the odd tile where the elevation data dips below it), and the land around is then lowered where it would stand more than 1 above the lake.
-- A lake at height 0 touching the sea is sea, not river water.
+- **Level:** each connected group of lake tiles is flat at one height: the **lowest corner height on its shore** (the corners shared with other tiles), so water never stands above its shore. The shore corners are lowered to it, and the land around them where it would stand more than 1 above; the corners inside the lake are set to it, which raises the odd one where the elevation data dips below.
+- A lake whose level comes out at 0 (its shore touches the sea or land at 0) is sea, not river water.
+- A wide river area that no river line runs through is a lake.
 
 ### Rivers
 
-- **Lines:** each river or canal way is drawn as a 4-connected line of tiles along its course (a diagonal step becomes two tiles), in the way's direction, which in OSM is downstream. Ways that meet at their ends join.
-- **At coarse scales:** a river line shorter than **8 tiles** inside the box is left out, unless it joins a longer river or a lake (tuning).
-- **Wide rivers:** where a river area covers a tile centre, the tile is water too, and the area's tiles take their level from the nearest river line tile.
+- **Lines:** each river or canal way is drawn as a 4-connected line of tiles along its course (a diagonal step, or a crossing at a tile's corner, becomes two tiles, always along the column first), in the way's direction, which in OSM is downstream. Ways join where exactly one ends and one starts at the same node; at a confluence or a split each way is a line of its own. Lines are cut at the void ring.
+- **At coarse scales:** a river line shorter than **8 tiles** inside the box is left out, unless it touches a longer river, a lake or a wide river (tuning).
+- **Order:** longest line first, so a tributary ends where it reaches the river it flows into. A line stops at any tile that is already water (sea, shore, a lake or an earlier line) and starts again after it.
+- **Wide rivers:** where a river area covers a tile centre, the tile is water too. Each corner of the area's tiles takes the height of the nearest corner of a river line (the lower one where two are as near, counted in steps along the water's corners), so a row of tiles beside a line's inclined tile is inclined too. Corners inside the river are set to that height, corners on its bank are only lowered.
 - **Flowing down:** OpenTTD water can't stand on a slope except as an **inclined river tile**: one whose slope runs along the flow (`SLOPE_NE`, `SE`, `SW` or `NW`), with water on the tiles before and after it (`RiverFlowsDown`, `landscape.cpp`). So along each river, from its source to its mouth:
-  - the level never rises: where the land rises (a valley bottom that isn't quite one in the elevation data, a dam), the river cuts through it by lowering the land;
+  - the level never rises and never stands above the land: where the land rises (a valley bottom that isn't quite one in the elevation data, a dam), the river cuts through it by lowering the land. Of the levels that do this, the river takes the highest, found in one pass downstream (each tile at most the one before and at most its own lowest corner) and one back upstream (each tile at most 1 above the next, or level with it where the next can't step);
   - every river tile is either flat or inclined along the flow, so it falls by at most one height per tile. Since neighbouring heights never differ by more than 1, the land never falls faster than that; a tile whose slope doesn't fit (inclined across the flow, one corner raised) is made to fit by lowering its higher corners;
   - a step can't sit on a bend or a junction, so the river stays at the higher level there, lowering the land, and steps down on the next straight tile.
-- **Wide rivers** step only where the whole width can step on one row of inclined tiles across the flow; where that doesn't fit, the stretch stays at its higher level a little longer (see [Open questions](#open-questions)).
+- **Wide rivers** step where the whole width can step on one row of inclined tiles across the flow. Where that doesn't fit, a water tile left on any other slope is lowered flat to its lowest corner, and the tiles around it are checked again, so the step moves upstream until it fits (see [Open questions](#open-questions)). The same last check catches any water tile that two rivers or a river and a lake have left out of shape.
 - A river ends where it reaches the sea, a lake, another river or the map edge.
 
 ## Roads
@@ -292,7 +294,7 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 | Water | in two steps, see below: `wr["natural"="water"]` and `wr["waterway"="riverbank"]` areas with `out ids bb` first, then the geometry of those large enough; `way["waterway"~"^(river\|canal)$"]` lines with `out body geom` | 23,737 water areas: 3.8 MB of bounding boxes (160 bytes each); all their geometry is over 59 MB (the server cut the answer off there). 126 river and 1,462 canal ways |
 | Forests | `wr["landuse"="forest"]; wr["natural"="wood"]`, `out tags geom` | 3,464 areas, 4.4 MB: about **1.3 KB per area** |
 
-- **Water in two steps.** Most water areas are far smaller than a tile: in the Utrecht box only 39 of the 23,737 `natural=water` areas are lakes or reservoirs and 87 are rivers; the rest are ponds, ditches and canals, 3,320 of them tagged as such, most untagged. A water area smaller than a tile disappears anyway (see [Lakes](#lakes)), so the bounding boxes come first, and only areas whose box is at least a tile across on its narrow side are downloaded in full, by id, in batches. At 156 m tiles that keeps 4,196 areas (18%), at 39 m about 13,400 (56%), at 20 m 17,852 (75%). The pieces for water are split by count like buildings, since a whole 0.5° piece of the Netherlands is far over the server's limits.
+- **Water in two steps.** Per piece, one request returns the river lines with their geometry and the water areas' ids and bounding boxes; then the areas large enough are asked for by id, 500 to a request. Most water areas are far smaller than a tile: in the Utrecht box only 39 of the 23,737 `natural=water` areas are lakes or reservoirs and 87 are rivers; the rest are ponds, ditches and canals, 3,320 of them tagged as such, most untagged. A water area smaller than a tile disappears anyway (see [Lakes](#lakes)), so the bounding boxes come first, and only areas whose box is at least a tile across on its narrow side are downloaded in full, by id, in batches. At 156 m tiles that keeps 4,196 areas (18%), at 39 m about 13,400 (56%), at 20 m 17,852 (75%). A whole 0.5° piece's full geometry would be far over the server's limits; its bounding boxes are not (the Utrecht box's 3.8 MB).
 - Only the tags the build uses are read: `highway`, `oneway`, `ref`, `name`, `bridge`, `tunnel`, `layer` for roads; `natural`, `water`, `waterway` for water.
 - **Attribution:** the elevation attribution as for the heightmap, and "Map data © OpenStreetMap contributors, ODbL" for everything from OSM, in the result panel. OpenTTD has no place for it in the file.
 
@@ -316,7 +318,7 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 
 - **Minimal savegame:** the chunk list above comes from reading `saveload/`; the first test files loaded in OpenTTD 15.3 and 16 confirm it or add to it.
 - **Road side:** the file leaves `vehicle.road_side` to the player. Setting it from the region (left in the UK, Japan or Hong Kong) would be a small addition.
-- **Wide rivers that fall:** how to step a river many tiles wide down a valley, and whether to narrow it at steps instead.
+- **Wide rivers that fall:** a step that doesn't fit across the whole width moves upstream, lowering the river and its banks there; whether that digs too deep in valleys like the Inn's, and whether to narrow the river at steps instead.
 - **Street tile sizes:** the 150 / 100 / 35 m limits are guesses from typical street spacing; to be tuned on the sample regions.
 - **Detour costs:** how far from the real route a detour may wander before it looks wrong, even without a hard limit.
 - **Very large maps:** a 4096 × 4096 map is 16.7 million tiles of 12 bytes each (200 MB of map arrays) plus the downloads. Whether a browser tab can build and compress that, or whether the largest sizes need a warning.

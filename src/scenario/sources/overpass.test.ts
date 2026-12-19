@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from 'vitest'
+import { xToLng, yToLat } from '../../geo/mercator'
+import type { FetchDeps } from '../../heightmap/fetch'
+import { mapGrid } from '../../heightmap/tiles'
+import {
+  atLeastATile,
+  createScenarioSource,
+  scenarioPieces,
+  WATER_AREA_BATCH,
+  waterAreasQuery,
+  waterQuery,
+} from './overpass'
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+
+const grid = mapGrid({
+  bounds: { west: 5, east: 5.5, north: 52.3, south: 52 },
+  map: { width: 64, height: 64 },
+})
+/** Bounds of `w × h` cells from cell (0, 0). */
+const cells = (w: number, h: number) => ({
+  minlat: yToLat(grid.rect.top + h * grid.tileHeight),
+  maxlat: yToLat(grid.rect.top),
+  minlon: xToLng(grid.rect.left),
+  maxlon: xToLng(grid.rect.left + w * grid.tileWidth),
+})
+
+function overpass(answer: (query: string) => Response) {
+  const queries: string[] = []
+  const fetch = vi.fn<FetchDeps['fetch']>(async (_url, init) => {
+    const query = new URLSearchParams(String(init?.body)).get('data')!
+    queries.push(query)
+    return answer(query)
+  })
+  return { deps: { fetch, sleep: vi.fn<FetchDeps['sleep']>(async () => {}) }, queries }
+}
+
+describe('water queries', () => {
+  it('asks for river lines with geometry and areas as boxes', () => {
+    const q = waterQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })
+    expect(q).toContain('way["waterway"~"^(river|canal)$"](52,5,52.3,5.5);')
+    expect(q).toContain('out body geom;')
+    expect(q).toContain('wr["natural"="water"]["water"!~"^(canal|lagoon|moat)$"](52,5,52.3,5.5);')
+    expect(q).toMatch(/out ids bb;$/)
+    expect(
+      waterAreasQuery([
+        { type: 'way', id: 1 },
+        { type: 'relation', id: 2 },
+        { type: 'way', id: 3 },
+      ]),
+    ).toBe('[out:json][timeout:180];(way(id:1,3);rel(id:2););out tags geom;')
+  })
+
+  it('keeps areas at least a tile across', () => {
+    expect(atLeastATile(cells(1.2, 3), grid)).toBe(true)
+    expect(atLeastATile(cells(0.8, 3), grid)).toBe(false)
+    expect(atLeastATile(cells(3, 0.5), grid)).toBe(false)
+  })
+})
+
+describe('fetchWater', () => {
+  it('downloads the large areas’ geometry, once each, in batches', async () => {
+    const pieces = [...scenarioPieces(grid), ...scenarioPieces(grid)] // the same piece twice
+    const many = Array.from({ length: WATER_AREA_BATCH + 1 }, (_, k) => ({
+      type: 'way',
+      id: 100 + k,
+      bounds: cells(2, 2),
+    }))
+    const { deps, queries } = overpass((q) =>
+      q.includes('out ids bb')
+        ? json({
+            elements: [
+              { type: 'way', id: 1, nodes: [1, 2], tags: { waterway: 'river' }, geometry: [] },
+              { type: 'way', id: 50, bounds: cells(0.5, 0.5) },
+              { type: 'relation', id: 51, bounds: cells(5, 5) },
+              ...many,
+            ],
+          })
+        : json({ elements: [{ type: 'way', id: 100, tags: { natural: 'water' } }] }),
+    )
+    const areas = vi.fn()
+    const lines = vi.fn()
+    const progress = vi.fn()
+    const counts = await createScenarioSource({ deps }).fetchWater(
+      grid,
+      pieces,
+      { areas, lines },
+      { onPiece: progress },
+    )
+    expect(counts).toEqual({
+      areas: WATER_AREA_BATCH + 3,
+      largeAreas: WATER_AREA_BATCH + 2,
+      lines: 1,
+    })
+    // Piece 1: the boxes, then two batches; piece 2: the boxes only, everything seen already.
+    expect(queries).toHaveLength(4)
+    expect(queries[1]).toContain('rel(id:51);')
+    expect(queries[1]).not.toMatch(/\b50\b/)
+    expect(areas).toHaveBeenCalledTimes(2)
+    expect(lines.mock.calls.map((c) => c[0].length)).toEqual([1, 0])
+    expect(progress).toHaveBeenLastCalledWith(2, 2)
+  })
+})

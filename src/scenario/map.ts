@@ -148,7 +148,8 @@ export class ScenarioMap {
    * Lowers the given corners to at most `height`, then lowers whatever around them now stands more
    * than 1 above a neighbour, as `FixSlopes` would but only where something changed. The result
    * is the highest valid terrain at or below the old one with those corners at `height`, so heights
-   * that were valid stay valid. Returns the indices of every corner it lowered.
+   * that were valid stay valid. Returns the indices of every corner it lowered (a corner may appear
+   * more than once).
    */
   lowerCorners(corners: Iterable<number>, height: number): number[] {
     const changed: number[] = []
@@ -168,6 +169,48 @@ export class ScenarioMap {
       if (c + this.sizeX < this.size) this.lowerNeighbour(c + this.sizeX, limit, changed)
     }
     return changed
+  }
+
+  /**
+   * Makes the heights valid again after the given corners were set directly (raised or lowered),
+   * by lowering only: a set corner more than 1 above a neighbour comes down to 1 above it, and
+   * anything more than 1 above a lowered corner comes down too, outward from there. Every pair of
+   * neighbours that is out of step must include one of `corners`. Returns every corner it lowered
+   * (a corner may appear more than once).
+   */
+  settle(corners: Iterable<number>): number[] {
+    const changed: number[] = []
+    const queue = [...corners]
+    for (let k = 0; k < queue.length; k++) {
+      const c = queue[k]
+      const x = c % this.sizeX
+      const around = this.cornerNeighbours(c, x)
+      let low = 255
+      for (const n of around) if (this.height[n] < low) low = this.height[n]
+      if (this.height[c] > low + 1) {
+        this.height[c] = low + 1
+        changed.push(c)
+      }
+      const limit = this.height[c] + 1
+      for (const n of around) {
+        if (this.height[n] > limit) {
+          this.height[n] = limit
+          changed.push(n)
+          queue.push(n)
+        }
+      }
+    }
+    return changed
+  }
+
+  /** The up to four corners next to corner `c` (at column `x`). */
+  private cornerNeighbours(c: number, x: number): number[] {
+    const out: number[] = []
+    if (x > 0) out.push(c - 1)
+    if (x < this.maxX) out.push(c + 1)
+    if (c >= this.sizeX) out.push(c - this.sizeX)
+    if (c + this.sizeX < this.size) out.push(c + this.sizeX)
+    return out
   }
 
   private lowerNeighbour(c: number, limit: number, changed: number[]): void {
