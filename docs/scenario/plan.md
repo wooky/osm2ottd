@@ -140,6 +140,15 @@ In `scenario/terrain.ts`:
 
 **Done when** the tests pass and the terrain-only sample scenarios load in OpenTTD (headless) and look like their heightmaps.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `terrain.ts` `terrainMap(grey, width, height, peak)`: `importHeights` (counter clockwise, written straight into the map's heights) and `fixSlopes`. With free-form edges OpenTTD keeps every pixel's height, edge rows included, so nothing is zeroed at the edge; the rocks `FixSlopes` scatters at random on lowered tiles stay grass.
+- `map.ts`: `corners(x, y)` (the four corner indices, which `slope` now uses) and `lowerCorners(corners, height)`, which lowers the corners and then any neighbour more than 1 above, outward from what changed only, and returns every corner it lowered. It gives the highest valid heights at or below the old ones, checked against plain relaxation on random hills.
+- `seaAndShore` treats the edge ring as void before it is made void (the build makes it void last) and leaves the ring itself alone.
+- `map_height_limit` and the void ring were already in Phase 2 (`heightLimit`, `setVoidEdges`).
+- Tests: `map.test.ts` (slopes, corners, a pit, lowering on random hills) and `terrain.test.ts` (the import against the heightmap step's simulation in three shapes, the orientation, the edge heights, every tile at height 0 on random hilly maps against the spec's rules).
+- **Sample scenarios:** `npm run scenarios` (`src/dev/scenarios.sample.ts`, optionally `SAMPLES=` and `SIZES=`) runs the heightmap pipeline for each sample region as the scenario does (counter clockwise) and writes `.samples/scenarios/<region>/<size>-terrain.scn` and `.samples/scenarios/report.md`. The regions, the caching fetch and the PNG decoder moved from `samples.sample.ts` to `src/dev/sampleData.ts`. All 12 build (4 regions at 256, 1024 and 2048 tiles) in at most 6 s each from the cache, 15 KB to 950 KB. Without Accurate coastlines the Utrecht polders are sea (28 to 31% of the map), as in the heightmap.
+
 ### 5. Water
 
 In `scenario/raster.ts` and `water.ts`, and `ScenarioSource.water`:
@@ -234,7 +243,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

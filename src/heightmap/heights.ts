@@ -127,7 +127,7 @@ export function importHeights(
   height: number,
   peak: number,
   rotation: HeightmapRotation = 'counter-clockwise',
-  out = new Uint8Array(width * height),
+  out: Uint8Array = new Uint8Array(width * height),
 ): Uint8Array {
   const level = new Uint8Array(256)
   for (let g = 1; g < 256; g++) level[g] = 1 + Math.floor(((g - 1) * peak) / 255)

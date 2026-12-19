@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "samples": "vitest run --config vitest.samples.config.ts src/dev/samples.sample.ts",
-    "testmaps": "vitest run --config vitest.samples.config.ts src/dev/testmaps.sample.ts"
+    "testmaps": "vitest run --config vitest.samples.config.ts src/dev/testmaps.sample.ts",
+    "scenarios": "vitest run --config vitest.samples.config.ts src/dev/scenarios.sample.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

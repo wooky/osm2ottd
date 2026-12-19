@@ -119,10 +119,11 @@ export class ScenarioMap {
 
   /** The tile's slope and its lowest corner (`GetTileSlopeZ` in `tile_map.cpp`). */
   slope(x: number, y: number): { slope: number; z: number } {
-    const n = this.cornerHeight(x, y)
-    const w = this.cornerHeight(x + 1, y)
-    const e = this.cornerHeight(x, y + 1)
-    const s = this.cornerHeight(x + 1, y + 1)
+    const [cn, cw, ce, cs] = this.corners(x, y)
+    const n = this.height[cn]
+    const w = this.height[cw]
+    const e = this.height[ce]
+    const s = this.height[cs]
     const z = Math.min(n, w, e, s)
     let slope = 0
     if (n > z) slope |= Slope.N
@@ -131,6 +132,49 @@ export class ScenarioMap {
     if (w > z) slope |= Slope.W
     if (Math.max(n, w, e, s) - z === 2) slope |= Slope.steep
     return { slope, z }
+  }
+
+  /**
+   * The indices of a tile's four corners in `height`: north, west (+x), east (+y), south (+x+y).
+   * On the last row and column they are clamped to the map, as in `slope`.
+   */
+  corners(x: number, y: number): [n: number, w: number, e: number, s: number] {
+    const x1 = Math.min(x + 1, this.maxX)
+    const y1 = Math.min(y + 1, this.maxY)
+    return [this.index(x, y), this.index(x1, y), this.index(x, y1), this.index(x1, y1)]
+  }
+
+  /**
+   * Lowers the given corners to at most `height`, then lowers whatever around them now stands more
+   * than 1 above a neighbour, as `FixSlopes` would but only where something changed. The result
+   * is the highest valid terrain at or below the old one with those corners at `height`, so heights
+   * that were valid stay valid. Returns the indices of every corner it lowered.
+   */
+  lowerCorners(corners: Iterable<number>, height: number): number[] {
+    const changed: number[] = []
+    for (const c of corners) {
+      if (this.height[c] > height) {
+        this.height[c] = height
+        changed.push(c)
+      }
+    }
+    for (let k = 0; k < changed.length; k++) {
+      const c = changed[k]
+      const limit = this.height[c] + 1
+      const x = c % this.sizeX
+      if (x > 0) this.lowerNeighbour(c - 1, limit, changed)
+      if (x < this.maxX) this.lowerNeighbour(c + 1, limit, changed)
+      if (c >= this.sizeX) this.lowerNeighbour(c - this.sizeX, limit, changed)
+      if (c + this.sizeX < this.size) this.lowerNeighbour(c + this.sizeX, limit, changed)
+    }
+    return changed
+  }
+
+  private lowerNeighbour(c: number, limit: number, changed: number[]): void {
+    if (this.height[c] > limit) {
+      this.height[c] = limit
+      changed.push(c)
+    }
   }
 
   /** The highest corner height on the map. */

@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 /**
- * Runs the Phase 9 sample regions (src/dev/samples.sample.ts) with `npm run samples`. Kept apart
- * from `npm test`: it downloads real data and takes minutes.
+ * Runs the development scripts in `src/dev/` (`npm run samples`, `testmaps` and `scenarios`). Kept
+ * apart from `npm test`: they download real data and take minutes.
  */
 import { defineConfig } from 'vite'
 
