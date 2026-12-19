@@ -82,4 +82,17 @@ describe('ConfigBar', () => {
     await fireEvent.click(box)
     expect(selection.accurateCoastlines).toBe(false)
   })
+
+  it('sets the start year, 1950 by default, and puts back years OpenTTD cannot use', async () => {
+    const selection = setup()
+    const year = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Start year' })
+    expect(year.value).toBe('1950')
+    await fireEvent.change(year, { target: { value: '1925' } })
+    expect(selection.startYear).toBe(1925)
+    for (const bad of ['-5', '1930.5', '']) {
+      await fireEvent.change(year, { target: { value: bad } })
+      expect(selection.startYear).toBe(1925)
+      expect(year.value).toBe('1925')
+    }
+  })
 })

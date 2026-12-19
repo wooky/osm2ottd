@@ -86,8 +86,10 @@ describe('Selection', () => {
     s.restore({ width: 64, height: 64 })
     expect(s.accurateCoastlines).toBe(false)
     expect(s.openttd).toBe(15)
-    s.restore({ accurateCoastlines: true, openttd: 16 })
+    expect(s.startYear).toBe(1950)
+    s.restore({ accurateCoastlines: true, openttd: 16, startYear: 2000 })
     expect(s.openttd).toBe(16)
+    expect(s.startYear).toBe(2000)
     expect(s.accurateCoastlines).toBe(true)
     expect(s.bounds).toBeNull()
     expect(s.features).toEqual(defaultFeatures())
@@ -104,6 +106,7 @@ describe('Selection', () => {
       features: defaultFeatures(),
       accurateCoastlines: false,
       openttd: 15,
+      startYear: 1950,
     })
     s.toggleFeature('forests')
     expect(snap.features.forests.enabled).toBe(false)
@@ -116,6 +119,10 @@ describe('Selection', () => {
     s.setGrid(false)
     s.setAccurateCoastlines(true)
     s.setOpenTTD(16)
+    s.setStartYear(1930)
+    s.setStartYear(-1)
+    s.setStartYear(1940.5)
+    expect(s.startYear).toBe(1930)
     expect(s.openttd).toBe(16)
     expect(s.accurateCoastlines).toBe(true)
     expect(s.features.forests.enabled).toBe(true)

@@ -225,6 +225,7 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       features: { towns: { includeVillages: false, englishNames: false } },
       accurateCoastlines: false,
       openttd: 15,
+      startYear: 1950,
     }
     const grid = mapGrid(base)
     report.push(`## ${size} × ${size} (${Math.round((region.km * 1000) / size)} m per tile)`, '')

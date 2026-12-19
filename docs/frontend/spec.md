@@ -10,7 +10,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 ┌──────────────────────────────────────────────────────────────┐
 │ Configuration bar                                            │
 │ [Width▾] [Height▾] [Features▾] [Accurate coastlines ☐]       │
-│ [Grid ☑] [Search…] [Generate ▾]                              │
+│ [Start year 1950] [Grid ☑] [Search…] [Generate ▾]            │
 ├──────────────────────────────────────────────────────────────┤
 │                                                              │
 │                 OpenStreetMap (fills the rest)               │
@@ -46,6 +46,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Map height | 64, 128, …, 4096 | |
 | Features | checklist (see below) | What to bring over from OSM besides terrain |
 | Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
+| Start year | whole number, 1950 by default | The year a scenario starts in, so only Generate scenario uses it. 1950 and the limits (0 to 5,000,000) are OpenTTD's own. A value outside them, or not a whole number, is put back to the previous year. See `docs/scenario/intent.md` |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
 | Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (currently the scenario). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Above the outputs, two buttons, **OpenTTD 15** (the default) and **OpenTTD 16**, choose the version the files are made for (see `docs/towns/spec.md`); choosing one keeps the menu open. Choosing heightmap or town JSON starts a run, shown in the generation panel (only one run at a time; starting another asks whether to cancel the current one). The heightmap's import instructions follow the version: OpenTTD 15 loads it clockwise with the map size swapped. The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
@@ -85,7 +86,7 @@ The selection state is the single source of truth. It holds:
 - the OpenTTD version the files are made for (15 or 16)
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice and the OpenTTD version are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&ottd=15` (`coastlines=accurate` turns accurate coastlines on; `ottd=16` makes files for OpenTTD 16). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice, the OpenTTD version and the start year are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&ottd=15&year=1950` (`coastlines=accurate` turns accurate coastlines on; `ottd=16` makes files for OpenTTD 16). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

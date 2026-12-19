@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isMapSize, MAP_SIZES } from '../state/mapSize'
   import { getSelection } from '../state/selection.svelte'
+  import { isStartYear, MAX_START_YEAR, MIN_START_YEAR } from '../state/startYear'
   import type { Place } from '../search/nominatim'
   import FeaturesMenu from './FeaturesMenu.svelte'
   import GenerateButton from './GenerateButton.svelte'
@@ -18,6 +19,13 @@
   function setHeight(value: string) {
     const n = Number(value)
     if (isMapSize(n)) selection.setDimensions(selection.width, n)
+  }
+
+  /** A year OpenTTD can't start in is put back to the current one. */
+  function setStartYear(input: HTMLInputElement) {
+    const n = input.valueAsNumber
+    if (isStartYear(n)) selection.setStartYear(n)
+    else input.value = String(selection.startYear)
   }
 </script>
 
@@ -60,6 +68,19 @@
       onchange={(e) => selection.setAccurateCoastlines(e.currentTarget.checked)}
     />
     Accurate coastlines
+  </label>
+
+  <label class="group" title="The year the scenario starts in. OpenTTD's default is 1950.">
+    Start year
+    <input
+      class="year"
+      type="number"
+      min={MIN_START_YEAR}
+      max={MAX_START_YEAR}
+      step="1"
+      value={selection.startYear}
+      onchange={(e) => setStartYear(e.currentTarget)}
+    />
   </label>
 
   <label class="group">
@@ -108,6 +129,10 @@
     float: left;
     padding: 0;
     margin-right: 0.15rem;
+  }
+
+  .year {
+    width: 5.5em;
   }
 
   .unit {

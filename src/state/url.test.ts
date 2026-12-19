@@ -5,6 +5,7 @@ import {
   decodeBox,
   decodeCoastlines,
   decodeOpenTTD,
+  decodeStartYear,
   decodeFeatures,
   decodeSelection,
   decodeSize,
@@ -19,6 +20,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   features: defaultFeatures(),
   accurateCoastlines: false,
   openttd: 15,
+  startYear: 1950,
   ...overrides,
 })
 
@@ -79,6 +81,24 @@ describe('decodeOpenTTD', () => {
     expect(params.get('ottd')).toBe('16')
     expect(decodeSelection(params).openttd).toBe(16)
     expect(decodeSelection(new URLSearchParams('')).openttd).toBeUndefined()
+  })
+})
+
+describe('decodeStartYear', () => {
+  it("reads whole years in OpenTTD's range and ignores anything else", () => {
+    expect(decodeStartYear('1950')).toBe(1950)
+    expect(decodeStartYear('0')).toBe(0)
+    expect(decodeStartYear('5000000')).toBe(5000000)
+    for (const v of ['5000001', '-1', '1950.5', '19x', '', null]) {
+      expect(decodeStartYear(v)).toBeUndefined()
+    }
+  })
+
+  it('round-trips through the URL', () => {
+    const params = encodeSelection(snapshot({ startYear: 1925 }))
+    expect(params.get('year')).toBe('1925')
+    expect(decodeSelection(params).startYear).toBe(1925)
+    expect(decodeSelection(new URLSearchParams('')).startYear).toBeUndefined()
   })
 })
 

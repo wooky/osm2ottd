@@ -18,6 +18,7 @@ const request: GenerateRequest = {
   features: { towns: {} },
   accurateCoastlines: true,
   openttd: 16,
+  startYear: 1950,
 }
 const grid = mapGrid(request)
 

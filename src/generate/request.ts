@@ -34,6 +34,8 @@ export interface GenerateRequest {
    * for 15 (whose counter-clockwise town placement is broken), counter clockwise for 16.
    */
   openttd: OpenTTDVersion
+  /** The year a scenario starts in (OpenTTD's `starting_year`). Only the scenario uses it. */
+  startYear: number
 }
 
 /** Why a request can't be made yet, or null if it can. */
@@ -61,5 +63,6 @@ export function buildGenerateRequest(s: SelectionSnapshot): GenerateRequest {
     features,
     accurateCoastlines: s.accurateCoastlines,
     openttd: s.openttd,
+    startYear: s.startYear,
   }
 }

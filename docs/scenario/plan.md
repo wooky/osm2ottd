@@ -1,0 +1,223 @@
+# Scenario Plan
+
+This is the order for building what [spec.md](spec.md) describes: **Generate scenario**, one `.scn` file with the box's terrain, real towns, major roads, water and forests, written in OpenTTD's savegame format in the browser. Each phase ends with something that can be checked: tests for the pure stages, then a file that OpenTTD loads.
+
+## Approach
+
+- **Load in OpenTTD early and often.** Everything the spec says about the savegame comes from reading OpenTTD's source. A wrong bit in a tile or a wrong field type in a table only shows when OpenTTD loads the file. So the writer comes first, with a set of small hand-made test maps, and every later phase ends by loading its output in OpenTTD.
+- **Check loading without a person where possible.** The stock OpenTTD build (the Steam install, reachable from WSL; no patched build) can load a file with no window: `openttd -v null:ticks=N -s null -m null -x -c <config> -g <file>` loads the scenario as a game, runs `N` ticks and quits (`video/null_v.cpp`). With a throwaway config and debug output, a dev script can tell whether a file loads and survives some game time. Phase 3 finds out what it reports; looking at the map stays a job for a person.
+- **Reuse the other outputs.** The terrain is the heightmap pipeline's; the towns are the town pipeline's up to its chosen towns; the downloads use the same Overpass pieces, counts, retries and busy handling; the run, the worker, the panel and the samples tool already exist. Code moves into a shared place when the scenario needs it, not before.
+- **Keep stages pure.** Rasterising lines and areas, levelling heights, choosing houses, routing detours and encoding chunks are plain TypeScript on typed arrays, tested in Vitest with synthetic maps. Only the source adapters touch the network.
+- **One map model.** The build works on one set of per-tile arrays (corner heights, tile kind, owner, town, road pieces, and so on) that every step reads and writes, and that the writer turns into OpenTTD's eleven map arrays at the end. Steps only see each other through it.
+- **Make determinism structural.** Every random choice is a hash of the tile index and a fixed salt. Every ordering has a full tie-break ending in an OSM id. Compression uses `fflate` (pure JavaScript), not the browser's `CompressionStream`, whose output can differ between browsers.
+
+## Stack
+
+| Concern | Choice |
+|---|---|
+| Worker | A third Vite module worker, `scenario/worker.ts`, one per run like the others |
+| Savegame | Own writer: gamma code, `CH_RIFF` and `CH_TABLE` chunks, big-endian numbers. No library exists for it |
+| Compression | `fflate`'s streaming `Zlib`, fed chunk by chunk, already a dependency |
+| OSM roads, water, forests | Overpass JSON with `out body geom` (tags, node ids for junctions, and geometry), parsed with `JSON.parse` |
+| Routing (detours) | Own A* on the tile grid with a binary heap. No library needed |
+| Load checks | A dev script that runs the installed OpenTTD headless on generated files |
+| Tests | Vitest with synthetic maps, plus a small savegame reader written for the tests, so the writer's output can be read back and compared |
+
+No new dependencies.
+
+Suggested source layout:
+
+```
+src/
+  scenario/
+    savegame/
+      gamma.ts       OpenTTD's gamma code
+      table.ts       CH_TABLE headers and records from a field list
+      writer.ts      container, chunk order, streaming zlib
+      reader.ts      test-only reader: container, chunks, tables, map arrays
+    map.ts          the map model: per-tile arrays, corner heights, slopes
+    tiles.ts        each tile kind to OpenTTD's type and m1–m8 (the spec's table)
+    chunks.ts       MAPS and map arrays, DATE, PATS, CITY, NGRF, GSDT, VIEW
+    terrain.ts      heights from the heightmap image, sea and shore, void edges, height limit
+    raster.ts       lines to 4-connected tile paths, areas to tiles (even-odd)
+    water.ts        lakes, rivers, levelling
+    roads.ts        road lines, junctions, dual carriageways, parallel roads, slopes, ownership
+    crossings.ts    bridges and tunnels
+    detours.ts      A* routing for detours
+    houses.ts       the house table, choosing houses, multi-tile houses
+    towns.ts        town streets by scale, town centres, town records
+    forests.ts      trees
+    sources/overpass.ts  ScenarioSource: roads, streets, water, forests, counts
+    pipeline.ts     runs the stages, reports progress, honours an AbortSignal
+    protocol.ts     worker messages
+    worker.ts       Web Worker entry
+    tuning.ts       every tuning constant
+  generate/
+    ScenarioResult.svelte  the scenario's result panel
+dev/
+  scenarios/        hand-made test maps and the headless load check
+```
+
+## Phases
+
+### 1. Frontend parameters
+
+The settings the spec adds, end to end in the frontend, before any scenario code:
+
+- **Start year:** `startYear` in the selection store, the URL (`year=`, default 1950) and `GenerateRequest`, with OpenTTD's limits (0 to 5,000,000); a number input **Start year** in the config bar.
+- **Feature texts:** Water's description says "Lakes and rivers" (the sea is always there, from the terrain); Major roads' says main roads are primary and up.
+- **Generate scenario** stays "coming soon" until Phase 11 turns it on.
+- Update the frontend spec's configuration and URL sections, and `CLAUDE.md`.
+
+**Done when** check, lint and tests pass, and a URL with `year=1925` restores the year.
+
+**Status (December 2026):** the start year is built (`src/state/startYear.ts`; the selection, URL, request and config bar; tests for each). The feature texts are still to change.
+
+### 2. Savegame writer
+
+In `scenario/savegame/`, `map.ts`, `tiles.ts` and `chunks.ts`:
+
+- `gamma(n)`, `CH_RIFF` chunks, `CH_TABLE` headers (field names, type bytes, nested structs and lists) and records, the container header (`OTTZ`, version 362) and the closing 0, written through `fflate`'s streaming `Zlib` into a list of `Uint8Array` parts.
+- The map model, and `tiles.ts`: every tile kind in the spec's table (grass, trees, sea, shore, river, road, house, bridge head, tunnel end, void) to OpenTTD's type and m1–m8, including "bridge above" bits and multi-tile houses.
+- `chunks.ts`: `MAPS` and the eleven map arrays, `DATE` (days from a year, both dates), `PATS` (the five settings), `CITY` (the spec's field list and `DoCreateTown`'s values), empty `NGRF` and `GSDT`, `VIEW`.
+- `reader.ts`, for tests only: reads the container, decompresses, splits chunks, parses table headers and records, and returns the map arrays.
+- Tests: gamma at every length boundary; a table with every field type, read back; each tile kind's bytes against values worked out by hand from 15.3's `*_map.h`; `DATE` for 1950, 2000 and year 0 against OpenTTD's `DateAtStartOfYear`; the chunk order; two writes of the same map are identical.
+- **Test maps** (`dev/scenarios/`, made by a script from the writer):
+  1. 64 × 64, flat grass at height 1, void edges, no towns: the smallest file.
+  2. The same with one town: a crossroads, a few houses of each size, a church.
+  3. Every tile kind: sea and shore around an island, a lake and a stepped river, trees, a road over a bridge across the river, a road through a tunnel, roads on every slope the spec allows.
+
+**Done when** the tests pass and the three test maps are written.
+
+### 3. Verify in OpenTTD
+
+This phase writes no product code. Write the answers into the spec as they are found.
+
+- **Headless load check:** whether the Steam build, run from WSL as in the Approach, loads a file and quits by itself, what it prints or logs when loading fails, and how to keep it from touching the player's own config and saves. If it works, `dev/scenarios/check.sh` (or a Node script) runs it on a file and reports pass or fail.
+- **The test maps in OpenTTD 15.3:** each loads without errors in the Scenario Editor and with Play Scenario (test map 1, with no towns, should be refused by Play Scenario and open in the editor). Then, by hand:
+  - the orientation: the box's north edge is the top-right edge on screen;
+  - every tile kind looks right: shore drawn correctly, the river flows, the bridge and tunnel can be driven, the houses are whole;
+  - the town: its name, population as expected, the Expand button grows it along its roads, and in a game it grows by itself;
+  - nothing floods in the first game year;
+  - the settings: temperate, the start year shown in the editor and used by Play Scenario, `map_height_limit` allowing terraforming; no NewGRFs and no GameScript even when the player has some configured;
+  - the camera starts at the map's centre.
+- **OpenTTD 16:** the same files load in 16.0-beta5 or later, if the player has it installed.
+- **Overpass:** the water query's size on the Utrecht box (the server was busy when the spec was written), the roads query with `out body geom` (node ids make it larger than the spec's `out tags geom` figures), and how much of a large box's road download the main roads are.
+
+**Done when** each item above is confirmed or the spec is changed to match what was found.
+
+### 4. Terrain
+
+In `scenario/terrain.ts`:
+
+- Heights from the heightmap step's image and recommended `H`: `importHeights` and `fixSlopes` from `heightmap/heights.ts`, counter clockwise, straight into the map model's corner heights.
+- Corner-height helpers on the map model: a tile's slope and lowest corner, and `lowerTo(tile corners, height)` that lowers corners and then restores the "at most 1 between neighbours" rule by lowering, as `FixSlopes` does, but only around what changed.
+- Sea and shore as `ConvertGroundTilesIntoWaterTiles` does; the void ring; `map_height_limit`.
+- Tests: the import against the heightmap step's own simulation; lowering a pit keeps every step at most 1; each slope kind at height 0 becomes sea, shore or stays land as the spec says; no flat land is left at height 0 next to sea or the edge.
+- A dev script writes a terrain-only scenario for each sample region (the samples tool already downloads their elevation).
+
+**Done when** the tests pass and the terrain-only sample scenarios load in OpenTTD (headless) and look like their heightmaps.
+
+### 5. Water
+
+In `scenario/raster.ts` and `water.ts`, and `ScenarioSource.water`:
+
+- `raster.ts`: a line to a 4-connected tile path in the line's direction (a diagonal step becomes two tiles, always turning the same way for determinism); areas to tiles by tile centre, with the even-odd rule over all member ways (moved from `towns/landuse.ts`, which then uses it).
+- Lakes: connected groups, the shore level, setting the lake tiles, lowering the land around.
+- Rivers: lines from ways joined at their ends, the length filter, levels along the flow, inclined tiles only on straight stretches, wide river areas taking the nearest line's level.
+- Source: the water query per piece, parsed into areas and lines.
+- Tests: a lake in a bowl, a lake whose elevation data dips, a river down a valley (every tile flat or inclined along the flow, never rising), a river with a bend at a step, a short river dropped, a river ending in a lake and in the sea.
+
+**Done when** the tests pass and the samples' water (the Dutch rivers and lakes, the Inn valley in the Alps box) loads in OpenTTD and looks right.
+
+### 6. Roads
+
+In `scenario/roads.ts`, and `ScenarioSource.roads`:
+
+- Road lines from ways, with junctions only at shared node ids or where a way ends on another's tile; road pieces per tile.
+- Dual carriageways: pairing by `ref` or `name` within 2 tiles for 80% of the length, dropping one half, moving its junctions, dropping slip roads that lead nowhere.
+- Parallel roads: moving or dropping the less important one.
+- Slopes: OpenTTD's road and slope table (`_invalid_tileh_slopes_road`) as data, levelling a tile whose pieces don't fit.
+- Ownership: town or nobody, nearest town by Manhattan distance with the lower index winning ties.
+- Source: main roads (and secondary with the option) per piece, with node ids and the tags the spec lists.
+- Tests: two crossing ways with and without a shared node, a motorway as two carriageways with slip roads, two streets one tile apart, every slope against the table, road ownership at a town's edge.
+
+**Done when** the tests pass and the samples' main roads load in OpenTTD and connect the towns.
+
+### 7. Bridges, tunnels and detours
+
+In `scenario/crossings.ts` and `detours.ts`:
+
+- Bridges over water, over roads that aren't joined, and where OSM has `bridge=*`: OpenTTD's rules (straight, heads, clearance, length), the bridge type by start year and length, levelling a head, clearing nothing that can't stand under a bridge.
+- Tunnels where OSM has `tunnel=*`: OpenTTD's rules; otherwise road over the hill.
+- Detours: A* from the last good tile to the first good one, over tiles a road can use, with bridges and tunnels as moves; costs from `tuning.ts`; no length limit; roads that can't connect are counted.
+- Tests: a river crossing with heads at the same height and at different heights, a crossing too long for any bridge, a lake that forces a detour round it, an island with no way across, a real tunnel that fits and one that doesn't, the bridge type in 1920, 1950 and 2020.
+
+**Done when** the tests pass, and on the samples every main road crossing water is a bridge or a detour, with the counts in the samples report.
+
+### 8. Towns
+
+In `scenario/houses.ts` and `towns.ts`, and `ScenarioSource.streets`:
+
+- The temperate house table from `table/town_land.h` (ids, sizes, years, populations, zones, church and stadium flags), as data, with a test that checks a few rows against the source.
+- Choosing houses per tile by density and start year, one church and one stadium per town, 2 × 2 and 1 × 2 houses where they fit, steep tiles left empty.
+- Town streets: the classes the tile size allows, downloaded only around the chosen towns, built as roads owned by the town.
+- Town centres with a road on or next to them, town records with the spec's values, the city flag, the names from the town pipeline.
+- Tests: house candidates in 1920, 1950 and 1990 for each density; one church per town; a 2 × 2 house next to a road and on uneven ground; the street classes at 156, 39 and 20 m tiles; a town with no roads gets one at its centre.
+
+**Done when** the tests pass, and the sample scenarios' towns load in OpenTTD with their names, look like their real towns at each map size, and grow in a game.
+
+### 9. Forests
+
+In `scenario/forests.ts`, and `ScenarioSource.forests`:
+
+- Forest areas to tree tiles on free land, the tree count and type by hash.
+- Tests: a forest across a road and a river, trees under a bridge (none), a forest smaller than a tile.
+
+**Done when** the tests pass and the samples' forests load in OpenTTD.
+
+### 10. Pipeline and worker
+
+In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
+
+- `generateScenario(request, deps)`: the spec's pipeline: the heightmap pipeline's terrain, one survey of places and counts for every download, the size question, the downloads piece by piece, the towns, the build in the spec's order, and the write. Progress for each stage, cancel through an `AbortSignal`.
+- The size check: bytes per element for each feature from Phase 3's measurements, one question for everything, with the town JSON's lighter choices when buildings are most of it.
+- Memory: the map model and OpenTTD's arrays at 4096 × 4096, measured; if it doesn't fit, the arrays are written row band by row band.
+- `workerRun.ts` starts the scenario worker for scenario runs.
+- Tests: the pipeline with fake sources, each feature on and off, cancel during each stage, a box with no towns (the "add a town before playing" note), deterministic output.
+- The samples tool writes a `.scn` for each region and size, with the scenario's counts in its report.
+
+**Done when** the tests pass, `npm run samples` writes scenarios that load in OpenTTD (headless) at 256, 1024 and 2048 tiles, and a 4096 × 4096 scenario builds in Node within the memory a browser tab has.
+
+### 11. Panel and turning it on
+
+- **Generate scenario** is supported: it starts a scenario run, with no feature required.
+- `GeneratePanel.svelte`: the scenario's stage labels and the large-download question.
+- `ScenarioResult.svelte`: towns (the ten largest with their scenario populations), houses, road tiles, bridges, tunnels, detours and roads that couldn't connect, the file name with **Download again**, the import instructions, the "no towns" note, and the attribution.
+- Update the frontend spec (the Generate menu), `CLAUDE.md`, and the spec where the build differed.
+
+**Done when** check, lint and tests pass, and a scenario generated in the browser (`npm run dev`) for each sample region opens in OpenTTD's Scenario Editor.
+
+### 12. Tune and check end to end
+
+- Tune the constants in `tuning.ts` on the sample regions at 256, 1024 and 2048 tiles: the street class limits, the river length filter, the dual-carriageway rule, the parallel-road rule, detour costs, tree counts.
+- Check by hand in OpenTTD 15 and 16, on each sample:
+  - towns look like the real ones, are where they should be, and grow in a game;
+  - road vehicles can drive between neighbouring towns;
+  - rivers and lakes are where they are, and nothing floods;
+  - the scenario keeps running for a few game years without errors.
+- Time and memory in Chrome and Firefox for 1024, 2048 and 4096 tiles.
+
+**Done when** the samples pass these checks, and the spec's open questions that this phase can answer are answered.
+
+## Deferred
+
+- **Industries,** once the frontend spec's open question about them is settled.
+- **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
+- **Climates other than temperate.**
+
+## Open questions that affect this plan
+
+- **Headless load check:** if the Steam build can't run headless from WSL, or doesn't say why a load failed, every load check in Phases 3 to 12 is done by hand in the game, and the phases take longer.
+- **Wide rivers that fall** (spec): Phase 5 builds the simple case first (one level per stretch between straight steps) and leaves the rest to Phase 12.
+- **Very large maps** (spec): Phase 10 decides between writing in row bands and warning about 4096 × 4096.

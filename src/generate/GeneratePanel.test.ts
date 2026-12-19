@@ -20,6 +20,7 @@ const request: GenerateRequest = {
   features: {},
   accurateCoastlines: false,
   openttd: 16,
+  startYear: 1950,
 }
 
 function setup() {
