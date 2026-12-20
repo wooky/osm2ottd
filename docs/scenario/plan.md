@@ -209,6 +209,24 @@ In `scenario/crossings.ts` and `detours.ts`:
 
 **Done when** the tests pass, and on the samples every main road crossing water is a bridge or a detour, with the counts in the samples report.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `scenario/bridges.ts`: OpenTTD's limits (64 middle tiles for bridges and tunnels, clearance of 12), the original bridge table as data and `bridgeType` (the fastest type available in the start year for the length), the head slopes a bridge accepts, what may stand under a bridge, and `fitTunnel` (walks from an inclined entrance to the first tile back at its height).
+- `scenario/detours.ts`: `findDetour`, A* over (tile, direction, went straight) with steps, turns, slopes and leaving the real route priced from `tuning.ts`, and bridges as moves (only where the next tile can't take a road or is a road, heads at the same height, flat or inclined towards the bridge or levellable over grass alone). No length limit; a state cap guards against runaway searches.
+- `scenario/crossings.ts` `buildRoadNetwork`, after `planRoads`:
+  - tunnels where a `tunnel=*` way's portal is on its first or last 3 tiles and the other end is on the way, with the road going straight in and out;
+  - crossings without a junction (`roadCrossings`'s tiles where the two lines run along different axes): the line that goes over is the `bridge=*` one, then the higher `layer`, then the more important;
+  - ways that meet end to end with nothing else at the tile joined into one line (`chainLines`), so OSM bridge ways over rivers sit inside a line;
+  - each line's problem stretches (tiles a road can't use, and crossings it goes over), close ones merged, rerouted from 2 tiles before to 2 tiles after. A stretch at a line's end cuts the line there; a crossing that can't be bridged is joined; anything else with no path splits the line and counts as unconnected. Every tile of a crossed road is penalised so the detour bridges it instead of joining it beside the crossing;
+  - `fitRoads` (split out of `placeRoads`, with bridge heads and tunnel ends protected from levelling), and up to 3 rounds: unfit tiles are blocked and the lines rerouted again;
+  - writing roads, bridge heads with their type, the "bridge above" bits and tunnel ends.
+- Tests: `crossings.test.ts` (bridge types in 1920, 1950 and 2020, a river bridge with heads at the same height and with banks that differ, a band too wide for any bridge, a lake that forces a detour, an island, a tunnel that fits, one whose portal is a tile in from the way's end, one that doesn't fit, a street bridging a main road, a shared node making a junction, a crossing joined where no bridge fits, an OSM bridge way joined with its roads, lines kept apart where a third meets them).
+- **Samples:** Utrecht 1024: 17,063 road tiles, 67 bridges (7 over roads), 314 detours, 19 crossings joined of 3,532, 5 unconnected, 1,282 line ends cut (most in polders, which are sea without Accurate coastlines), 2,487 levelled, 2 unfit, 3.4 s. Innsbruck 1024: 20 bridges, 37 detours, 0 unconnected, 22 ends cut, 762 levelled, 0 unfit. Innsbruck 256: 306 ends cut out of 1,940 lines. Neither region gets a tunnel: its tunnel ways are short or diagonal, and their ends lie on flat tiles.
+- **For tuning (Phase 12):**
+  - Few crossings get bridged (7 of 3,532 in Utrecht 1024) because most "crossings" are lines that share tiles at a shallow angle; only those running along different axes are bridged.
+  - At 256, valley roads share tiles with the rivers beside them and are cut back, and junctions that land on water split the network. Moving roads or rivers aside by a tile would keep them.
+  - Tunnels need a portal on an inclined tile; at coarse scales levelling a portal into the slope could create more.
+
 ### 8. Towns
 
 In `scenario/houses.ts` and `towns.ts`, and `ScenarioSource.streets`:
@@ -266,7 +284,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

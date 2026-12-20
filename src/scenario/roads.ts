@@ -525,37 +525,42 @@ export function roadCrossings(lines: readonly RoadLine[]): number[] {
   return out.sort((a, b) => a - b)
 }
 
+/** The roads' pieces per tile after fitting them to their slopes. */
+export interface FittedRoads {
+  /** Road pieces by tile, for the tiles that can take them. */
+  roads: Map<number, number>
+  /** Road tiles whose slope doesn't take their pieces and that couldn't be levelled. */
+  unfit: Set<number>
+  levelled: number
+  /** Road tiles left out because they are on water. */
+  onWater: number
+}
+
 /**
- * Builds the lines' roads: every tile a road can use gets its pieces (a dead end on a slope is
- * made straight where only that fits), a tile whose slope doesn't take its pieces is levelled
- * if that changes no water or other road, and owners are set as the spec says.
+ * Fits the lines' roads to the land: every tile a road can use gets its pieces (a dead end on a
+ * slope is made straight where only that fits), and a tile whose slope doesn't take its pieces is
+ * levelled if that changes no water, house or `protect`ed tile. Tiles in `skip` (bridge heads and
+ * tunnel ends) get no road pieces. Changes heights only.
  */
-export function placeRoads(
+export function fitRoads(
   map: ScenarioMap,
   lines: readonly RoadLine[],
-  options: PlaceRoadsOptions,
-): RoadStats {
-  const stats: RoadStats = {
-    roadTiles: 0,
-    crossings: roadCrossings(lines).length,
-    onWater: 0,
-    levelled: 0,
-    unfit: 0,
-  }
-  const pieces = linePieces(map, lines)
-  const roads = new Map<number, number>()
-  for (const [t, bits] of pieces) {
-    if (!bits) continue
+  skip: ReadonlySet<number> = new Set(),
+  protect: ReadonlySet<number> = skip,
+): FittedRoads {
+  const fitted: FittedRoads = { roads: new Map(), unfit: new Set(), levelled: 0, onWater: 0 }
+  const { roads, unfit } = fitted
+  for (const [t, bits] of linePieces(map, lines)) {
+    if (!bits || skip.has(t)) continue
     if (buildable(map, t)) roads.set(t, bits)
-    else if (map.tileClass(t) === TileClass.water) stats.onWater++
+    else if (map.tileClass(t) === TileClass.water) fitted.onWater++
   }
 
-  // Fit to slopes; levelling a tile can change its neighbours' slopes, so check them again.
+  // Levelling a tile can change its neighbours' slopes, so they are checked again.
   const queue = [...roads.keys()].sort((a, b) => a - b)
   const queued = new Set(queue)
-  const unfit = new Set<number>()
-  while (queue.length) {
-    const t = queue.shift()!
+  for (let q = 0; q < queue.length; q++) {
+    const t = queue[q]
     queued.delete(t)
     const bits = roads.get(t)!
     const { slope, z } = map.slope(t % map.sizeX, Math.floor(t / map.sizeX))
@@ -569,12 +574,12 @@ export function placeRoads(
     }
     const corners = map.corners(t % map.sizeX, Math.floor(t / map.sizeX))
     const changes = map.lowerCornersDryRun(corners, z)
-    if (!levellingIsSafe(map, t, changes, roads)) {
+    if (!levellingIsSafe(map, t, changes, roads, protect)) {
       unfit.add(t)
       continue
     }
     map.lowerCorners(corners, z)
-    stats.levelled++
+    fitted.levelled++
     unfit.delete(t)
     for (const c of changes) {
       for (const n of tilesAroundCorner(map, c)) {
@@ -585,20 +590,52 @@ export function placeRoads(
       }
     }
   }
-  stats.unfit = unfit.size
+  return fitted
+}
 
-  for (const [t, bits] of roads) {
-    if (unfit.has(t)) continue
-    const town = options.townTiles?.[t] ?? 0
-    setRoad(map, t, {
-      bits,
-      owner: town ? Owner.town : Owner.none,
-      town: town ? town - 1 : nearestTown(map, t, options.towns),
-      roadside: town ? Roadside.paved : Roadside.grass,
-    })
-    stats.roadTiles++
+/** The owner, town and verge of a road (or bridge or tunnel) on tile `t`, as the spec says. */
+export function roadOwner(
+  map: ScenarioMap,
+  t: number,
+  options: PlaceRoadsOptions,
+): { owner: Owner; town: number; roadside: Roadside } {
+  const town = options.townTiles?.[t] ?? 0
+  return {
+    owner: town ? Owner.town : Owner.none,
+    town: town ? town - 1 : nearestTown(map, t, options.towns),
+    roadside: town ? Roadside.paved : Roadside.grass,
   }
-  return stats
+}
+
+/** Writes the fitted roads (all but the unfit tiles) onto the map. Returns the road tiles. */
+export function writeRoads(
+  map: ScenarioMap,
+  fitted: FittedRoads,
+  options: PlaceRoadsOptions,
+): number {
+  let written = 0
+  for (const [t, bits] of fitted.roads) {
+    if (fitted.unfit.has(t)) continue
+    setRoad(map, t, { bits, ...roadOwner(map, t, options) })
+    written++
+  }
+  return written
+}
+
+/** Fits and writes the lines' roads, with no bridges, tunnels or detours. */
+export function placeRoads(
+  map: ScenarioMap,
+  lines: readonly RoadLine[],
+  options: PlaceRoadsOptions,
+): RoadStats {
+  const fitted = fitRoads(map, lines)
+  return {
+    roadTiles: writeRoads(map, fitted, options),
+    crossings: roadCrossings(lines).length,
+    onWater: fitted.onWater,
+    levelled: fitted.levelled,
+    unfit: fitted.unfit.size,
+  }
 }
 
 function isSinglePiece(bits: number): boolean {
@@ -624,17 +661,19 @@ function tilesAroundCorner(map: ScenarioMap, c: number): number[] {
 }
 
 /**
- * Levelling may lower corners of grass, trees and road tiles only: never of water, houses, void
- * or bridges and tunnels.
+ * Levelling may lower corners of grass, trees and road tiles only: never of water, houses, void,
+ * bridges and tunnels, or the `protect`ed tiles (planned bridge heads and tunnel ends).
  */
 function levellingIsSafe(
   map: ScenarioMap,
   tile: number,
   changes: readonly number[],
   roads: Map<number, number>,
+  protect: ReadonlySet<number>,
 ): boolean {
   for (const c of changes) {
     for (const n of tilesAroundCorner(map, c)) {
+      if (protect.has(n)) return false
       if (n === tile || roads.has(n)) continue
       const cls = map.tileClass(n)
       if (cls !== TileClass.clear && cls !== TileClass.trees) return false

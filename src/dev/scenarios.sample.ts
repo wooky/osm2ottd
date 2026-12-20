@@ -24,7 +24,8 @@ import { createScenarioSource, scenarioPieces } from '../scenario/sources/overpa
 import { seaAndShore, terrainMap } from '../scenario/terrain'
 import { setVoidEdges } from '../scenario/tiles'
 import { RoadCollector } from '../scenario/roadInput'
-import { placeRoads, planRoads } from '../scenario/roads'
+import { buildRoadNetwork } from '../scenario/crossings'
+import { roadCrossings, planRoads } from '../scenario/roads'
 import { buildWater, waterSlope } from '../scenario/water'
 import { WaterCollector } from '../scenario/waterInput'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
@@ -144,7 +145,9 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         ),
       )
       const plan = planRoads(map, roads.lines())
-      const placed = placeRoads(map, plan.lines, { towns: [] })
+      const crossings = roadCrossings(plan.lines).length
+      const net = buildRoadNetwork(map, plan.lines, { towns: [], startYear: 1950 })
+      const placed = net.stats
       const roadTime = performance.now() - tr
       setVoidEdges(map)
       expect(map.heightsValid()).toBe(true)
@@ -179,7 +182,9 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
         `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
-          `${placed.crossings} crossings without a junction, ${placed.onWater} tiles on water, ` +
+          `${crossings} crossings without a junction (${placed.roadBridges} bridged, ${placed.joinedCrossings} joined), ` +
+          `${placed.bridges} bridges, ${placed.tunnels} tunnels, ${placed.detours} detours (${placed.detourTiles} net tiles), ${placed.endsCut} ends cut, ` +
+          `${placed.unconnected} unconnected, ` +
           `${placed.levelled} levelled, ${placed.unfit} unfit; dual-carriageway halves dropped ${plan.stats.dualHalves} ` +
           `(${plan.stats.reconnected} junctions moved), dead slip roads ${plan.stats.deadLinks}, ` +
           `parallel stretches moved ${plan.stats.parallelMoved} and dropped ${plan.stats.parallelDropped}; ` +

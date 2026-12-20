@@ -21,3 +21,25 @@ export const RECONNECT_RADIUS = 4
 export const PARALLEL_MIN_TILES = 3
 /** Most passes over the roads to move parallel stretches apart. */
 export const PARALLEL_MAX_PASSES = 5
+
+/** Detour costs, per tile: an ordinary tile, and a tile that already has a road. */
+export const DETOUR_STEP = 1
+export const DETOUR_ON_ROAD = 0.5
+/** Extra for a tile that isn't flat, and for a turn. */
+export const DETOUR_SLOPE = 0.5
+export const DETOUR_TURN = 0.2
+/** Extra per tile for each tile of distance from the straight line between the detour's ends. */
+export const DETOUR_OFF_ROUTE = 0.2
+/** A bridge costs this, plus this per tile it spans (its far head included). */
+export const DETOUR_BRIDGE_BASE = 3
+export const DETOUR_BRIDGE_PER_TILE = 1.5
+/** Joining a crossing, where a bridge over the other road would be better, costs this extra. */
+export const DETOUR_JOIN_CROSSING = 15
+/** The most search states one detour may look at before it gives up (no path is counted). */
+export const MAX_DETOUR_STATES = 300_000
+/** Good tiles kept before and after a problem, so a bridge can start and end straight. */
+export const DETOUR_MARGIN = 2
+/** Rounds of fitting the roads to their slopes and detouring round what wouldn't fit. */
+export const DETOUR_ROUNDS = 3
+/** How many tiles from either end of a `tunnel=*` way its portal is looked for. */
+export const TUNNEL_PORTAL_TILES = 3

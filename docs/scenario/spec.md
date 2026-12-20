@@ -146,19 +146,21 @@ Roads fit nearly every slope, with the foundations OpenTTD adds by itself (`buil
 
 ### Bridges and tunnels
 
-- **Where:** a road gets a bridge where it crosses water (sea, a lake or a river), another road it doesn't join, or a gap its OSM way marks as a bridge (`bridge=*`). It gets a tunnel where its OSM way is a tunnel (`tunnel=*`). osm2ottd doesn't add tunnels the real road doesn't have: roads can climb any hill.
-- **Only where OpenTTD can build them** (`tunnelbridge_cmd.cpp`):
+- **Where:** a road gets a bridge where it crosses water (sea, a lake or a river) or another road it doesn't join. Which road goes over another is decided by `bridge=*`, then `layer`, then the more important road. A `bridge=*` way over land is drawn as road on the ground, since roads can climb any slope. A road gets a tunnel where its OSM way is a tunnel (`tunnel=*`); the portal is looked for on the way's first and last 3 tiles, as a way's end rarely falls exactly where OpenTTD needs one. osm2ottd doesn't add tunnels the real road doesn't have: roads can climb any hill. At 100 m or more per tile tunnels rarely fit, because tunnel ways are short or diagonal and their ends lie on flat tiles.
+- **Ways joined first:** ways that meet end to end where no other way touches the tile, such as a road and the bridge way that carries it over a river, become one line, so the river is in the middle of a line and gets bridged rather than cutting both ways back to the bank.
   - **Bridges:** straight along X or Y; both heads on land, at the same height, each flat or on the slope rising towards the bridge; every tile underneath no higher than the heads and at most 12 levels below the deck (`max_bridge_height`); at most 64 middle tiles (`max_bridge_length`) and within the bridge type's own range; no other bridge crossing it. Trees and houses can't stand under a bridge. A head tile may be levelled, as for roads, to make it fit.
   - **Tunnels:** straight; both ends on the inclined slope facing into the hill, at the same height; at most 64 tiles in between (`max_tunnel_length`); not crossing another tunnel at the same height; neither end on water.
 - **Bridge type:** the fastest type available in the start year (`table/bridge_land.h`) whose length range fits. From 1930 on that is the girder bridge for up to 2 middle tiles, the fastest cantilever bridge for 3–9 and the fastest steel suspension bridge beyond; the tubular bridges appear from 1995, 2005 and 2010. Before 1930 only the wooden, concrete and concrete suspension bridges exist.
-- **Real bridge or tunnel that doesn't fit:** a bridge over land becomes ordinary road on the ground; a tunnel becomes road over the hill. Only crossings of water and of other roads need something else: a detour.
+- **Real tunnel that doesn't fit:** it becomes road over the hill. Only crossings of water and of other roads need something else: a bridge or a detour.
 
 ### Detours
 
 Where a road can't be built as drawn (water no bridge can cross, a slope that can't be levelled, a house in the way), it takes a detour, **as long as it needs to be**: getting road vehicles through matters more than following the real route.
 
-- The detour is the cheapest path from the last good tile before the problem to the first good tile after it, over tiles a road can use, allowing bridges and tunnels where they fit. Its cost prefers staying close to the real route, using existing roads, and flat tiles (weights: tuning).
-- There is no limit on its length. If no path exists at all (an island, a lake with no bridgeable point), the road stops at the problem and the result panel counts it.
+- The detour is the cheapest path from a good tile up to 2 tiles before the problem to one up to 2 tiles after it, over tiles a road can use, allowing bridges where they fit (a bridge may start only where the next tile can't take a road, or is a road). Its cost prefers staying close to the real route, flat tiles and few turns, and it costs extra to step onto any tile of a road it should cross rather than join (weights: tuning). Bridge heads that need levelling are levelled as soon as the detour is chosen.
+- There is no limit on its length. If no path exists at all (an island, a lake with no bridgeable point), the road stops on both sides of the problem and the result panel counts it. A crossing of another road that no bridge can take becomes a junction instead.
+- A road whose end lies on the problem (it ends in a lake, say, or runs along a river on the same tiles) just stops before it; these are counted too.
+- Tiles still unfit after levelling are blocked and the detours are searched again, up to 3 rounds.
 
 ## Towns
 
