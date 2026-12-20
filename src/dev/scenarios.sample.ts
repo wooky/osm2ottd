@@ -6,7 +6,8 @@
  * For each sample region and map size it runs the heightmap pipeline from Node, as the scenario
  * does (counter clockwise, so as for OpenTTD 16), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
- * (heights, sea and shore), lakes and rivers, main roads, and the void edges. Downloads are cached in
+ * (heights, sea and shore), lakes and rivers, towns with their streets and houses, main roads,
+ * and the void edges. Downloads are cached in
  * `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -27,6 +28,17 @@ import { RoadCollector } from '../scenario/roadInput'
 import { buildRoadNetwork } from '../scenario/crossings'
 import { roadCrossings, planRoads } from '../scenario/roads'
 import { buildWater, waterSlope } from '../scenario/water'
+import {
+  buildHouses,
+  placeTownCentres,
+  streetBoxes,
+  streetClasses,
+  tileMetres,
+  townArea,
+  townInputs,
+} from '../scenario/towns'
+import { findTowns } from '../towns/pipeline'
+import { createTownSource } from '../towns/sources/overpass'
 import { WaterCollector } from '../scenario/waterInput'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
 import { unproject } from '../geo/mercator'
@@ -64,9 +76,11 @@ function preview(map: ScenarioMap): Uint8Array {
       pixels[r * map.sizeX + c] =
         cls === TileClass.water
           ? 30
-          : cls === TileClass.road
+          : cls === TileClass.road || cls === TileClass.tunnelBridge
             ? 255
-            : 90 + Math.round((map.height[i] / top) * 110)
+            : cls === TileClass.house
+              ? 0
+              : 90 + Math.round((map.height[i] / top) * 110)
     }
   }
   return encodeGreyscalePng(pixels, map.sizeX, map.sizeY)
@@ -88,7 +102,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         bounds: regionBounds(region),
         projection: 'EPSG:3857',
         map: { width: size, height: size },
-        features: {},
+        features: { towns: { includeVillages: false, englishNames: false } },
         accurateCoastlines: false,
         openttd: 16, // counter clockwise, as the scenario is built
         startYear: 1950,
@@ -137,6 +151,16 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       )
       const waterTime = performance.now() - tw
 
+      const tt = performance.now()
+      const found = await retry('towns', () =>
+        findTowns(request, {
+          source: createTownSource({ deps: cachedDeps }),
+          chooseLarge: async () => 'buildings',
+        }),
+      )
+      const area = townArea(map, grid, found)
+      const townTime = performance.now() - tt
+
       const tr = performance.now()
       const roads = new RoadCollector(grid)
       await retry('roads', () =>
@@ -144,11 +168,44 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           roads.addWays(w),
         ),
       )
+      const mainWays = roads.size
+      const metres = tileMetres(grid)
+      const classes = streetClasses(metres)
+      const boxes = streetBoxes(map, grid, area)
+      await retry('streets', () =>
+        createScenarioSource({ deps: cachedDeps }).fetchStreets(boxes, classes, (w) =>
+          roads.addWays(w, (t) => area.streets[t] > 0),
+        ),
+      )
       const plan = planRoads(map, roads.lines())
       const crossings = roadCrossings(plan.lines).length
-      const net = buildRoadNetwork(map, plan.lines, { towns: [], startYear: 1950 })
+      const net = buildRoadNetwork(map, plan.lines, {
+        towns: area.centres.map((xy) => ({ xy })),
+        townTiles: area.streets,
+        startYear: 1950,
+      })
       const placed = net.stats
       const roadTime = performance.now() - tr
+
+      const th = performance.now()
+      const centres = placeTownCentres(map, area)
+      const houses = buildHouses(map, area, 1950)
+      const towns = townInputs(found.towns, area, houses)
+      const houseTime = performance.now() - th
+      let townTiles = 0
+      let houseTiles = 0
+      for (let i = 0; i < map.size; i++) {
+        if (area.town[i]) townTiles++
+        if (map.tileClass(i) === TileClass.house) houseTiles++
+      }
+      const sum = (f: (h: (typeof houses)[number]) => number) =>
+        houses.reduce((a, h) => a + f(h), 0)
+      const biggest = found.towns
+        .map((t, k) => ({ name: t.name, target: t.population, built: houses[k].population }))
+        .sort((a, b) => b.built - a.built)
+        .slice(0, 5)
+        .map((t) => `${t.name} ${t.built} (JSON ${t.target})`)
+        .join(', ')
       setVoidEdges(map)
       expect(map.heightsValid()).toBe(true)
       for (let i = 0; i < map.size; i++) {
@@ -158,7 +215,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       }
 
       const file = concatParts(
-        writeSavegame(scenarioChunks(map, { startYear: 1950, towns: [], seed: 1 })),
+        writeSavegame(scenarioChunks(map, { startYear: 1950, towns, seed: 1 })),
       )
       readSavegame(file)
       const name = `${size}.scn`
@@ -181,6 +238,14 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           `${water.lakes} lakes (${water.lakeTiles} tiles), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
+        `  - towns: ${found.towns.length} (${found.dropped} places dropped, sized from ${found.sizing}); ` +
+          `${townTiles} town tiles, ${houseTiles} house tiles, ${sum((h) => h.houses)} houses, ` +
+          `population ${sum((h) => h.population)}; ${towns.filter((t) => t.hasChurch).length} churches, ` +
+          `${towns.filter((t) => t.hasStadium).length} stadiums; centres moved ${centres.moved}, ` +
+          `roads added ${centres.roadsAdded}; largest: ${biggest}; ` +
+          `${(townTime / 1000).toFixed(1)} s + houses ${(houseTime / 1000).toFixed(1)} s`,
+        `  - streets: ${metres.toFixed(0)} m tiles, classes ${classes.join(', ')}; ${boxes.length} town boxes, ` +
+          `${roads.size - mainWays} more ways`,
         `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
           `${crossings} crossings without a junction (${placed.roadBridges} bridged, ${placed.joinedCrossings} joined), ` +
           `${placed.bridges} bridges, ${placed.tunnels} tunnels, ${placed.detours} detours (${placed.detourTiles} net tiles), ${placed.endsCut} ends cut, ` +

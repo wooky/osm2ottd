@@ -7,6 +7,7 @@ import {
   createScenarioSource,
   scenarioPieces,
   roadsQuery,
+  streetsQuery,
   WATER_AREA_BATCH,
   waterAreasQuery,
   waterQuery,
@@ -121,5 +122,27 @@ describe('roads', () => {
     await createScenarioSource({ deps }).fetchRoads(scenarioPieces(grid), true, onWays)
     expect(queries).toHaveLength(1)
     expect(onWays).toHaveBeenCalledWith([{ type: 'way', id: 1, tags: { highway: 'primary' } }])
+  })
+})
+
+describe('streets', () => {
+  const box = (west: number) => ({ south: 52, west, north: 52.1, east: west + 0.1 })
+
+  it('asks for each town box’s streets of the given classes in one query', () => {
+    expect(streetsQuery([box(5), box(6)], ['primary', 'residential'])).toBe(
+      '[out:json][timeout:180];(' +
+        'way["highway"~"^(primary|residential)(_link)?$"](52,5,52.1,5.1);' +
+        'way["highway"~"^(primary|residential)(_link)?$"](52,6,52.1,6.1);' +
+        ');out body geom;',
+    )
+  })
+
+  it('downloads the boxes in batches', async () => {
+    const { deps, queries } = overpass(() => json({ elements: [] }))
+    const boxes = Array.from({ length: 30 }, (_, k) => box(5 + k * 0.1))
+    const onPiece = vi.fn()
+    await createScenarioSource({ deps }).fetchStreets(boxes, ['primary'], () => {}, { onPiece })
+    expect(queries).toHaveLength(2) // 25 and 5
+    expect(onPiece).toHaveBeenLastCalledWith(2, 2)
   })
 })

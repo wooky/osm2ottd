@@ -1,6 +1,6 @@
 /**
- * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water and
- * main roads.
+ * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water, main
+ * roads and town streets.
  *
  * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
  * piece's river lines with their geometry and the bounding boxes of its water areas in one
@@ -19,6 +19,7 @@ import {
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
 import type { OverpassRoadWay } from '../roadInput'
+import { STREET_BOX_BATCH } from '../tuning'
 import type { OverpassWaterWay } from '../waterInput'
 
 export const OSM_ATTRIBUTION =
@@ -30,6 +31,8 @@ const ROAD_SOURCE = 'Road data'
 
 /** Largest piece, in degrees on each side, as for the town data. */
 export const PIECE_DEGREES = 0.5
+const STREET_SOURCE = 'Street data'
+
 /** Water areas whose geometry is asked for in one request. */
 export const WATER_AREA_BATCH = 500
 
@@ -55,6 +58,12 @@ export function waterQuery(piece: QueryBox): string {
 /** The main roads' `highway=*` values, with `secondary` when asked for; `_link` roads too. */
 export function mainRoadClasses(includeSecondary: boolean): string {
   return includeSecondary ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary'
+}
+
+/** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
+export function streetsQuery(boxes: readonly QueryBox[], classes: readonly string[]): string {
+  const way = `way["highway"~"^(${classes.join('|')})(_link)?$"]`
+  return `[out:json][timeout:180];(${boxes.map((b) => `${way}${bbox(b)};`).join('')});out body geom;`
 }
 
 /** A piece's main roads with their nodes and geometry. */
@@ -125,6 +134,13 @@ export interface ScenarioSource {
     onWays: (ways: OverpassRoadWay[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
+  /** Town streets of `classes` in the towns' boxes, `STREET_BOX_BATCH` boxes a request. */
+  fetchStreets(
+    boxes: readonly QueryBox[],
+    classes: readonly string[],
+    onWays: (ways: OverpassRoadWay[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
 }
 
 export function createScenarioSource(
@@ -187,6 +203,19 @@ export function createScenarioSource(
         )
         onWays(json.elements ?? [])
         onPiece?.(p + 1, pieces.length)
+      }
+    },
+
+    async fetchStreets(boxes, classes, onWays, { onPiece, signal } = {}) {
+      const batches = Math.ceil(boxes.length / STREET_BOX_BATCH)
+      for (let b = 0; b < batches; b++) {
+        const batch = boxes.slice(b * STREET_BOX_BATCH, (b + 1) * STREET_BOX_BATCH)
+        const json = await overpassJson<{ elements?: OverpassRoadWay[]; remark?: string }>(
+          streetsQuery(batch, classes),
+          request(STREET_SOURCE, signal),
+        )
+        onWays(json.elements ?? [])
+        onPiece?.(b + 1, batches)
       }
     },
   }

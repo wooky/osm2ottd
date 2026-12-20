@@ -145,4 +145,24 @@ describe('RoadCollector', () => {
     expect(roads.size).toBe(1)
     expect(roads.lines()).toHaveLength(1)
   })
+
+  it('draws a town street only inside its town’s tiles, unless it also came in whole', () => {
+    const roads = new RoadCollector(grid)
+    const street = way(
+      7,
+      [
+        [10.5, 5.5],
+        [20.5, 5.5],
+      ],
+      { highway: 'residential' },
+    )
+    const inTown = (t: number) => t !== tile(15, 5)
+    roads.addWays([street], inTown)
+    const lines = roads.lines()
+    expect(lines.map((l) => l.tiles.length)).toEqual([5, 5]) // cut at column 15
+    expect(lines[0].tiles[4]).toBe(tile(14, 5))
+    roads.addWays([street]) // the same way, now as a main road: whole
+    roads.addWays([street], inTown) // and stays whole
+    expect(roads.lines().map((l) => l.tiles.length)).toEqual([11])
+  })
 })

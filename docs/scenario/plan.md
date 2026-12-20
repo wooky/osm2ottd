@@ -239,6 +239,23 @@ In `scenario/houses.ts` and `towns.ts`, and `ScenarioSource.streets`:
 
 **Done when** the tests pass, and the sample scenarios' towns load in OpenTTD with their names, look like their real towns at each map size, and grow in a game.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `towns/choose.ts` `chooseTowns` also returns each cell's town (`owners`: the place its population counts for, a dropped place's cells going to the town that took its population); `towns/pipeline.ts` `findTowns` is the pipeline up to the chosen towns, returning them with the cells' densities and owners, and `generateTowns` writes the JSON from it.
+- `scenario/houses.ts`: the 31 temperate houses of `_original_house_specs`, generated from OpenTTD 15.3's `table/town_land.h` (id, name, years, population, size, zones, church, stadium), `DENSITY_ZONE` (houses 1, flats 3, centre 4) and `houseCandidates(zone, year)`.
+- `scenario/towns.ts`:
+  - `townArea`: per tile, the town, its density and its street area (town tiles plus `STREET_MARGIN` 2, nearest town first), and each town's centre tile;
+  - `tileMetres` and `streetClasses` (main roads always, secondary from 150 m, tertiary from 100 m, unclassified, residential and living streets from 35 m), and `streetBoxes`, each town's area as a query box;
+  - `placeTownCentres`: `GrowTown`'s 13 tiles (`GROW_TOWN_TILES`), moving the centre to the nearest road in the town's area, or putting a one-tile road down;
+  - `buildHouses`: tile by tile, candidates by the tile's hash with equal chances, failed ones (church or stadium already there, a large house that doesn't fit) dropped and the next tried; large houses where all tiles are free tiles of the same town and density with the same highest corner, trying each placement that covers the tile as `CheckTownBuild2x2House` does;
+  - `townInputs`: the `CITY` records (Phase 2's `townRecord`) from the towns, centres and houses.
+- `scenario/roadInput.ts`: `wayLines` takes a `keep` test, and `RoadCollector.addWays` a per-way one, so town streets stop at their town's area while ways also downloaded as main roads stay whole. `sources/overpass.ts` `fetchStreets`/`streetsQuery`: the towns' boxes, `STREET_BOX_BATCH` (25) a request.
+- Tests: `houses.test.ts` (rows against the source, candidates in 1920, 1950 and 1990 for each density, the spec's 1950 lists), `towns.test.ts` (street classes at 156, 39 and 20 m, a 40 km box at 256 tiles measuring 156 m, the town area and its margin, street boxes, `GrowTown`'s tiles, a centre kept, moved and given a road, on water too, every free town tile built with one church and one stadium per town, large houses on terraced ground, steep and bridged tiles left empty, a 1920 town), the owners in `choose.test.ts`, `findTowns` in `pipeline.test.ts`, street clipping in `roadInput.test.ts`, the street query in `sources/overpass.test.ts`.
+- **Samples** (with towns sized from buildings, start year 1950): Utrecht 1024 (39 m tiles, secondary and tertiary streets: 8,145 more ways): 26 towns, 107,530 town tiles, 84,613 houses, population 2.28 million (Amersfoort 271,768 against the JSON's 224,004; Utrecht 256,383 against 234,012), 26 churches and 26 stadiums, 9 centres moved; 29,813 road tiles and 101 bridges. Innsbruck 1024: 4 towns, 7,229 houses, Innsbruck 228,526 (JSON 255,702). At 256 (156 m tiles, main roads only) most centres move to a main road (24 of 26 in Utrecht). The previews show the towns where they are on the map, with their streets. Building the houses takes under 0.2 s.
+- **For later phases:**
+  - The street download at 156 m tiles brings nothing the main roads didn't; Phase 10 can skip it when Major roads is on.
+  - Town streets add to the lines cut at water (Utrecht 1024: 2,057, up from 1,282).
+
 ### 9. Forests
 
 In `scenario/forests.ts`, and `ScenarioSource.forests`:
@@ -284,7 +301,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

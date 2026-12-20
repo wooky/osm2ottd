@@ -55,6 +55,18 @@ export interface TownsResult {
   attribution: string[]
 }
 
+/** The chosen towns with the land they were sized from, for building them into a scenario. */
+export interface FoundTowns {
+  /** In founding order, largest first. */
+  towns: Town[]
+  dropped: number
+  sizing: TownSizing
+  /** Per grid cell, its density (`classifyTiles`); undefined when sized from places only. */
+  tiles?: Uint8Array
+  /** Per grid cell, the index in `towns` of the town whose land it is, or -1. */
+  owners?: Int32Array
+}
+
 function cancelled(): FetchError {
   return new FetchError('The run was cancelled.', 'aborted', '')
 }
@@ -63,6 +75,24 @@ export async function generateTowns(
   request: GenerateRequest,
   deps: TownDeps,
 ): Promise<TownsResult> {
+  const grid = mapGrid(request)
+  const found = await findTowns(request, deps)
+  deps.onProgress?.({ stage: 'write', done: 0, total: 1 })
+  const json = found.towns.length ? townsJson(found.towns, grid, request.openttd) : ''
+  deps.onProgress?.({ stage: 'write', done: 1, total: 1 })
+  return {
+    kind: 'towns',
+    json,
+    fileName: townsFileName(grid, request.openttd),
+    towns: found.towns,
+    dropped: found.dropped,
+    sizing: found.sizing,
+    attribution: [deps.source.attribution],
+  }
+}
+
+/** The town pipeline up to its chosen towns: places, the size check, land, choosing. */
+export async function findTowns(request: GenerateRequest, deps: TownDeps): Promise<FoundTowns> {
   const { signal, source } = deps
   const progress = (stage: TownStage, done: number, total: number) =>
     deps.onProgress?.({ stage, done, total })
@@ -73,8 +103,6 @@ export async function generateTowns(
   const includeVillages = options.includeVillages ?? false
   const englishNames = options.englishNames ?? false
   const grid = mapGrid(request)
-  const fileName = townsFileName(grid, request.openttd)
-  const attribution = [source.attribution]
 
   // Places and the size check, in one request for a small box (see `TownSource.survey`).
   const pieces = townPieces(grid)
@@ -86,17 +114,7 @@ export async function generateTowns(
   check()
   const places = parsePlaces(survey.places, grid, { includeVillages, englishNames })
   const estimate = survey.estimate
-  if (places.length === 0 || !estimate) {
-    return {
-      kind: 'towns',
-      json: '',
-      fileName,
-      towns: [],
-      dropped: 0,
-      sizing: 'places',
-      attribution,
-    }
-  }
+  if (places.length === 0 || !estimate) return { towns: [], dropped: 0, sizing: 'places' }
 
   let sizing: TownSizing = 'buildings'
   if (needsConfirmation(estimate)) {
@@ -134,13 +152,7 @@ export async function generateTowns(
 
   // Towns.
   progress('towns', 0, 1)
-  const { towns, dropped } = chooseTowns(places, tiles, grid)
+  const { towns, dropped, owners } = chooseTowns(places, tiles, grid)
   progress('towns', 1, 1)
-
-  // Write.
-  progress('write', 0, 1)
-  const json = townsJson(towns, grid, request.openttd)
-  progress('write', 1, 1)
-
-  return { kind: 'towns', json, fileName, towns, dropped, sizing, attribution }
+  return { towns, dropped, sizing, tiles, owners }
 }

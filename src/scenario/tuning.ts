@@ -43,3 +43,15 @@ export const DETOUR_MARGIN = 2
 export const DETOUR_ROUNDS = 3
 /** How many tiles from either end of a `tunnel=*` way its portal is looked for. */
 export const TUNNEL_PORTAL_TILES = 3
+
+/** Town streets beyond the town's own tiles: how far they are downloaded and built. */
+export const STREET_MARGIN = 2
+/**
+ * Each street class is used from this tile side down, in metres at the box's middle row; main
+ * roads are always used (docs/scenario/spec.md, "Town streets").
+ */
+export const SECONDARY_STREET_METRES = 150
+export const TERTIARY_STREET_METRES = 100
+export const MINOR_STREET_METRES = 35
+/** Town boxes asked for in one street query. */
+export const STREET_BOX_BATCH = 25

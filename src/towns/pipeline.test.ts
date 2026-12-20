@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { GenerateRequest } from '../generate/request'
-import { generateTowns, type TownDeps, type TownProgress } from './pipeline'
+import { findTowns, generateTowns, type TownDeps, type TownProgress } from './pipeline'
 import type { OverpassLandUse } from './landuse'
 import type { OverpassPlaceElement } from './places'
 import type { CountedPiece, TownEstimate, TownSource } from './sources/overpass'
@@ -206,5 +206,24 @@ describe('generateTowns', () => {
     const y = async (openttd: 15 | 16) =>
       JSON.parse((await generateTowns({ ...request, openttd }, deps(source()).deps)).json)[0].y
     expect(await y(15)).toBeCloseTo((await y(16)) + 1 / 63, 6)
+  })
+})
+
+describe('findTowns', () => {
+  it('hands over the towns with each cell’s density and town, for the scenario', async () => {
+    const r = await findTowns(request, deps(source()).deps)
+    expect(r.towns.map((t) => t.name)).toEqual(['Utrecht', 'Zeist'])
+    expect(r.tiles).toHaveLength(64 * 64)
+    expect(r.owners).toHaveLength(64 * 64)
+    const owned = [...r.owners!].filter((o) => o === 0).length
+    expect(owned).toBe([...r.tiles!].filter((d) => d > 0).length) // Zeist has no tiles
+  })
+
+  it('has no land with places only', async () => {
+    const s = source({ estimate: large })
+    const r = await findTowns(request, deps(s, { chooseLarge: async () => 'places' }).deps)
+    expect(r.towns).toHaveLength(2)
+    expect(r.tiles).toBeUndefined()
+    expect(r.owners).toBeUndefined()
   })
 })

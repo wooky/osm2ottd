@@ -35,6 +35,12 @@ export interface ChosenTowns {
   towns: Town[]
   /** Places left out because they were too close to a larger town. */
   dropped: number
+  /**
+   * Per grid cell, the index in `towns` of the town whose land it is, or -1: a cell goes to the
+   * place its population counts for, and a dropped place's cells to the town that took its
+   * population. Undefined without town tiles (places only).
+   */
+  owners?: Int32Array
 }
 
 /**
@@ -48,7 +54,8 @@ export function chooseTowns(
 ): ChosenTowns {
   // Every tie-break below is the place's rank in this order, ending in the OSM id.
   const sorted = [...places].sort(comparePlaces)
-  const raw = tiles ? tilePopulations(sorted, tiles, grid) : new Float64Array(sorted.length)
+  const owned = tiles ? tilePopulations(sorted, tiles, grid) : undefined
+  const raw = owned?.raw ?? new Float64Array(sorted.length)
 
   const order = sorted.map((_, i) => i).sort((a, b) => raw[b] - raw[a] || a - b)
   const cols = sorted.map((p) => clamp(p.col, EDGE_TILES, grid.width - 1 - EDGE_TILES))
@@ -86,6 +93,7 @@ export function chooseTowns(
   // A dropped place's land is growing into its nearest kept town anyway. Ties go to the town
   // founded first.
   const total = Float64Array.from(raw)
+  const takenBy = new Int32Array(sorted.length).fill(-1)
   for (const i of dropped) {
     let best = -1
     for (const k of near(i)) {
@@ -97,6 +105,7 @@ export function chooseTowns(
         best = k
     }
     total[best] += raw[i]
+    takenBy[i] = best
   }
   kept.sort((a, b) => total[b] - total[a] || a - b)
 
@@ -112,7 +121,14 @@ export function chooseTowns(
       osm: `${p.osmType}/${p.osmId}`,
     }
   })
-  return { towns, dropped: dropped.length }
+  let owners: Int32Array | undefined
+  if (owned) {
+    const townOf = new Int32Array(sorted.length).fill(-1)
+    kept.forEach((i, n) => (townOf[i] = n))
+    for (const i of dropped) townOf[i] = townOf[takenBy[i]]
+    owners = owned.owner.map((p) => (p < 0 ? -1 : townOf[p]))
+  }
+  return { towns, dropped: dropped.length, owners }
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -121,10 +137,15 @@ function clamp(n: number, min: number, max: number): number {
 
 /**
  * Each place's population before the house share: the sum of its tiles' populations per house
- * tile. A tile goes to the nearest place in its cluster, measured between tile centres.
+ * tile, and each tile's place (or -1). A tile goes to the nearest place in its cluster, measured
+ * between tile centres.
  * `places` must be in tie-break order.
  */
-function tilePopulations(places: readonly Place[], tiles: Uint8Array, grid: MapGrid): Float64Array {
+function tilePopulations(
+  places: readonly Place[],
+  tiles: Uint8Array,
+  grid: MapGrid,
+): { raw: Float64Array; owner: Int32Array } {
   const { width, height } = grid
   const { labels, count } = clusters(tiles, width, height)
 
@@ -161,6 +182,7 @@ function tilePopulations(places: readonly Place[], tiles: Uint8Array, grid: MapG
   })
 
   const raw = new Float64Array(places.length)
+  const owners = new Int32Array(tiles.length).fill(-1)
   for (let row = 0, i = 0; row < height; row++) {
     for (let col = 0; col < width; col++, i++) {
       const label = labels[i]
@@ -168,9 +190,10 @@ function tilePopulations(places: readonly Place[], tiles: Uint8Array, grid: MapG
       const index = indexes[label]
       const owner = index ? index.nearest(col + 0.5, row + 0.5) : orphanOwner[label]
       if (owner >= 0) raw[owner] += POPULATION_PER_TILE[tiles[i]]
+      owners[i] = owner
     }
   }
-  return raw
+  return { raw, owner: owners }
 }
 
 /**

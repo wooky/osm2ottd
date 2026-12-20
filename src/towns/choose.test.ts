@@ -190,6 +190,21 @@ describe('chooseTowns', () => {
     ])
   })
 
+  it('gives each tile to its town, a dropped place’s tiles to the town that took it', () => {
+    const places = [place('A', 30, 30), place('B', 60, 30), place('C', 52, 30)]
+    const t = tiles(rect(30, 30, 31, 30))
+    tiles(rect(60, 30, 62, 30), HOUSES, t)
+    tiles(rect(50, 30, 53, 30), HOUSES, t)
+    tiles([[100, 100]], HOUSES, t) // no place within 20 tiles
+    const { towns, owners } = chooseTowns(places, t, grid)
+    expect(towns.map((x) => x.name)).toEqual(['C', 'A'])
+    const at = (col: number, row: number) => owners![row * SIZE + col]
+    expect([50, 53, 60, 62].map((c) => at(c, 30))).toEqual([0, 0, 0, 0])
+    expect([at(30, 30), at(31, 30)]).toEqual([1, 1])
+    expect([at(100, 100), at(40, 30)]).toEqual([-1, -1])
+    expect(chooseTowns(places, undefined, grid).owners).toBeUndefined()
+  })
+
   it('moves places near the edge inward, and spaces them by the moved positions', () => {
     const places = [
       place('NW', 0, 3),

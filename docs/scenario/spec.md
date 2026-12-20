@@ -177,7 +177,9 @@ On a coarse map a tile is bigger than a town's blocks, so only its main streets 
 | `tertiary` | 100 m |
 | `residential`, `unclassified`, `living_street` | 35 m |
 
-- Only the parts on the town's own tiles, and up to 2 tiles beyond, are downloaded and built. Main roads between towns are the Major roads feature's.
+- Only the parts on the town's own tiles, and up to 2 tiles beyond, are built; each town's streets are downloaded in its area's bounding box, up to 25 towns a request. A tile in the 2-tile margin belongs to the nearest town's area. Main roads between towns are the Major roads feature's; a main road also downloaded by that feature is built whole, not cut at the town's area.
+- Every road in a town's area, street or main road, is the town's (owner town, paved verge).
+- A town sized from places only has no tiles, so it gets no streets: only its centre road (see [Town records](#town-records)).
 - Service roads, tracks, paths and private roads are never used.
 - For scale: a 40 km box at 256 tiles has 156 m tiles (main roads only); at 1024 tiles, 39 m (secondary and tertiary too); at 2048 tiles, 20 m (all streets).
 
@@ -198,14 +200,14 @@ Every town tile that isn't road, water or under a bridge gets a house, as long a
 - **One church and one stadium per town,** as OpenTTD allows; the town's flags record that it has them.
 - **Larger houses:** a 2 × 2 house (stadium, shopping mall) or 1 × 2 house (hotel) is placed only where all its tiles are free town tiles of the same town and density, with the same highest corner (`CheckBuildHouseSameZ`), and its tiles follow OpenTTD's layout (the north tile has the base id, the others id + 1 to + 3); otherwise the tile picks a one-tile house.
 - **Finished:** every house is complete (construction stage 3) and new (age 0), as if founded in the Scenario Editor.
-- **Population:** OpenTTD counts it from the houses when it loads the file. In 1950 it comes out lower than the town JSON's targets (18, 70 and 150 per tile), since the large buildings those stand for don't exist yet; the result panel shows the scenario's own figures.
+- **Population:** OpenTTD counts it from the houses when it loads the file. In 1950 it comes out between 11% below and 45% above the town JSON's targets in the samples: an outskirts house holds about 19 people, against the JSON's 18 per tile times its house share of 0.6, while the large buildings the centre's 150 stand for don't exist yet. The result panel shows the scenario's own figures.
 
 ### Town records
 
 Each town gets a record (`CITY` chunk) set the way founding a town in the Scenario Editor sets it (`DoCreateTown`), so it behaves like any other town:
 
 - **Name:** the place's name (native or English, cut to 31 characters, duplicates numbered, as in the town JSON) as the town's custom name. The name generator fields are set to OpenTTD's English generator, which only matters if the custom name were removed.
-- **Centre** (`xy`): the place's tile. Town growth starts from a road on or right next to the centre (`GrowTown` looks at the centre and 12 tiles around it), so if there is none, the centre moves to the town's nearest road tile; a town with no roads at all gets a one-tile road on its centre.
+- **Centre** (`xy`): the place's tile. Town growth starts from a road on or right next to the centre (`GrowTown` looks at the centre and the 12 tiles it walks round it, all within 2 tiles), so if there is none, the centre moves to the nearest road in the town's area; a town with no roads at all gets a one-tile road on its centre, or on the nearest tile that can take one (grass or trees, not under a bridge, a straight piece fitting the slope).
 - **City:** `place=city` towns are cities (`larger_town`), which grow faster.
 - **Layout:** OpenTTD's default, "original". The grid layouts would fight a real street network.
 - **Everything else** as `DoCreateTown` sets it: ratings 500 (the initial value) for all 15 companies, no statues, no exclusivity (`0xFF`), no funding, `time_until_rebuild` 10, the growth rate and counter it starts with (`GetNormalGrowthRate` with no stations and the default growth speed, then `UpdateTownGrowCounter`; OpenTTD recomputes both every month), and an empty cargo history (the `supplied` list empty, `received` six zero entries). Population, house counts and the town's zones are recomputed by OpenTTD on load (`RebuildTownCaches`).

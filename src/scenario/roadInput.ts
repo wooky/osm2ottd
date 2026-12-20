@@ -59,8 +59,15 @@ export interface RoadLine {
 
 const yes = (v: string | undefined) => v !== undefined && v !== 'no'
 
-/** The road lines of a way: its path of tiles, cut into one line per stretch inside the map. */
-export function wayLines(way: OverpassRoadWay, grid: MapGrid): RoadLine[] {
+/**
+ * The road lines of a way: its path of tiles, cut into one line per stretch inside the map, and
+ * inside the tiles `keep` accepts when it is given (a town street stops at its town's area).
+ */
+export function wayLines(
+  way: OverpassRoadWay,
+  grid: MapGrid,
+  keep?: (tile: number) => boolean,
+): RoadLine[] {
   const tags = way.tags ?? {}
   const rank = roadRank(tags.highway)
   const points = way.geometry ?? []
@@ -85,6 +92,7 @@ export function wayLines(way: OverpassRoadWay, grid: MapGrid): RoadLine[] {
   const visit = (c: number, r: number, node?: number) => {
     if (!innerCell(grid, c, r)) return end()
     const tile = cellTile(width, c, r)
+    if (keep && !keep(tile)) return end()
     line ??= { ...base, tiles: [], nodes: new Map() }
     if (line.tiles[line.tiles.length - 1] !== tile) line.tiles.push(tile)
     if (node !== undefined) {
@@ -120,12 +128,23 @@ export function wayLines(way: OverpassRoadWay, grid: MapGrid): RoadLine[] {
 
 export class RoadCollector {
   private readonly ways = new Map<number, OverpassRoadWay>()
+  /** The ways drawn only inside some tiles (town streets), and which. */
+  private readonly kept = new Map<number, (tile: number) => boolean>()
 
   constructor(private readonly grid: MapGrid) {}
 
-  addWays(ways: readonly OverpassRoadWay[]): void {
+  /**
+   * Adds ways, drawn whole, or only inside the tiles `keep` accepts. A way added whole stays
+   * whole.
+   */
+  addWays(ways: readonly OverpassRoadWay[], keep?: (tile: number) => boolean): void {
     for (const w of ways) {
-      if (w.type === 'way' && roadRank(w.tags?.highway) !== undefined) this.ways.set(w.id, w)
+      if (w.type !== 'way' || roadRank(w.tags?.highway) === undefined) continue
+      const known = this.ways.has(w.id)
+      if (known && !this.kept.has(w.id)) continue
+      this.ways.set(w.id, w)
+      if (keep) this.kept.set(w.id, keep)
+      else this.kept.delete(w.id)
     }
   }
 
@@ -137,6 +156,6 @@ export class RoadCollector {
   lines(): RoadLine[] {
     return [...this.ways.values()]
       .sort((a, b) => a.id - b.id)
-      .flatMap((w) => wayLines(w, this.grid))
+      .flatMap((w) => wayLines(w, this.grid, this.kept.get(w.id)))
   }
 }

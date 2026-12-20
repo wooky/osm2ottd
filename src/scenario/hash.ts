@@ -15,4 +15,5 @@ export const Salt = {
   water: 1,
   trees: 2,
   houses: 3,
+  houseBits: 4,
 } as const
