@@ -213,6 +213,33 @@ export class ScenarioMap {
     return out
   }
 
+  /**
+   * The corners `lowerCorners(corners, height)` would lower, without lowering them, so a caller
+   * can check what a change would touch first. Each corner appears once.
+   */
+  lowerCornersDryRun(corners: Iterable<number>, height: number): number[] {
+    const lowered = new Map<number, number>()
+    const h = (c: number) => lowered.get(c) ?? this.height[c]
+    const queue: number[] = []
+    for (const c of corners) {
+      if (h(c) > height) {
+        lowered.set(c, height)
+        queue.push(c)
+      }
+    }
+    for (let k = 0; k < queue.length; k++) {
+      const c = queue[k]
+      const limit = h(c) + 1
+      for (const n of this.cornerNeighbours(c, c % this.sizeX)) {
+        if (h(n) > limit) {
+          lowered.set(n, limit)
+          queue.push(n)
+        }
+      }
+    }
+    return [...lowered.keys()]
+  }
+
   private lowerNeighbour(c: number, limit: number, changed: number[]): void {
     if (this.height[c] > limit) {
       this.height[c] = limit

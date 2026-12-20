@@ -6,6 +6,7 @@ import {
   atLeastATile,
   createScenarioSource,
   scenarioPieces,
+  roadsQuery,
   WATER_AREA_BATCH,
   waterAreasQuery,
   waterQuery,
@@ -100,5 +101,25 @@ describe('fetchWater', () => {
     expect(areas).toHaveBeenCalledTimes(2)
     expect(lines.mock.calls.map((c) => c[0].length)).toEqual([1, 0])
     expect(progress).toHaveBeenLastCalledWith(2, 2)
+  })
+})
+
+describe('roads', () => {
+  it('asks for main roads with their nodes, secondary roads when asked for', () => {
+    const piece = { south: 52, west: 5, north: 52.3, east: 5.5 }
+    expect(roadsQuery(piece, false)).toBe(
+      '[out:json][timeout:180];way["highway"~"^(motorway|trunk|primary)(_link)?$"](52,5,52.3,5.5);out body geom;',
+    )
+    expect(roadsQuery(piece, true)).toContain('motorway|trunk|primary|secondary')
+  })
+
+  it('hands over each piece’s ways', async () => {
+    const { deps, queries } = overpass(() =>
+      json({ elements: [{ type: 'way', id: 1, tags: { highway: 'primary' } }] }),
+    )
+    const onWays = vi.fn()
+    await createScenarioSource({ deps }).fetchRoads(scenarioPieces(grid), true, onWays)
+    expect(queries).toHaveLength(1)
+    expect(onWays).toHaveBeenCalledWith([{ type: 'way', id: 1, tags: { highway: 'primary' } }])
   })
 })

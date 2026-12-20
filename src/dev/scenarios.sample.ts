@@ -6,7 +6,7 @@
  * For each sample region and map size it runs the heightmap pipeline from Node, as the scenario
  * does (counter clockwise, so as for OpenTTD 16), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
- * (heights, sea and shore), lakes and rivers, and the void edges. Downloads are cached in
+ * (heights, sea and shore), lakes and rivers, main roads, and the void edges. Downloads are cached in
  * `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -16,12 +16,15 @@ import { generateHeightmap } from '../heightmap/pipeline'
 import { createOverpassSource } from '../heightmap/sources/overpass'
 import { createTerrariumSource } from '../heightmap/sources/terrarium'
 import { heightLimit, scenarioChunks } from '../scenario/chunks'
-import { TileClass } from '../scenario/map'
+import { ScenarioMap, TileClass } from '../scenario/map'
+import { encodeGreyscalePng } from '../heightmap/png'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
 import { createScenarioSource, scenarioPieces } from '../scenario/sources/overpass'
 import { seaAndShore, terrainMap } from '../scenario/terrain'
 import { setVoidEdges } from '../scenario/tiles'
+import { RoadCollector } from '../scenario/roadInput'
+import { placeRoads, planRoads } from '../scenario/roads'
 import { buildWater, waterSlope } from '../scenario/water'
 import { WaterCollector } from '../scenario/waterInput'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
@@ -30,9 +33,47 @@ import type { MapSize } from '../state/mapSize'
 import { cachedDeps, decodePng, REGIONS, regionBounds, ROOT, SIZES } from './sampleData'
 
 const OUT = `${ROOT}scenarios/`
+
+/**
+ * Runs a download, trying again a minute later when it fails (Overpass is often at capacity).
+ * What already downloaded is cached, so a retry resumes where it stopped.
+ */
+async function retry<T>(what: string, run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run()
+    } catch (e) {
+      if (attempt === 5) throw e
+      console.log(`${what} failed (${e instanceof Error ? e.message : e}); retrying in 60 s`)
+      await new Promise((resolve) => setTimeout(resolve, 60_000))
+    }
+  }
+}
+/**
+ * A greyscale picture of the map, north up as on the world map (pixel (c, r) is tile
+ * (W − 1 − c, r)): water dark, roads white, land shaded by height.
+ */
+function preview(map: ScenarioMap): Uint8Array {
+  const top = Math.max(1, map.maxHeight())
+  const pixels = new Uint8Array(map.size)
+  for (let r = 0; r < map.sizeY; r++) {
+    for (let c = 0; c < map.sizeX; c++) {
+      const i = map.index(map.sizeX - 1 - c, r)
+      const cls = map.tileClass(i)
+      pixels[r * map.sizeX + c] =
+        cls === TileClass.water
+          ? 30
+          : cls === TileClass.road
+            ? 255
+            : 90 + Math.round((map.height[i] / top) * 110)
+    }
+  }
+  return encodeGreyscalePng(pixels, map.sizeX, map.sizeY)
+}
+
 const pct = (n: number, total: number) => `${((100 * n) / Math.max(1, total)).toFixed(1)}%`
 
-it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
+it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
   const ids = process.env.SAMPLES?.split(',')
   const sizes = (process.env.SIZES?.split(',').map(Number) as MapSize[] | undefined) ?? SIZES
   const report: string[] = ['# Sample scenarios', '']
@@ -69,10 +110,11 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
       const grid = mapGrid(request)
       const collector = new WaterCollector(grid)
       const tw = performance.now()
-      const counts = await createScenarioSource({ deps: cachedDeps }).fetchWater(
-        grid,
-        scenarioPieces(grid),
-        { areas: (e) => collector.addAreas(e), lines: (w) => collector.addLines(w) },
+      const counts = await retry('water', () =>
+        createScenarioSource({ deps: cachedDeps }).fetchWater(grid, scenarioPieces(grid), {
+          areas: (e) => collector.addAreas(e),
+          lines: (w) => collector.addLines(w),
+        }),
       )
       const before = map.height.slice()
       const water = buildWater(map, collector.input())
@@ -93,6 +135,17 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
         ),
       )
       const waterTime = performance.now() - tw
+
+      const tr = performance.now()
+      const roads = new RoadCollector(grid)
+      await retry('roads', () =>
+        createScenarioSource({ deps: cachedDeps }).fetchRoads(scenarioPieces(grid), false, (w) =>
+          roads.addWays(w),
+        ),
+      )
+      const plan = planRoads(map, roads.lines())
+      const placed = placeRoads(map, plan.lines, { towns: [] })
+      const roadTime = performance.now() - tr
       setVoidEdges(map)
       expect(map.heightsValid()).toBe(true)
       for (let i = 0; i < map.size; i++) {
@@ -107,6 +160,7 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
       readSavegame(file)
       const name = `${size}.scn`
       writeFileSync(`${out}${name}`, file)
+      writeFileSync(`${out}${size}-preview.png`, preview(map))
 
       let sea = 0
       let shore = 0
@@ -124,6 +178,12 @@ it('sample scenarios', { timeout: 60 * 60 * 1000 }, async () => {
           `${water.lakes} lakes (${water.lakeTiles} tiles), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
+        `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
+          `${placed.crossings} crossings without a junction, ${placed.onWater} tiles on water, ` +
+          `${placed.levelled} levelled, ${placed.unfit} unfit; dual-carriageway halves dropped ${plan.stats.dualHalves} ` +
+          `(${plan.stats.reconnected} junctions moved), dead slip roads ${plan.stats.deadLinks}, ` +
+          `parallel stretches moved ${plan.stats.parallelMoved} and dropped ${plan.stats.parallelDropped}; ` +
+          `${(roadTime / 1000).toFixed(1)} s`,
       )
       console.log(`${region.id} ${size} done`)
     }

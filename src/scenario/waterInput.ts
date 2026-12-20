@@ -13,6 +13,7 @@ import {
   type OverpassPoint,
 } from '../geo/raster'
 import type { MapGrid } from '../heightmap/tiles'
+import { cellTile, innerCell } from './cells'
 import { NOT_LAKE_WATER } from './tuning'
 import type { WaterInput } from './water'
 
@@ -58,11 +59,10 @@ export class WaterCollector {
     this.riverArea = new Uint8Array(grid.width * grid.height)
   }
 
-  /** Map index of grid cell `cell` (`row * width + col`): tile (width − 1 − col, row). */
+  /** Map index of grid cell `cell` (`row * width + col`). */
   private tile(cell: number): number {
     const { width } = this.grid
-    const row = Math.floor(cell / width)
-    return row * width + (width - 1 - (cell % width))
+    return cellTile(width, cell % width, Math.floor(cell / width))
   }
 
   addAreas(elements: readonly OverpassAreaElement[]): void {
@@ -83,15 +83,15 @@ export class WaterCollector {
 
   /** The lines joined into chains, each as its tile paths inside the playable map. */
   lines(): number[][] {
-    const { width, height } = this.grid
+    const { width } = this.grid
     const paths: number[][] = []
     for (const chain of joinWays([...this.ways.values()])) {
       const points = chain.flatMap((w) => w.geometry ?? [])
       for (const line of geometryLines(points, this.grid)) {
         let path: number[] = []
         for (const [c, r] of lineCells(line, this.grid)) {
-          if (c >= 1 && r >= 1 && c <= width - 2 && r <= height - 2) {
-            path.push(this.tile(r * width + c))
+          if (innerCell(this.grid, c, r)) {
+            path.push(cellTile(width, c, r))
           } else if (path.length) {
             paths.push(path)
             path = []

@@ -185,6 +185,19 @@ In `scenario/roads.ts`, and `ScenarioSource.roads`:
 
 **Done when** the tests pass and the samples' main roads load in OpenTTD and connect the towns.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `scenario/roadInput.ts`: `wayLines` draws each way segment by segment with `lineCells`, so each OSM node's tile is known, cutting it at the void ring; `roadRank` (links just below their class); `RoadCollector` keeps each way once. `scenario/cells.ts` holds the cell-to-tile mapping that water and roads share.
+- `scenario/roads.ts`:
+  - `roadFitsSlope`: both halves of `_invalid_tileh_slopes_road` as data and `CheckRoadSlope`'s logic, steep slopes as their highest corner.
+  - `planRoads`: dual carriageways (carriageways by union-find over one-way lines joined end to start; opposite direction within 2 tiles for 80% of a line; the lower carriageway id stays; ends that met the dropped half get a path of up to 4 tiles to the half that stays), dead slip roads, parallel stretches (moved one tile out, or dropped with both ends joined to the other road), in passes until nothing changes.
+  - `placeRoads`: pieces ORed per tile; tiles on water left out and counted; a dead end that doesn't fit made straight; other unfit tiles levelled where `ScenarioMap.lowerCornersDryRun` (new) shows only grass, trees and roads would change, else left out and counted; owners and verges from the towns (Phase 8 passes them; nobody and the nearest town until then).
+  - `roadCrossings`: tiles two lines pass without a shared node and without either ending there, for Phase 7.
+- `sources/overpass.ts` `fetchRoads`: per piece, `out body geom`, with secondary roads when asked for.
+- Tests: `roads.test.ts` (the slope table's cases, junctions with and without a shared node, a way ending on another, a motorway's halves with a slip road moved and a dead one dropped, different refs kept apart, parallel streets moved and dropped, levelling, straightening, levelling refused next to water, stopping at water, ownership at a town's edge and ties), `roadInput.test.ts`, the road query in `sources/overpass.test.ts`.
+- **Samples** (Utrecht and Innsbruck at 256 and 1024, with a preview image `<size>-preview.png` per map; retries when Overpass is busy): Utrecht 1024 has 16,944 road tiles from 6,951 ways, 949 dual-carriageway halves dropped, 56 parallel stretches moved and 53 dropped, 2,531 tiles levelled, 55 left unfit, 3,532 crossings without a junction and 4,681 tiles on water (most in the polders, which are sea without Accurate coastlines). Innsbruck 1024: 6,536 road tiles, 289 halves dropped, 901 levelled, 1 unfit, 99 on water. The previews show single motorways with compact interchanges. Placing roads takes under 1 s.
+- **For Phase 7:** at coarse scales many of the "crossings" are roads that merge and share tiles before their shared node rather than real overpasses; Phase 7 should only bridge crossings at about right angles.
+
 ### 7. Bridges, tunnels and detours
 
 In `scenario/crossings.ts` and `detours.ts`:
@@ -253,7 +266,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

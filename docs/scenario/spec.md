@@ -128,10 +128,10 @@ With Major roads off and towns on, the towns still get their main roads inside t
 
 ### Drawing roads on the grid
 
-- **Lines:** each way becomes a 4-connected line of tiles along its course, like a river. Each tile gets the road pieces (`ROAD_NW`, `SW`, `SE`, `NE`) towards the tiles before and after it on the line.
+- **Lines:** each way becomes a 4-connected line of tiles along its course, like a river, cut at the void ring, with the tile of each of its OSM nodes. Each tile gets the road pieces (`ROAD_NW`, `SW`, `SE`, `NE`) towards the tiles before and after it on the line, ORed with those of every other line through it.
 - **Junctions:** two ways join only where they share an OSM node, or where one ends on the other's tile. Roads that only touch, or that cross without a shared node, aren't joined: one goes over the other on a bridge where one fits (see [Bridges and tunnels](#bridges-and-tunnels)); otherwise they are joined after all, since a junction is always playable.
-- **Dual carriageways:** a `oneway=yes` way that runs within 2 tiles of another road with the same `ref` (or `name`, when there is no `ref`) for most of its length (80%, tuning) is the other half of the same road. It is dropped, and its junctions are moved to the nearest tile of the half that stays (the one with the lower OSM id). Slip roads that then lead nowhere are dropped too.
-- **Parallel roads:** two roads running side by side on neighbouring tiles without joining look like a two-tile-wide road. Where a road would run beside another for 3 or more tiles (tuning), the less important one (town streets before main roads, then by class, then the shorter way) is moved one tile further out, or dropped there if it can't move.
+- **Dual carriageways:** one-way ways (not slip roads) with the same `ref` (or `name`, when there is no `ref`) that join end to start at a node form a carriageway, known by its lowest way id. A one-way line is half of a dual carriageway when most of its tiles (80%, tuning) have, within 2 tiles (tuning), a tile of another carriageway with the same `ref` running the other way. Of the two, the carriageway with the lower id stays and the other is dropped. A road whose end met the dropped half (a shared node, or its end on the dropped half's tiles) is extended along the shortest path, up to 4 tiles (tuning), to the half that stays. Slip roads (`_link`) with an end that then touches no other road are dropped, repeatedly; an end cut off at the map's edge counts as touching.
+- **Parallel roads:** two roads running side by side on neighbouring tiles without joining look like a two-tile-wide road. Where a road runs straight beside another, along the same axis and without sharing a node with it, for 3 or more tiles (tuning), the less important one (by class, town streets below main roads, then the shorter line, then the higher way id) moves that stretch one tile further out, keeping its two end tiles and stepping out and back at them. Where the tiles further out aren't free (water, another road, the edge), the stretch is dropped instead, and the road joins the other one at both ends of it.
 - **Ownership:** a road tile on a town's tiles belongs to that town (`OWNER_TOWN`, the town's index in m2), so the town treats it as its own when it grows. Roads outside towns belong to nobody (`OWNER_NONE`), with m2 holding the nearest town by Manhattan distance, ties going to the lower town index (OpenTTD doesn't recompute it on load), or no town (`0xFFFF`) when there are none. Roads keep a grass verge outside towns and pavement inside; the game changes verges itself as towns grow.
 
 ### Slopes
@@ -140,7 +140,9 @@ Roads fit nearly every slope, with the foundations OpenTTD adds by itself (`buil
 
 - A straight road may go up or down any slope along it, or across any non-steep slope.
 - On a slope, a turn, junction or dead end is allowed only with the pieces OpenTTD accepts for that slope (`_invalid_tileh_slopes_road`): for example, on a tile with one raised corner, only the two pieces touching that corner.
-- A road tile whose pieces its slope doesn't allow is **levelled** (its corners lowered to its lowest corner, keeping every height step at most 1). If levelling isn't possible without breaking a house, water or another road, the road takes a detour.
+- A steep slope counts as its highest corner raised alone, as `CheckRoadSlope` treats it.
+- A dead end whose single piece doesn't fit is made straight (both pieces of its axis) where that fits, as OpenTTD completes uphill roads.
+- Any other road tile whose pieces its slope doesn't allow is **levelled** (its corners lowered to its lowest corner, keeping every height step at most 1), and the road tiles around it are checked again. Levelling may lower the corners of grass, trees and other road tiles only; if it would change water, a house or a bridge, the tile is left out and the road takes a detour (Phase 7).
 
 ### Bridges and tunnels
 

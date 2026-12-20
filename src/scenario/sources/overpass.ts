@@ -1,5 +1,6 @@
 /**
- * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water.
+ * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water and
+ * main roads.
  *
  * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
  * piece's river lines with their geometry and the bounding boxes of its water areas in one
@@ -17,6 +18,7 @@ import {
   type QueryBox,
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
+import type { OverpassRoadWay } from '../roadInput'
 import type { OverpassWaterWay } from '../waterInput'
 
 export const OSM_ATTRIBUTION =
@@ -24,6 +26,7 @@ export const OSM_ATTRIBUTION =
 export const SCENARIO_BUSY_MESSAGE =
   'The OpenStreetMap data server is busy right now. Try again in a moment.'
 const WATER_SOURCE = 'Water data'
+const ROAD_SOURCE = 'Road data'
 
 /** Largest piece, in degrees on each side, as for the town data. */
 export const PIECE_DEGREES = 0.5
@@ -47,6 +50,17 @@ export function waterQuery(piece: QueryBox): string {
     `(${RIVER_LINES.replaceAll('{bbox}', b)});out body geom;` +
     `(${WATER_AREAS.replaceAll('{bbox}', b)});out ids bb;`
   )
+}
+
+/** The main roads' `highway=*` values, with `secondary` when asked for; `_link` roads too. */
+export function mainRoadClasses(includeSecondary: boolean): string {
+  return includeSecondary ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary'
+}
+
+/** A piece's main roads with their nodes and geometry. */
+export function roadsQuery(piece: QueryBox, includeSecondary: boolean): string {
+  const classes = mainRoadClasses(includeSecondary)
+  return `[out:json][timeout:180];way["highway"~"^(${classes})(_link)?$"]${bbox(piece)};out body geom;`
 }
 
 /** The geometry of the given ways and relations. */
@@ -104,6 +118,13 @@ export interface ScenarioSource {
     sink: WaterSink,
     opts?: PieceProgress,
   ): Promise<WaterCounts>
+  /** The box's main roads, and secondary roads if asked for, piece by piece. */
+  fetchRoads(
+    pieces: readonly QueryBox[],
+    includeSecondary: boolean,
+    onWays: (ways: OverpassRoadWay[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
 }
 
 export function createScenarioSource(
@@ -156,6 +177,17 @@ export function createScenarioSource(
         onPiece?.(p + 1, pieces.length)
       }
       return counts
+    },
+
+    async fetchRoads(pieces, includeSecondary, onWays, { onPiece, signal } = {}) {
+      for (let p = 0; p < pieces.length; p++) {
+        const json = await overpassJson<{ elements?: OverpassRoadWay[]; remark?: string }>(
+          roadsQuery(pieces[p], includeSecondary),
+          request(ROAD_SOURCE, signal),
+        )
+        onWays(json.elements ?? [])
+        onPiece?.(p + 1, pieces.length)
+      }
     },
   }
 }
