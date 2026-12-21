@@ -7,6 +7,7 @@
  * as OpenTTD does); the town survey and one size check for every download; the downloads, each into
  * its collector; the towns and their streets; the build in the spec's order; the write.
  */
+import { climateHouseSet } from './houses'
 import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
@@ -268,7 +269,7 @@ export async function generateScenario(
   })
   progress('build', 2, steps)
   placeTownCentres(map, area)
-  const houses = buildHouses(map, area, request.startYear)
+  const houses = buildHouses(map, area, request.startYear, climateHouseSet(request.climate))
   progress('build', 3, steps)
   const trees = forests ? plantForests(map, forestIn.mask) : null
   progress('build', 4, steps)

@@ -16,7 +16,7 @@ import { NOT_TOWN } from '../towns/tiles'
 import { cellTile, innerCell, tileCell } from './cells'
 import type { TownInput } from './chunks'
 import { Salt, tileHash } from './hash'
-import { DENSITY_ZONE, houseCandidates, type HouseType } from './houses'
+import { DENSITY_ZONE, houseCandidates, type HouseSet, type HouseType } from './houses'
 import { ScenarioMap, TileClass } from './map'
 import { roadFitsSlope } from './roads'
 import { Owner, placeHouse, RoadBits, Roadside, setRoad, type HouseSize } from './tiles'
@@ -297,12 +297,17 @@ function northTiles(size: HouseSize, x: number, y: number): [number, number][] {
 
 /**
  * A house on every free town tile (grass or trees, not under a bridge, not steep), chosen among
- * the houses OpenTTD would build in the zone its density stands for in `startYear`, with equal
+ * the houses of `set` OpenTTD would build in the zone its density stands for in `startYear`, with equal
  * chances by the tile's hash. A church and a stadium at most once per town; a multi-tile house only
  * where all its tiles are free tiles of the same town and density with the same highest corner
  * (`CheckBuildHouseSameZ`). Houses are finished and new.
  */
-export function buildHouses(map: ScenarioMap, area: TownArea, startYear: number): TownHouses[] {
+export function buildHouses(
+  map: ScenarioMap,
+  area: TownArea,
+  startYear: number,
+  set: HouseSet = 'temperate',
+): TownHouses[] {
   const out: TownHouses[] = area.centres.map(() => ({
     houses: 0,
     population: 0,
@@ -311,7 +316,7 @@ export function buildHouses(map: ScenarioMap, area: TownArea, startYear: number)
   }))
   const candidates = new Map<number, HouseType[]>()
   for (const zone of Object.values(DENSITY_ZONE)) {
-    candidates.set(zone, houseCandidates(zone, startYear))
+    candidates.set(zone, houseCandidates(zone, startYear, set))
   }
   const maxZ = (x: number, y: number) => Math.max(...map.corners(x, y).map((c) => map.height[c]))
   const free = (x: number, y: number, town: number, density: number) => {

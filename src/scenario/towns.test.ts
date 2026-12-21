@@ -65,14 +65,17 @@ function expectValidHouses(map: ScenarioMap) {
     const type = types.get(id)
     if (!type || type.size === '1x1') continue
     const [x, y] = [map.x(i), map.y(i)]
+    // As MakeTownHouse numbers them: +y first, then +x, then the far corner.
     const parts =
       type.size === '1x2'
         ? [[0, 1, 1]]
-        : [
-            [0, 1, 1],
-            [1, 0, 2],
-            [1, 1, 3],
-          ]
+        : type.size === '2x1'
+          ? [[1, 0, 1]]
+          : [
+              [0, 1, 1],
+              [1, 0, 2],
+              [1, 1, 3],
+            ]
     for (const [dx, dy, offset] of parts) {
       const j = map.index(x + dx, y + dy)
       expect(map.tileClass(j)).toBe(TileClass.house)
@@ -274,6 +277,34 @@ describe('buildHouses', () => {
       if (map.tileClass(i) === TileClass.house) {
         expect([3, 6, 20, 21, 22, 23, 24]).toContain(map.m8[i] & 0xfff)
       }
+    }
+  })
+
+  it('builds from the climate’s own houses', () => {
+    const types = new Map(HOUSE_TYPES.map((h) => [h.id, h]))
+    for (const set of ['toyland', 'tropic', 'arcticBelow'] as const) {
+      const map = terrain(() => 2)
+      const area = townArea(
+        map,
+        grid,
+        land(
+          [town('A', 30, 30)],
+          [
+            [0, 15, 15, 45, 45],
+            [0, 25, 25, 35, 35, CENTRE],
+          ],
+        ),
+      )
+      const houses = buildHouses(map, area, 1990, set)
+      expect(houses[0].houses).toBeGreaterThan(50)
+      for (let i = 0; i < map.size; i++) {
+        if (map.tileClass(i) !== TileClass.house) continue
+        const id = map.m8[i] & 0xfff
+        // A large house's other tiles follow its id; find the house it belongs to.
+        const base = [0, 1, 2, 3].map((d) => types.get(id - d)).find((h) => h && h.size !== '1x1')
+        expect((types.get(id) ?? base)!.sets).toContain(set)
+      }
+      expectValidHouses(map)
     }
   })
 })

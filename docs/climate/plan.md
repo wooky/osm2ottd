@@ -69,6 +69,14 @@ src/
 
 **Done when** the tests pass and the dev script finds no difference.
 
+**Status (December 2026):** done.
+
+- `houses.ts`: `HOUSE_TYPES` now holds the 94 houses a town can build in some climate, generated from `table/town_land.h` (15.0; the temperate rows are unchanged from the 15.3 table), each with `sets`. Left out: the other tiles of multi-tile houses, which have no size, including house 88 (the second tile of 87), which carries the sub-tropical flag but no size, so sub-tropical has 22 houses, not OpenTTD's 23. `HOUSE_SETS`, `HouseSet`, `climateHouseSet(climate)` (sub-arctic is below-snow until Phase 3); `houseCandidates(zone, year, set)`.
+- `towns.ts` `buildHouses(map, area, year, set)`, and the pipeline passes `climateHouseSet(request.climate)`.
+- `dev/houses.sample.ts`, `npm run houses`: parses `_original_house_specs` from `~/OpenTTD/src` (or `OPENTTD_SRC`) and compares every field; all 94 match.
+- **Found on the way:** the test helper that checks multi-tile houses treated 2 × 1 houses like 2 × 2. Temperate has none, so it never showed; sub-arctic and sub-tropical have them. The placement itself was right (`MakeTownHouse`: the second tile at +x).
+- Tests: the counts per set; rows from each climate; churches and stadiums per set (sub-arctic above the snow line and toyland have no stadium); the spec's people-per-tile table and type counts for 1950 and 1990; towns built only from the toyland, sub-tropical and sub-arctic sets, with valid multi-tile houses; a pipeline run in each climate whose every house is from its set, on the same heights as temperate.
+
 ### 3. Snow line, sub-arctic houses and town goals
 
 - `snowLine.ts`: `snowLine(map, coverage)`, the spec's [Snow line](spec.md#snow-line): the height histogram of every tile's north corner, the goal, the scan from 255 down with ties to the higher height, clamped to 2–253.

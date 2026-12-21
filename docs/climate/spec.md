@@ -134,7 +134,7 @@ No snow, no zones: everything as now.
 
 The same rules as the scenario's [Houses](../scenario/spec.md#houses), with the climate's own set:
 
-- **Which set:** the houses of OpenTTD's base set (`table/town_land.h`, 110 types) flagged for the climate: temperate (31 types), sub-arctic below the snow line (22), sub-arctic above it (17), sub-tropical (23), toyland (18).
+- **Which set:** the houses of OpenTTD's base set (`table/town_land.h`, 110 types) flagged for the climate: temperate (31 types), sub-arctic below the snow line (22), sub-arctic above it (17), sub-tropical (22), toyland (18). OpenTTD flags 23 as sub-tropical, but one of them (88) is the second tile of a 2 × 1 house, with no size of its own, which no town builds on its own.
 - **Sub-arctic, above or below:** a house is from the above-snow set when its highest corner is above the snow line, and from the below-snow set otherwise, as OpenTTD decides (`maxz > HighestSnowLine()`, `town_cmd.cpp`). For a 2-tile or 4-tile house, the highest corner of all its tiles.
 - **Densities unchanged:** a town tile's density (houses, flats, centre) stands for the same OpenTTD zone in every climate (outskirts, inner suburb, centre), and the tile picks among the set's houses for that zone and the start year, with equal chances, as now. The population per tile follows from the set:
 
@@ -151,7 +151,7 @@ The same rules as the scenario's [Houses](../scenario/spec.md#houses), with the 
 
   (Average people per tile of the zone's houses, with 2-tile and 4-tile houses spread over their tiles; the number of house types in brackets. Statues, fountains and parks count as 0.) A 1950 sub-tropical centre holds less than half a temperate one: in 1950 the set's large buildings don't exist yet. That is what OpenTTD's own towns of that climate get.
 - **Churches and stadiums:** one each per town, as now; sub-arctic's stadium is only in the below-snow set, and sub-tropical and toyland have their own churches (and toyland no stadium).
-- **The table:** `houses.ts` holds all 110 types with their climate flags, from `table/town_land.h`, instead of the temperate ones only.
+- **The table:** `houses.ts` holds the 94 types a town can build, with their climate sets, from `table/town_land.h`, instead of the temperate ones only. The other 16 are the further tiles of multi-tile houses.
 
 ## Trees
 

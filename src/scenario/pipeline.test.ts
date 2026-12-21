@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { climateHouseSet, HOUSE_TYPES } from './houses'
+import { TileClass } from './map'
 import type { GenerateRequest } from '../generate/request'
 import { FetchError } from '../heightmap/fetch'
 import type { CoastlineSource } from '../heightmap/sources/overpass'
@@ -216,7 +218,7 @@ const tileClasses = (parts: Uint8Array[]) => {
 }
 
 describe('climate', () => {
-  it('writes the climate into the settings and the file name, and nothing else changes', async () => {
+  it('writes the climate into the settings and the file name, on the same land', async () => {
     const temperate = await generateScenario(everything, deps().deps)
     const arctic = await generateScenario({ ...everything, climate: 'arctic' }, deps().deps)
     expect(arctic.fileName).toBe('osm2ottd-64x64-52.003_5.500-arctic.scn')
@@ -224,10 +226,28 @@ describe('climate', () => {
     expect(settings(temperate.parts)['game_creation.landscape']).toBe(0)
     expect(settings(arctic.parts)['game_creation.landscape']).toBe(1)
     expect(settings(arctic.parts)['game_creation.snow_line_height']).toBe(10)
-    for (const tag of ['MAPT', 'MAPH', 'MAP5', 'M3LO', 'MAP8']) {
-      expect(chunk(read(arctic.parts), tag, 'riff').data).toEqual(
-        chunk(read(temperate.parts), tag, 'riff').data,
-      )
+    expect(chunk(read(arctic.parts), 'MAPH', 'riff').data).toEqual(
+      chunk(read(temperate.parts), 'MAPH', 'riff').data,
+    )
+  })
+
+  it('builds towns from the climate’s houses', async () => {
+    const sets = new Map(HOUSE_TYPES.map((h) => [h.id, h.sets]))
+    for (const climate of ['temperate', 'arctic', 'tropic', 'toyland'] as const) {
+      const r = await generateScenario({ ...everything, climate }, deps().deps)
+      const save = read(r.parts)
+      const type = chunk(save, 'MAPT', 'riff').data
+      const m8 = chunk(save, 'MAP8', 'riff').data
+      let houses = 0
+      for (let i = 0; i < type.length; i++) {
+        if (type[i] >> 4 !== TileClass.house) continue
+        const id = ((m8[2 * i] << 8) | m8[2 * i + 1]) & 0xfff
+        // The other tiles of a large house aren't in the table; their base is a few ids back.
+        const own = [0, 1, 2, 3].map((d) => sets.get(id - d)).find(Boolean)!
+        expect(own).toContain(climateHouseSet(climate))
+        houses++
+      }
+      expect(houses).toBeGreaterThan(0)
     }
   })
 })
