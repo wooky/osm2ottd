@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { CLIMATE_LABELS, CLIMATES, isAvailableClimate, isClimate } from '../state/climate'
+  import {
+    CLIMATE_LABELS,
+    CLIMATES,
+    isAvailableClimate,
+    isClimate,
+    SNOW_COVERAGES,
+  } from '../state/climate'
   import { isStartYear, MAX_START_YEAR, MIN_START_YEAR } from '../state/startYear'
   import { FEATURES, type FeatureDef, type FeatureId } from '../state/features'
   import { getSelection } from '../state/selection.svelte'
@@ -86,6 +92,23 @@
           {/each}
         </select>
       </label>
+
+      {#if selection.climate === 'arctic'}
+        <label
+          class="row"
+          title="Share of the land above the snow line, as in OpenTTD's new-game settings."
+        >
+          Snow coverage
+          <select
+            value={selection.snowCoverage}
+            onchange={(e) => selection.setSnowCoverage(Number(e.currentTarget.value))}
+          >
+            {#each SNOW_COVERAGES as percent (percent)}
+              <option value={percent}>{percent}%</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
 
       <fieldset>
         <legend>Features: {enabledCount} of {features.length}</legend>

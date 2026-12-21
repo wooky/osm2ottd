@@ -160,6 +160,14 @@ src/
 
 **Done when** the tests pass, and a scenario of each climate generates under `npm run dev`.
 
+**Status (December 2026):** done, except generating a scenario of each climate under `npm run dev`, which waits with the other checks in a browser (see [Deferred](#deferred)).
+
+- `state/climate.ts`: every climate is available, so the menu, `setClimate` and the URL accept all four. The "coming soon" path in the menu stays for any climate left out later.
+- `ScenarioSettings.svelte`: a **Snow coverage** list (0–100% by 10) under Climate, only while Sub-arctic is chosen, with its hint as the label's tooltip; the selection keeps its value whatever the climate.
+- `ScenarioResult.svelte`: "w × h tiles, *climate*, starting in *year*"; for sub-arctic "Snow line: height n, from c% snow coverage (t tiles of snow)"; for sub-tropical "d tiles of desert, r tiles of rainforest".
+- Docs: the frontend spec (Climate, Snow coverage, `climate=` and `snow=` in the URL), the scenario spec (the settings chunk, houses, trees, the result, links to this spec), the intent's "What we have now", CLAUDE.md.
+- Tests: the menu offers four enabled climates and sets one; Snow coverage shows only for Sub-arctic and keeps its value across climates; the selection takes every climate; the panel's lines for sub-arctic, sub-tropical and toyland.
+
 ### 8. Samples and tuning
 
 - `npm run scenarios` gets `CLIMATES=` (default all four) and writes one scenario and preview per climate, region and size; the preview colours snow white and desert yellow.
@@ -173,6 +181,8 @@ src/
 ## Deferred
 
 - **Checks in OpenTTD,** as for the scenario: each climate's samples load in OpenTTD 16 in the Scenario Editor and with Play Scenario, show the right climate, snow and desert, keep them unchanged after a few game months (the tile loop agrees with what was written), and their towns grow when given food and water.
+- **Checks in a browser:** a scenario of each climate generates under `npm run dev` (Phase 7), with the menu's Snow coverage and the result panel's lines as tested.
+- **Checks in a browser:** a scenario of each climate generates under `npm run dev` (Phase 7), with the menu's Snow coverage and the result panel's lines as tested.
 - **Industries** (`docs/industries/`), which build on the climate's zones and snow line.
 
 ## Open questions that affect this plan

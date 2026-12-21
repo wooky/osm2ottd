@@ -12,12 +12,15 @@ The same players as the scenario: OpenTTD players who want to play a real place,
 
 ## What we have now
 
-- **The menu:** **Scenario settings** (`src/config/ScenarioSettings.svelte`) has a **Climate** list: Temperate, and Sub-arctic, Sub-tropical and Toyland marked "coming soon", which can't be chosen. The climate is not kept in the selection, the `GenerateRequest` or the URL.
-- **The file:** the scenario's settings chunk fixes `game_creation.landscape` to 0, temperate (`src/scenario/chunks.ts`). No snow line height or tropic zones are written.
-- **Houses:** the house table (`src/scenario/houses.ts`) has only OpenTTD's temperate base-set houses, with their years, populations, sizes and town zones.
-- **Trees:** forests use only the 12 temperate tree types (`TEMPERATE_TREE_TYPES` in `src/scenario/tiles.ts`, which rejects any other type), on grass.
-- **Towns:** every town record's growth goals (`goal`) are 0, which is right for temperate only.
+This was the starting point; the [plan](plan.md) has since built all four climates (Phases 1–7), and its Phase 8 tunes them on the samples.
+
+- **The menu:** **Scenario settings** (`src/config/ScenarioSettings.svelte`) has a **Climate** list: Temperate, and Sub-arctic, Sub-tropical and Toyland marked "coming soon", which can't be chosen. The climate is not kept in the selection, the `GenerateRequest` or the URL. *Now:* all four can be chosen, with **Snow coverage** for sub-arctic, and both are kept in the selection, the request and the URL (`climate=`, `snow=`).
+- **The file:** the scenario's settings chunk fixes `game_creation.landscape` to 0, temperate (`src/scenario/chunks.ts`). No snow line height or tropic zones are written. *Now:* the landscape is the climate's, sub-arctic gets its snow line height (`src/scenario/snowLine.ts`) and snow on the ground (`ground.ts`), and sub-tropical its desert and rainforest zones from OSM (`zones.ts`) with desert ground.
+- **Houses:** the house table (`src/scenario/houses.ts`) has only OpenTTD's temperate base-set houses, with their years, populations, sizes and town zones. *Now:* every climate's houses, sub-arctic's above and below the snow line.
+- **Trees:** forests use only the 12 temperate tree types (`TEMPERATE_TREE_TYPES` in `src/scenario/tiles.ts`, which rejects any other type), on grass. *Now:* each climate's trees (`treeRange` in `src/scenario/climate.ts`), none in the desert.
+- **Towns:** every town record's growth goals (`goal`) are 0, which is right for temperate only. *Now:* sub-arctic towns above the snow line need food, sub-tropical towns in the desert food and water, as OpenTTD sets them.
 - **Terrain, water and roads** don't depend on the climate, except as noted below.
+- **The result panel** shows the climate, the sub-arctic snow line and the sub-tropical desert and rainforest tiles.
 - **The heightmap and the town JSON** don't carry a climate: the player picks one in OpenTTD when they load the heightmap, and OpenTTD handles the rest.
 
 ## What the experience should feel like

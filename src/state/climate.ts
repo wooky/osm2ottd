@@ -16,10 +16,10 @@ export const CLIMATE_LABELS: Readonly<Record<Climate, string>> = {
 }
 
 /**
- * The climates the scenario can build so far. The others are listed as "coming soon" and can't
- * be chosen, from the menu or a URL (docs/climate/plan.md, Phase 7 turns them on).
+ * The climates the scenario can build. Any left out would be listed as "coming soon" and couldn't
+ * be chosen, from the menu or a URL. All four are built (docs/climate/plan.md).
  */
-const AVAILABLE: ReadonlySet<Climate> = new Set(['temperate'])
+const AVAILABLE: ReadonlySet<Climate> = new Set(CLIMATES)
 
 export function isClimate(value: unknown): value is Climate {
   return CLIMATES.includes(value as Climate)

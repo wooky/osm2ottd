@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ScenarioResult } from '../scenario/pipeline'
+  import { CLIMATE_LABELS } from '../state/climate'
   import type { Generation } from './generation.svelte'
   import type { GenerateRequest } from './request'
   import { LISTED_TOWNS, needsFont } from './TownsResult.svelte'
@@ -12,6 +13,7 @@
 
   const count = $derived(result.towns.length)
   const s = $derived(result.stats)
+  const climate = $derived(CLIMATE_LABELS[request.climate].toLowerCase())
   const fontNote = $derived(result.towns.some((t) => needsFont(t.name)))
   const n = (x: number) => x.toLocaleString('en-US')
   const plural = (x: number, one: string, many: string) => `${n(x)} ${x === 1 ? one : many}`
@@ -19,7 +21,7 @@
 
 <h2>Scenario ready</h2>
 <p>
-  {result.width} × {result.height} tiles, starting in {request.startYear}.
+  {result.width} × {result.height} tiles, {climate}, starting in {request.startYear}.
 </p>
 <ul class="counts">
   <li>
@@ -45,6 +47,24 @@
   {/if}
   {#if request.features.forests}
     <li>{plural(s.treeTiles, 'tile', 'tiles')} of forest</li>
+  {/if}
+  {#if s.snowLine !== null}
+    <li>
+      Snow line: height {s.snowLine}, from {request.snowCoverage}% snow coverage ({plural(
+        s.snowTiles,
+        'tile',
+        'tiles',
+      )} of snow)
+    </li>
+  {/if}
+  {#if request.climate === 'tropic'}
+    <li>
+      {plural(s.desertTiles, 'tile', 'tiles')} of desert, {plural(
+        s.rainforestTiles,
+        'tile',
+        'tiles',
+      )} of rainforest
+    </li>
   {/if}
 </ul>
 

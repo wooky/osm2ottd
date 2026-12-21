@@ -126,14 +126,16 @@ describe('Selection', () => {
     expect(s.snapshot.orientation).toBe(3)
   })
 
-  it('keeps the climate to the ones the scenario can build, and the snow coverage to its steps', () => {
+  it('sets every climate, and keeps the snow coverage to its steps', () => {
     const s = new Selection()
     expect([s.climate, s.snowCoverage]).toEqual(['temperate', 40])
     s.setClimate('arctic')
-    expect(s.climate).toBe('temperate')
+    expect(s.climate).toBe('arctic')
     s.restore({ climate: 'tropic', snowCoverage: 90 })
-    expect(s.climate).toBe('temperate')
+    expect(s.climate).toBe('tropic')
     expect(s.snowCoverage).toBe(90)
+    s.setClimate('toyland')
+    expect(s.snapshot.climate).toBe('toyland')
     s.setSnowCoverage(45)
     s.setSnowCoverage(120)
     expect(s.snowCoverage).toBe(90)

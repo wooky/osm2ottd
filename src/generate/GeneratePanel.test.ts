@@ -357,6 +357,45 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
 })
 
 describe('GeneratePanel for scenarios', () => {
+  it('shows the sub-arctic snow line', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', { ...scenarioRequest, climate: 'arctic', snowCoverage: 60 })
+    handlers().onDone(
+      scenarioResult({
+        stats: { ...scenarioResult().stats, snowLine: 7, snowTiles: 120_000 },
+      }),
+    )
+    expect(
+      await screen.findByText(/1024 × 1024 tiles, sub-arctic, starting in 1930/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Snow line: height 7, from 60% snow coverage/)).toBeInTheDocument()
+    expect(screen.queryByText(/of desert/)).toBeNull()
+  })
+
+  it('shows the sub-tropical desert and rainforest', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', { ...scenarioRequest, climate: 'tropic' })
+    handlers().onDone(
+      scenarioResult({
+        stats: { ...scenarioResult().stats, desertTiles: 5000, rainforestTiles: 1 },
+      }),
+    )
+    expect(await screen.findByText(/sub-tropical, starting in 1930/)).toBeInTheDocument()
+    expect(screen.getByText(/of desert/).textContent).toMatch(
+      /5,000 tiles of desert, 1 tile of rainforest/,
+    )
+    expect(screen.queryByText(/Snow line/)).toBeNull()
+  })
+
+  it('shows neither for toyland', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', { ...scenarioRequest, climate: 'toyland' })
+    handlers().onDone(scenarioResult())
+    expect(await screen.findByText(/toyland, starting in 1930/)).toBeInTheDocument()
+    expect(screen.queryByText(/Snow line/)).toBeNull()
+    expect(screen.queryByText(/of desert/)).toBeNull()
+  })
+
   it('labels the scenario stages', () => {
     expect(stageLabel({ stage: 'count', done: 0, total: 1 }, 'scenario')).toBe(
       'Counting downloads…',
@@ -431,7 +470,7 @@ describe('GeneratePanel for scenarios', () => {
     generation.start('scenario', scenarioRequest)
     handlers().onDone(scenarioResult())
     expect(await screen.findByText('Scenario ready')).toBeInTheDocument()
-    expect(screen.getByText(/1024 × 1024 tiles, starting in 1930/)).toBeInTheDocument()
+    expect(screen.getByText(/1024 × 1024 tiles, temperate, starting in 1930/)).toBeInTheDocument()
     expect(screen.getByText(/12 towns, 84,613 houses/)).toBeInTheDocument()
     expect(screen.getByText(/16,944 road tiles, 45 bridges,\s+1 tunnel/)).toBeInTheDocument()
     expect(

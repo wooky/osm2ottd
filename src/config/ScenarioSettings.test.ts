@@ -42,14 +42,58 @@ describe('ScenarioSettings', () => {
     }
   })
 
-  it('offers temperate, with the other climates coming soon', async () => {
-    setup()
+  it('offers every climate, temperate by default', async () => {
+    const selection = setup()
     await fireEvent.click(toggle())
     const climate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Climate' })
     expect(climate.value).toBe('temperate')
     const options = [...climate.options]
-    expect(options.map((o) => o.disabled)).toEqual([false, true, true, true])
-    expect(options[1].textContent).toMatch(/Sub-arctic \(coming soon\)/)
+    expect(options.map((o) => o.disabled)).toEqual([false, false, false, false])
+    expect(options.map((o) => o.textContent?.trim())).toEqual([
+      'Temperate',
+      'Sub-arctic',
+      'Sub-tropical',
+      'Toyland',
+    ])
+    await fireEvent.change(climate, { target: { value: 'tropic' } })
+    expect(selection.climate).toBe('tropic')
+  })
+
+  it('shows the snow coverage only for sub-arctic, keeping its value across climates', async () => {
+    const selection = setup()
+    await fireEvent.click(toggle())
+    const climate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Climate' })
+    const coverage = () =>
+      screen.queryByRole<HTMLSelectElement>('combobox', { name: /Snow coverage/ })
+    expect(coverage()).toBeNull()
+
+    await fireEvent.change(climate, { target: { value: 'arctic' } })
+    expect(coverage()!.value).toBe('40')
+    expect([...coverage()!.options].map((o) => o.value)).toEqual([
+      '0',
+      '10',
+      '20',
+      '30',
+      '40',
+      '50',
+      '60',
+      '70',
+      '80',
+      '90',
+      '100',
+    ])
+    expect(coverage()!.closest('label')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/snow line/),
+    )
+    await fireEvent.change(coverage()!, { target: { value: '70' } })
+    expect(selection.snowCoverage).toBe(70)
+
+    await fireEvent.change(climate, { target: { value: 'temperate' } })
+    expect(coverage()).toBeNull()
+    expect(selection.snowCoverage).toBe(70)
+    await fireEvent.change(climate, { target: { value: 'arctic' } })
+    expect(coverage()!.value).toBe('70')
   })
 
   it('opens a checklist with the spec defaults', async () => {

@@ -195,7 +195,7 @@ Tuned in Phase 12 on the samples, against OpenTTD's own towns, whose roads are a
 
 Every town tile that isn't road, water or under a bridge gets a house, as long as its slope isn't steep (OpenTTD puts a levelling foundation under houses on other slopes, `town_cmd.cpp` `GetFoundation_Town`).
 
-- **Which houses:** OpenTTD's temperate base-set houses (`table/town_land.h`) whose years include the start year (`min_year ≤ year ≤ max_year`), and that OpenTTD itself would build in the zone the tile's density stands for:
+- **Which houses:** OpenTTD's base-set houses of the scenario's climate (below for temperate; the other climates, and sub-arctic's houses above and below the snow line, are in `docs/climate/spec.md`'s [Houses](../climate/spec.md#houses)) (`table/town_land.h`) whose years include the start year (`min_year ≤ year ≤ max_year`), and that OpenTTD itself would build in the zone the tile's density stands for:
 
   | Density | OpenTTD zone | Houses in 1950 | Average population |
   |---|---|---|---|
@@ -228,7 +228,7 @@ Town tiles left out by the town JSON's rules (clusters with no place within 20 t
 The **Forests** feature: `landuse=forest` and `natural=wood` areas.
 
 - A tile whose centre lies inside a forest becomes trees (`MP_TREES`) if nothing else is on it, and isn't under a bridge.
-- Each such tile holds 2 to 4 fully grown trees (tuning) of the 12 temperate tree types, picked by the tile's hash, on grass.
+- Each such tile holds 2 to 4 fully grown trees (tuning) of the climate's tree types (the 12 temperate ones in temperate; the others in `docs/climate/spec.md`'s [Trees](../climate/spec.md#trees)), picked by the tile's hash, on grass.
 - Forests smaller than a tile disappear.
 
 ## Savegame
@@ -278,7 +278,7 @@ OpenTTD doesn't require any chunk to be present. Before reading a file it starts
 |---|---|---|
 | `MAPS` and the map arrays | see above | Without them the map is an empty 256 × 256 |
 | `DATE` | `date` and `economy_date` both 1 January of the start year (days since 1 January of year 0), their fractions 0, `cur_tileloop_tile` 1, the competitor timer as a new game has it (0, 0, fired), the random state and the first disaster delay (730 + up to 511 days, as `StartupDisasters` sets it) from a seed, so the file stays the same for the same request | Play Scenario starts on this date; the Scenario Editor shows and changes `starting_year` |
-| `PATS` | `game_creation.landscape` 0 (temperate), `game_creation.starting_year`, `construction.map_height_limit` (see [Terrain](#terrain)), `construction.freeform_edges` 1, `economy.timekeeping_units` 0 (calendar) | The map depends on these. Every other setting is left out, so it is the player's own, as for a scenario they start themselves. (The map size is not a setting; it comes from `MAPS`.) |
+| `PATS` | `game_creation.landscape` (the climate: 0 temperate, 1 sub-arctic, 2 sub-tropical, 3 toyland), `game_creation.snow_line_height` (sub-arctic, see `docs/climate/spec.md`), `game_creation.starting_year`, `construction.map_height_limit` (see [Terrain](#terrain)), `construction.freeform_edges` 1, `economy.timekeeping_units` 0 (calendar) | The map depends on these. Every other setting is left out, so it is the player's own, as for a scenario they start themselves. (The map size is not a setting; it comes from `MAPS`.) |
 | `CITY` | the towns, see [Town records](#town-records) | |
 | `NGRF` | no records | An empty list loads no NewGRFs; without the chunk, the player's own new-game NewGRFs would be used |
 | `GSDT` | no records | An empty list means no GameScript; without the chunk, the player's configured GameScript would start |
@@ -316,17 +316,17 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 
 - **Generate scenario** in the Generate menu is enabled whenever a box is placed. It needs no feature: with every feature off, the scenario is the land and the sea.
 - **Start year:** **Start year** in the config bar's **Scenario settings** menu (1950 by default, OpenTTD's limits 0 to 5,000,000), kept in the URL as `year=`. Only the scenario uses it.
-- **Climate:** the **Scenario settings** menu lists OpenTTD's four climates, but only Temperate can be chosen; the others are "coming soon" (see [Out of scope](#out-of-scope)).
+- **Climate:** any of OpenTTD's four climates, from the **Scenario settings** menu, with the snow coverage for sub-arctic; see `docs/climate/spec.md`.
 - **Progress:** the same panel as the other outputs, with the stages "Downloading elevation", "Finding towns", "Counting downloads", "Downloading buildings", "Downloading roads", "Downloading water", "Downloading forests", "Measuring towns", "Downloading town streets", "Building the map" and "Writing the file", each with its pieces.
 - **Large downloads:** when the size check is over **100 MB** in total, the panel lists the size of each feature's download, largest first, and asks before starting: **Continue** or **Cancel**. When the buildings are more than half of it, the choices are instead **Download everything**, **Use land use for the towns** and **Places only for the towns** (each with its total), or **Cancel**. The player can also cancel and turn features off.
-- **Result:** the map size and start year; the number of towns and houses, road tiles, bridges and tunnels, how many roads needed a detour and how many couldn't connect at all, lakes and rivers, and forest tiles (each line only with its feature on); the ten largest towns with the population of their houses; the file name with **Download again**; how to open it (the file goes in OpenTTD's `scenario` folder, then **Play Scenario** or the Scenario Editor, in 15 or 16, with nothing to set); a font note for names in other scripts; and the attribution. The file downloads automatically.
+- **Result:** the map size, climate and start year; the number of towns and houses, road tiles, bridges and tunnels, how many roads needed a detour and how many couldn't connect at all, lakes and rivers, and forest tiles (each line only with its feature on); for sub-arctic the snow line, and for sub-tropical the desert and rainforest tiles; the ten largest towns with the population of their houses; the file name with **Download again**; how to open it (the file goes in OpenTTD's `scenario` folder, then **Play Scenario** or the Scenario Editor, in 15 or 16, with nothing to set); a font note for names in other scripts; and the attribution. The file downloads automatically.
 - **No towns:** OpenTTD refuses to start a game from a scenario without a town (`afterload.cpp`, "there is no town in this scenario"), so the result says to found one in the Scenario Editor first, or, with Cities and towns off, to turn it on.
 - **Places only:** the result says each town is a road at its centre with no houses, which grows in a game or with **Expand**.
 
 ## Out of scope
 
 - Industries (to be dealt with later), railways, stations, airports, vehicles, companies, signs and story pages.
-- Climates other than temperate, and NewGRFs.
+- NewGRFs. (Climates other than temperate are in `docs/climate/`.)
 - Choosing OpenTTD settings other than the start year; the player changes them in the Scenario Editor.
 - Roads wider than one tile, trams, one-way roads and road works.
 - Canals with locks; OSM canals become river water.

@@ -77,7 +77,8 @@ The box is a north-up rectangle on the world map, but in OpenTTD the map can lie
 The settings that only make sense for a scenario are grouped in one drop-down, **Scenario settings**, so the bar keeps to what every output uses:
 
 - **Start year:** a whole number, 1950 by default. 1950 and the limits (0 to 5,000,000) are OpenTTD's own. A value outside them, or not a whole number, is put back to the previous year. See `docs/scenario/intent.md`.
-- **Climate:** Temperate, Sub-arctic, Sub-tropical or Toyland. Only Temperate can be built (the scenario writer has only the temperate houses and trees), so the others are listed as "coming soon" and can't be chosen; the climate is not kept in the state or the URL until one of them is built.
+- **Climate:** Temperate (the default), Sub-arctic, Sub-tropical or Toyland. See `docs/climate/spec.md`.
+- **Snow coverage:** shown only while Sub-arctic is chosen: 0% to 100% in steps of 10, 40% by default (OpenTTD's own), with the hint "Share of the land above the snow line, as in OpenTTD's new-game settings." Its value is kept while another climate is chosen.
 - **Features:** the checklist below, with its "n of 4" count.
 
 The terrain (heightmap) is always generated. On top of it, the user chooses which real-world features to include. The **Features** control is a dropdown that opens a checklist, which keeps the configuration bar compact. When closed, it shows a summary such as "Features: 3 of 5".
@@ -110,7 +111,7 @@ The selection state is the single source of truth. It holds:
 - whether to use accurate coastlines
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice, the start year and the orientation are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&year=1950&turn=1` (`coastlines=accurate` turns accurate coastlines on, and `turn=` is the orientation, left out at 0). The files are made for OpenTTD 16; the OpenTTD 15 option and its `ottd=` parameter were removed when 16 was released, and an old link's `ottd=` is ignored. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice, the start year, the orientation, the climate and the snow coverage are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&year=1950&turn=1&climate=arctic&snow=60` (`coastlines=accurate` turns accurate coastlines on, `turn=` is the orientation, left out at 0, `climate=` is `arctic`, `tropic` or `toyland`, left out for temperate, and `snow=` is the snow coverage, left out at 40). The files are made for OpenTTD 16; the OpenTTD 15 option and its `ottd=` parameter were removed when 16 was released, and an old link's `ottd=` is ignored. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 
