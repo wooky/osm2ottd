@@ -85,6 +85,17 @@ export function roadFitsSlope(slope: number, bits: number): boolean {
   return (bits === RoadBits.X || bits === RoadBits.Y) && (NOT_STRAIGHT[s] & bits) === 0
 }
 
+/**
+ * Whether road `bits` on a tile with `slope` stand on a flat surface: flat land, or a levelled
+ * foundation (`GetRoadFoundation` gives `FOUNDATION_LEVELED`, so `GetFoundationSlope` is flat).
+ * A straight road up a slope or on an inclined foundation isn't.
+ */
+export function roadOnFlatSurface(slope: number, bits: number): boolean {
+  if (slope === Slope.flat) return true
+  const s = slope & Slope.steep ? steepAsOneCorner(slope) : slope
+  return (NOT_LEVELLED[s] & bits) === 0
+}
+
 /** The other end's piece of a single piece (`MirrorRoadBits`). */
 function mirror(bits: number): number {
   return ((bits << 2) | (bits >> 2)) & RoadBits.all

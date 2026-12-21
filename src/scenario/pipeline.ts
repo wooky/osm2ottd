@@ -10,6 +10,7 @@
 import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
 import { houseSetAt } from './houses'
 import { snowLine } from './snowLine'
+import { writeSnow } from './ground'
 import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
@@ -100,6 +101,8 @@ export interface ScenarioStats {
   treeTiles: number
   /** The sub-arctic snow line height, or null in other climates. */
   snowLine: number | null
+  /** Clear and tree tiles written snowy. */
+  snowTiles: number
 }
 
 export interface ScenarioResult {
@@ -282,6 +285,7 @@ export async function generateScenario(
   const trees = forests ? plantForests(map, forestIn.mask) : null
   progress('build', 4, steps)
   setVoidEdges(map)
+  const snowy = snow === null ? null : writeSnow(map, snow)
   progress('build', 5, steps)
   check()
 
@@ -326,6 +330,7 @@ export async function generateScenario(
       houses: houses.reduce((n, h) => n + h.houses, 0),
       treeTiles: trees?.treeTiles ?? 0,
       snowLine: snow,
+      snowTiles: snowy?.snowyGround ?? 0,
     },
     attribution,
   }

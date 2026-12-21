@@ -283,6 +283,7 @@ const scenario: ScenarioResult = {
     houses: 0,
     treeTiles: 0,
     snowLine: null,
+    snowTiles: 0,
   },
   attribution: ['Elevation'],
 }

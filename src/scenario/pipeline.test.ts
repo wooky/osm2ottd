@@ -262,6 +262,19 @@ describe('climate', () => {
       deps().deps,
     )
     expect(all.stats.snowLine).toBe(2)
+    expect(none.stats.snowTiles).toBe(0)
+    // At 100% the line is 2, and every clear tile whose lowest corner is 1 or more is snowy; a
+    // north corner at 3 or more puts the lowest at 1 or more even on a steep slope.
+    const save = read(all.parts)
+    const type = chunk(save, 'MAPT', 'riff').data
+    const height = chunk(save, 'MAPH', 'riff').data
+    const m3 = chunk(save, 'M3LO', 'riff').data
+    let bare = 0
+    for (let i = 0; i < type.length; i++) {
+      if (type[i] >> 4 === TileClass.clear && height[i] >= 3 && !(m3[i] & 0x10)) bare++
+    }
+    expect(all.stats.snowTiles).toBeGreaterThan(0)
+    expect(bare).toBe(0)
     // Every house stands on land at height 1 or more, so its highest corner is above 2 or not.
     expect(houseIds(all.parts).length).toBeGreaterThan(0)
   })
@@ -398,6 +411,7 @@ describe('generateScenario', () => {
       houses: 0,
       treeTiles: 0,
       snowLine: null,
+      snowTiles: 0,
     })
     expect(r.attribution).toEqual(['Elevation: test'])
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {

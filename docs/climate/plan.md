@@ -95,6 +95,7 @@ src/
 - `chunks.ts` `townGoals(climate)`: `TOWN_GROWTH_WINTER` for food (`TAE_FOOD`, 5) in sub-arctic, `TOWN_GROWTH_DESERT` for food and water (`TAE_WATER`, 4) in sub-tropical, none otherwise; `townRecord` takes the climate.
 - Tests: `snowLine.test.ts` (40% and 30% on a stepped map, 0% and 100%, a tie, a map of sea, the void ring counted); above- and below-snow houses on a ramp; the snow line and goals read back from the file; a pipeline run at 0% (no above-snow houses, line 253) and 100% (line 2), and the goals per climate.
 
+### 4. Snow on the ground
 
 - `ground.ts` `writeSnow(map, snowLine)`: the spec's sub-arctic table, after the void edges:
   - clear land: the snow bit (m3 bit 4) and density `min(k, 3)` where `k ≥ 0`;
@@ -105,6 +106,13 @@ src/
 - Tests: each tile kind just below, at and above the snow line, including `k = 0` (snowy, density 0); a road on a slope with and without a flat foundation; a bridge end and a tunnel entrance; houses and water untouched; a temperate map untouched.
 
 **Done when** the tests pass.
+
+**Status (December 2026):** done.
+
+- `scenario/ground.ts` `writeSnow(map, snowLine)`: the spec's sub-arctic table, run after the void edges for sub-arctic only. Clear land gets the snow bit (m3 bit 4) and density `min(k, 3)` with the grass underneath kept; trees get ground 2 (snow), or 4 over rough land, with the same density; roads, bridge ends and tunnel entrances get m7 bit 5. Returns the snowy ground and road counts; `stats.snowTiles` reports the ground.
+- `roads.ts` `roadOnFlatSurface(slope, bits)`: whether `GetRoadFoundation` levels the road (or the land is flat), so `TileLoop_Road` measures it by its highest corner.
+- No tile setter needed changing: the writer sets only its own bits on the finished tiles.
+- Tests: `ground.test.ts` (clear land at `k` from −1 to 5, densities and the grass kept; trees on grass and rough ground, the trees kept; roads at and above the line, a straight road up a slope against a levelled single piece on the same slope; a bridge end and a tunnel entrance on the same slope; houses and sea untouched); a pipeline run at 0% (no snow) and 100% (every clear tile above height 0 snowy).
 
 ### 5. Desert and rainforest
 
