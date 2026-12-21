@@ -1,0 +1,132 @@
+# Climate Plan
+
+This is the order for building what [spec.md](spec.md) describes: scenarios in OpenTTD's four climates. The climate decides the settings in the file, the snow line, the desert and rainforest zones, the ground, the houses, the trees and the towns' growth goals. Terrain, water, roads and town layouts don't change. Each phase ends with tests; checks in OpenTTD are deferred, as for the scenario (see [Deferred](#deferred)).
+
+## Approach
+
+- **Temperate stays as it is.** Every phase keeps a temperate scenario as it is today: the same tiles, houses, trees and file name. The one change is Phase 1's `snow_line_height` setting, written at OpenTTD's default (10) in every climate. From then on a test checks that a temperate build doesn't change.
+- **The choice is turned on last.** Phases 1–6 build the climates behind the request's `climate` field while the menu still offers only Temperate, so no half-built climate reaches a player. Phase 7 turns the other three on.
+- **Follow OpenTTD's own rules exactly.** The snow line, snow and desert densities, house sets and growth goals are OpenTTD's own functions, rewritten (`CalculateCoverageLine`, `TileLoopClearAlps`, `TileLoopClearDesert`, `TileLoopTreesAlps`, `TileLoop_Road`, `TileLoop_TunnelBridge`, `DoCreateTown`). Their tests use small hand-made maps whose answers are worked out from the source.
+- **Keep stages pure,** as in the scenario: the snow line, the zones and the ground are plain functions over the map's arrays, tested with synthetic maps. Only the source adapter touches the network.
+- **Data, not code, for the house table.** The 110 base-set houses come from `table/town_land.h`, checked against it by a dev script, and the climate is a flag on each.
+
+## Stack
+
+No new dependencies. Suggested changes:
+
+```
+src/
+  state/
+    climate.ts          the climates, snow coverage limits, URL values
+  scenario/
+    climate.ts          per-climate facts: landscape number, tree ranges, house set, goals
+    snowLine.ts         CalculateCoverageLine on the map's heights
+    zones.ts            desert and rainforest areas to tropic zones (ZoneCollector)
+    ground.ts           snow and desert on clear, tree, road and bridge/tunnel tiles
+    houses.ts           all 110 house types with climate flags
+    forests.ts          tree types by climate and zone
+    chunks.ts           landscape, snow line, town goals
+    sources/overpass.ts the desert and rainforest query
+  config/
+    ScenarioSettings.svelte  climates enabled, Snow coverage
+  generate/
+    ScenarioResult.svelte    climate, snow line, zone tiles
+  dev/
+    houses.sample.ts    reads ~/OpenTTD's town_land.h and compares it with houses.ts
+```
+
+## Phases
+
+### 1. Request, state and the file's settings
+
+- `state/climate.ts`: `CLIMATES` (`temperate`, `arctic`, `tropic`, `toyland`), `DEFAULT_CLIMATE`, `isClimate`; `SNOW_COVERAGES` (0 to 100 by 10), `DEFAULT_SNOW_COVERAGE` 40, `isSnowCoverage`.
+- The selection gets `climate` and `snowCoverage`, with setters, in the snapshot and restore; the URL gets `climate=` (left out for temperate) and `snow=` (left out at 40), invalid values ignored; the `GenerateRequest` gets both.
+- `scenario/climate.ts`: the landscape number for each climate.
+- `chunks.ts`: `game_creation.landscape` from the climate, and `game_creation.snow_line_height` (a `u8`): OpenTTD's default 10 for now (Phase 3 fills in the real one for sub-arctic).
+- `scenarioFileName`: `-arctic`, `-tropic`, `-toyland` after the orientation.
+- The Climate list in Scenario settings is bound to the selection, with only Temperate enabled, as now.
+- Tests: the selection and URL round trips; invalid `climate=` and `snow=`; the request; the settings chunk read back for each climate; file names; a temperate scenario unchanged except for the new `snow_line_height` field.
+
+**Done when** the tests pass.
+
+### 2. House table for every climate
+
+- `houses.ts`: all 110 base-set houses, each with its climate flags (temperate, sub-arctic below and above the snow line, sub-tropical, toyland), keeping each house's id, years, population, size, zones and church and stadium flags. Multi-tile houses keep their following ids.
+- `houseCandidates(zone, year, set)` takes the set; `HouseSet` is temperate, arctic-below, arctic-above, tropic or toyland.
+- `dev/houses.sample.ts`: parses `table/town_land.h` from the OpenTTD checkout (`~/OpenTTD`, tag 15.0) and fails if `houses.ts` differs from it in any field the scenario uses. Run by hand, like the other sample scripts.
+- Towns pass the set: the climate's own, and for sub-arctic below-snow everywhere for now (Phase 3 adds above-snow).
+- Tests: the counts per set (31, 22, 17, 23, 18); the spec's table of candidates and average population per zone in 1950 and 1990; churches and stadiums per set (toyland has none); a temperate town's houses unchanged; a toyland town built only from toyland houses.
+
+**Done when** the tests pass and the dev script finds no difference.
+
+### 3. Snow line, sub-arctic houses and town goals
+
+- `snowLine.ts`: `snowLine(map, coverage)`, the spec's [Snow line](spec.md#snow-line): the height histogram of every tile's north corner, the goal, the scan from 255 down with ties to the higher height, clamped to 2–253.
+- The pipeline computes it after the roads, for sub-arctic only, and the settings chunk writes it.
+- Houses in sub-arctic: the above-snow set where the house's highest corner is above the snow line, the below-snow set otherwise; a multi-tile house uses its tiles' common highest corner.
+- `chunks.ts` `townRecord` sets the goals: food `TOWN_GROWTH_WINTER` in sub-arctic, food and water `TOWN_GROWTH_DESERT` in sub-tropical, none otherwise.
+- Tests: the snow line on small maps for 0%, 40% and 100% (253, the worked-out height, 2), a tie, a map that is all sea; above- and below-snow houses on a hill; town goals per climate read back from the file.
+
+**Done when** the tests pass.
+
+### 4. Snow on the ground
+
+- `ground.ts` `writeSnow(map, snowLine)`: the spec's sub-arctic table, after the void edges:
+  - clear land: the snow bit (m3 bit 4) and density `min(k, 3)` where `k ≥ 0`;
+  - trees: ground 2, density `min(k, 3)`;
+  - roads: m7 bit 5 by `Z > s` on flat foundations, `z > s` otherwise;
+  - bridge ends by their highest corner, tunnel entrances by their lowest.
+- Tile setters gain what they need to set these bits without touching anything else.
+- Tests: each tile kind just below, at and above the snow line, including `k = 0` (snowy, density 0); a road on a slope with and without a flat foundation; a bridge end and a tunnel entrance; houses and water untouched; a temperate map untouched.
+
+**Done when** the tests pass.
+
+### 5. Desert and rainforest
+
+- `sources/overpass.ts`: the desert-and-rainforest query, counted in the survey (`out count`) and fetched per piece with `out body geom`.
+- `size.ts`: its areas in the size check (1.3 KB each).
+- `zones.ts` `ZoneCollector`: desert and rainforest masks filled like the forests (a tile whose centre is inside, each area once, multipolygon holes cut out, inner tiles only). The rainforest mask also takes the forest areas not tagged `leaf_type=needleleaved`. In sub-tropical the forests are downloaded even with Forests off.
+- `writeZones(map, masks)`: the zone bits (type bits 0–1), rainforest winning overlaps, void tiles normal.
+- `ground.ts` `writeDesert(map)`: desert ground on clear tiles in the desert zone (density 1 next to a non-desert or sea tile along the axes, 3 otherwise), and m7 bit 5 on roads, bridge ends and tunnel entrances in the desert zone.
+- Pipeline: the download after the forests, with the progress stage "Downloading desert and rainforest"; zones after the roads; the desert ground with the snow, at the end.
+- Tests: the query and its counts; each tag in and out (needle-leaved forests, beaches); an overlap; a hole; desert density at the edge and inside, next to the sea; roads in and out of the desert; the size check; a temperate run makes no extra request.
+
+**Done when** the tests pass.
+
+### 6. Trees for every climate
+
+- `forests.ts`: tree types from the climate (spec's [Trees](spec.md#trees)): temperate 0–11, sub-arctic 12–19, toyland 32–40; sub-tropical rainforest 20–26 in the rainforest zone, 28–31 in the normal zone, none in the desert zone. The type and count still come from the tile's hash; a temperate forest is unchanged.
+- `setTrees` accepts any type valid for the map's climate and zone instead of only temperate ones.
+- Sub-tropical with Forests off: zones only, no trees.
+- Tests: every climate's range; sub-tropical needle-leaved (normal) and broad-leaved (rainforest) forests; no tree in the desert zone; temperate unchanged.
+
+**Done when** the tests pass.
+
+### 7. Panel and turning it on
+
+- Scenario settings: all four climates can be chosen; Snow coverage (0–100% by 10) shown only while Sub-arctic is chosen, with its hint.
+- Result panel: the climate; for sub-arctic "Snow line: height n, from c% snow coverage"; for sub-tropical the desert and rainforest tile counts.
+- Docs: the frontend spec's Scenario settings (climates on, Snow coverage, `climate=` and `snow=` in the URL), the scenario spec (climate in the settings chunk, links to this spec), the intent's "What we have now", CLAUDE.md.
+- Tests: the menu (climates enabled, Snow coverage shown and hidden, its value kept across climates); the panel lines for each climate.
+
+**Done when** the tests pass, and a scenario of each climate generates under `npm run dev`.
+
+### 8. Samples and tuning
+
+- `npm run scenarios` gets `CLIMATES=` (default all four) and writes one scenario and preview per climate, region and size; the preview colours snow white and desert yellow.
+- A sub-tropical sample region with desert mapped in OSM (for example around Las Vegas) is added next to Utrecht and Innsbruck.
+- The report: snow line and share of land above it; desert and rainforest tiles and their sources; house population by climate against temperate; towns whose centre is in the desert zone or above the snow line.
+- Settle the spec's open questions on the samples: whether bare rock and scree should be desert (Innsbruck as sub-tropical), whether every non-needle-leaved forest should be rainforest, and what to do with town centres in the desert.
+- Docs in step with what was built.
+
+**Done when** the report is in this plan and the open questions are answered.
+
+## Deferred
+
+- **Checks in OpenTTD,** as for the scenario: each climate's samples load in OpenTTD 16 in the Scenario Editor and with Play Scenario, show the right climate, snow and desert, keep them unchanged after a few game months (the tile loop agrees with what was written), and their towns grow when given food and water.
+- **Industries** (`docs/industries/`), which build on the climate's zones and snow line.
+
+## Open questions that affect this plan
+
+- **The desert and rainforest tags** (spec): settled in Phase 8 on the samples; changing them is a change to `zones.ts` and the query only.
+- **A sub-tropical sample region:** which region best shows mapped desert next to towns and rainforest. To choose in Phase 8.

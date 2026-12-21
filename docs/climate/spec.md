@@ -1,0 +1,201 @@
+# Climate Spec
+
+## Purpose
+
+This spec turns [intent.md](intent.md) into behaviour: how the scenario output builds a map in each of OpenTTD's four climates, **temperate**, **sub-arctic**, **sub-tropical** and **toyland**. It changes the scenario only. The heightmap and the town JSON don't carry a climate. Terrain, water, roads, bridges and town layouts don't change with the climate; the climate decides the settings in the file, the snow line, the desert and rainforest zones, the ground, the houses, the trees and the towns' growth goals.
+
+Facts about OpenTTD come from its 15.0 source (`~/OpenTTD`, tag 15.0); the scenario is written in 15's savegame version (362), which 16 loads (see [../scenario/spec.md](../scenario/spec.md)).
+
+## Input
+
+The `GenerateRequest` gets two fields, both used only by the scenario:
+
+- **`climate`:** `'temperate'` (the default), `'arctic'`, `'tropic'` or `'toyland'`, OpenTTD's own names (`LandscapeType`).
+- **`snowCoverage`:** the share of the land above the snow line, in percent: 0 to 100 in steps of 10, 40 by default (OpenTTD's `snow_coverage` setting, `DEF_SNOW_COVERAGE`). Used only in sub-arctic; sent whatever the climate, so switching back and forth keeps it.
+
+Both come from the selection, like the start year.
+
+## Decisions taken in the intent
+
+- The player picks the climate; the app neither picks nor suggests one.
+- The player sets the snow line, as snow coverage.
+- Desert and rainforest come from the map (OSM) only; OpenTTD's generated desert isn't used.
+- Town densities are the same in every climate.
+- Snow is written into the file wherever the writer knows how.
+- Town names are the same in every climate.
+
+## Output
+
+### The file
+
+- **Settings chunk** (`PATS`): `game_creation.landscape` is the climate (0 temperate, 1 sub-arctic, 2 sub-tropical, 3 toyland), and `game_creation.snow_line_height` the snow line (see [Snow line](#snow-line)) in sub-arctic. The other climates write OpenTTD's default snow line height, which they never use.
+- **File name:** the climate is added for anything but temperate, after the orientation: `osm2ottd-512x256-51.800_4.625-arctic.scn`, `…-turn1-tropic.scn`. Two scenarios of the same box in different climates don't overwrite each other.
+- **Everything else** is as in the scenario spec.
+
+### What changes, by climate
+
+| | Temperate | Sub-arctic | Sub-tropical | Toyland |
+|---|---|---|---|---|
+| Snow line | – | from Snow coverage | – | – |
+| Tropic zones | – | – | desert and rainforest from OSM | – |
+| Ground | grass | snow above the snow line | desert in the desert zone | grass |
+| Houses | temperate set | below-snow and above-snow sets | sub-tropical set | toyland set |
+| Trees on forest tiles | temperate types | sub-arctic types | rainforest types in the rainforest, sub-tropical types elsewhere | toyland types |
+| Town growth goals | none | food, in winter | food and water, in the desert | none |
+
+## Pipeline
+
+The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gains:
+
+- **Downloads (sub-tropical only):** the desert and rainforest areas, piece by piece, with the other downloads, counted in the survey and in the size check (see [Desert and rainforest](#desert-and-rainforest)).
+- **Build:** after the roads (step 3), which are the last step to change heights, and before the houses:
+  1. **snow line** (sub-arctic), from the finished heights;
+  2. **tropic zones** (sub-tropical), from the desert and rainforest masks.
+- Houses and trees are then chosen for the climate, with the snow line and zones known; the ground (snow and desert) is written last, after the void edges, on the tiles that end up as clear land, trees or roads.
+
+## Snow line
+
+The snow line is OpenTTD's own for a map it generates, on the scenario's finished heights (`CalculateCoverageLine` with no edge term, and `CalculateSnowLine`, `landscape.cpp`):
+
+1. Count the tiles at each height, using each tile's height (`TileHeight`, the height of its north corner), over the whole map, void edges included.
+2. The land is every tile above height 0; the goal is `land × coverage / 100` tiles (integer division).
+3. From the highest possible height (255) down to 1, add up the tiles at that height or above, and keep the height whose total is closest to the goal. A tie keeps the higher height.
+4. The snow line is that height, but at least 2 ("we do not have snow sprites on coastal tiles"), and at most 253, the setting's own limit (`snow_line_height`, `MAX_TILE_HEIGHT − 2`; OpenTTD's generator would store 255 for 0%, which the setting's range doesn't allow).
+
+So 0% gives a snow line of 253 (no snow unless the land reaches height 252), 100% gives 2, and 40% leaves about 40% of the land at or above the line.
+
+- **Saved, not recalculated.** `snow_line_height` is in the settings chunk for every savegame version. When a scenario is loaded, in the Scenario Editor or with Play Scenario, OpenTTD first resets every setting to its default and then reads the file's, and nothing recalculates the snow line afterwards (`ResetSettings`, `saveload.cpp`; `settings_sl.cpp`; `openttd.cpp`). A file without it would get the default, 10. The same holds for `landscape`: a file without it loads as temperate.
+- **No variable snow line:** without a NewGRF, `GetSnowLine()` is the setting all year.
+
+The result panel shows the snow line height with the coverage it came from, so the player can relate it to the Highest peak.
+
+## Desert and rainforest
+
+Only in sub-tropical. Each tile's tropic zone is normal, desert or rainforest.
+
+### Sources
+
+| Zone | OSM areas (ways and multipolygons) |
+|---|---|
+| Desert | `natural=desert`, `natural=sand`, `natural=dune`, `natural=bare_rock`, `natural=scree`, `landcover=sand`, `landcover=bare_ground` |
+| Rainforest | `natural=wood` and `landuse=forest`, except those tagged `leaf_type=needleleaved`; `wetland=mangrove`; `wetland=swamp` |
+
+- **Why these.** OSM has no rainforest tag (`wood=rainforest` and similar are unused), and `natural=desert` is rare (fewer than 1,000 areas, mostly salt pans and dry lake beds) because deserts are mapped as what they are made of: sand (600,000 areas), bare rock (1.4 million) and scree (410,000). OpenTTD's desert is bare, dry land, and its rainforest is where its broad-leaved jungle trees grow, so desert is the barren ground the map has, and rainforest its forests that aren't needle-leaved, and its mangroves and swamps.
+- `natural=beach` is left out: beaches lie along the shore, which is OpenTTD's shore and sea.
+- **Not downloaded** in the other climates.
+
+### Onto the grid
+
+- As forests: a tile whose centre lies inside an area takes its zone (`fillArea` in `src/geo/raster.ts`, the forests' rasteriser). Areas smaller than a tile mostly disappear.
+- **Overlaps:** a tile inside both a desert and a rainforest area is rainforest (a forest drawn over sand or rock is the more specific mapping).
+- **Void tiles** stay normal (OpenTTD asserts it, `SetTropicZone`).
+- **Everything else** in the zone keeps its zone: water, roads, houses. The zone is two bits of the tile's type byte (bits 0–1), next to the tile class and the bridge bits, and every tile type keeps it.
+- With no desert or rainforest on the map, every tile is normal: a region with neither, such as most of Europe, is played as sub-tropical land without desert. The result panel says how many tiles are desert and rainforest.
+
+### Downloads
+
+- One more query per piece, only in sub-tropical: `wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]; wr["landcover"~"^(sand|bare_ground)$"]; wr["wetland"~"^(mangrove|swamp)$"]`, with `out body geom`.
+- The rainforest's forests are the Forests feature's download, which in sub-tropical runs even with Forests off (then the forests only give the zone, and no trees are planted).
+- Counted in the survey (`out count`) and the size check like the forests (about 1.3 KB per area), and shown in progress as "Downloading desert and rainforest".
+- Only the tags above (and `leaf_type`) are read.
+
+## Ground
+
+OpenTTD keeps snow and desert up to date in its tile loop, which also runs in the Scenario Editor (each tile every 256 ticks, `openttd.cpp`). The writer writes the state the tile loop would reach, so the map looks right as soon as it is opened and nothing changes visibly afterwards. Throughout, `z` is a tile's lowest corner height (`GetTileZ`), `Z` its highest (`GetTileMaxZ`), `s` the snow line, and `k = z − s + 1`.
+
+### Sub-arctic
+
+| Tile | Stored in | Written as | OpenTTD's rule |
+|---|---|---|---|
+| Clear land | m3 bit 4 (snow), m5 bits 0–1 (density); the ground type under the snow (m5 bits 2–4) stays grass | snowy where `k ≥ 0`, density `min(k, 3)`; otherwise grass, density 3 | `TileLoopClearAlps`, `clear_cmd.cpp`; snow fades in one density step per loop, so writing it saves up to four loops of fading in |
+| Trees | m2 bits 6–8 (ground), m2 bits 4–5 (density) | ground 2 (snow) where `k ≥ 0`, density `min(k, 3)`; otherwise grass, density 3 | `TileLoopTreesAlps`, `tree_cmd.cpp`; sub-arctic trees on snow of density 2 or more are drawn snowy |
+| Roads (straight and junctions) | m7 bit 5 | set where `Z > s` on a tile with a flat foundation, or `z > s` otherwise | `TileLoop_Road`, `road_cmd.cpp` |
+| Bridge ends and tunnel entrances | m7 bit 5 | set where `Z > s` for a bridge end, `z > s` for a tunnel entrance | `TileLoop_TunnelBridge`, `tunnelbridge_cmd.cpp` |
+| Houses, water, shore, void | nothing | – | houses are snowy by being from the above-snow set; water and stations draw snow from their height |
+
+### Sub-tropical
+
+| Tile | Stored in | Written as | OpenTTD's rule |
+|---|---|---|---|
+| Every non-void tile | type bits 0–1 (zone) | its zone from [Desert and rainforest](#desert-and-rainforest) | never recalculated after a map is made |
+| Clear land in the desert zone | m5 bits 2–4 (ground 5, desert), bits 0–1 (density) | desert, density 1 if any of its four neighbours along the axes is outside the desert zone or sea, 3 otherwise | `TileLoopClearDesert`, `clear_cmd.cpp`, which turns any ground in the desert zone to desert |
+| Clear land elsewhere | | grass, density 3, as now | the same function turns desert outside the zone back to grass |
+| Trees | | none in the desert zone (rainforest wins overlaps), so grass, density 3, as now | in the desert zone, OpenTTD would keep every tree but a cactus dying and regrowing forever (`TileLoop_Trees`) |
+| Roads, bridge ends, tunnel entrances | m7 bit 5 | set in the desert zone | `TileLoop_Road`, `TileLoop_TunnelBridge`; never cleared again |
+
+### Temperate and toyland
+
+No snow, no zones: everything as now.
+
+- **Grass density 3** stays what every clear tile is written with: in the editor, OpenTTD turns grass of a lower density into grass or rough at random (`clear_cmd.cpp`).
+- Nothing on load checks or replaces snow, zones, house climates or tree types, so the writer alone is responsible for them being right.
+
+## Houses
+
+The same rules as the scenario's [Houses](../scenario/spec.md#houses), with the climate's own set:
+
+- **Which set:** the houses of OpenTTD's base set (`table/town_land.h`, 110 types) flagged for the climate: temperate (31 types), sub-arctic below the snow line (22), sub-arctic above it (17), sub-tropical (23), toyland (18).
+- **Sub-arctic, above or below:** a house is from the above-snow set when its highest corner is above the snow line, and from the below-snow set otherwise, as OpenTTD decides (`maxz > HighestSnowLine()`, `town_cmd.cpp`). For a 2-tile or 4-tile house, the highest corner of all its tiles.
+- **Densities unchanged:** a town tile's density (houses, flats, centre) stands for the same OpenTTD zone in every climate (outskirts, inner suburb, centre), and the tile picks among the set's houses for that zone and the start year, with equal chances, as now. The population per tile follows from the set:
+
+  | Set | Houses (outskirts) | Flats (inner suburb) | Centre |
+  |---|---|---|---|
+  | Temperate, 1950 | 16 (5 types) | 48 (13) | 62 (9) |
+  | Sub-arctic below snow, 1950 | 16 (6) | 36 (6) | 39 (5) |
+  | Sub-arctic above snow, 1950 | 16 (6) | 43 (5) | 65 (3) |
+  | Sub-tropical, 1950 | 15 (5) | 25 (8) | 24 (8) |
+  | Toyland, any year | 17 (10) | 40 (15) | 48 (11) |
+  | Temperate, 1990 | 24 (7) | 49 (15) | 95 (16) |
+  | Sub-arctic below snow, 1990 | 16 (5) | 88 (13) | 112 (13) |
+  | Sub-tropical, 1990 | 15 (6) | 67 (15) | 89 (17) |
+
+  (Average people per tile of the zone's houses, with 2-tile and 4-tile houses spread over their tiles; the number of house types in brackets. Statues, fountains and parks count as 0.) A 1950 sub-tropical centre holds less than half a temperate one: in 1950 the set's large buildings don't exist yet. That is what OpenTTD's own towns of that climate get.
+- **Churches and stadiums:** one each per town, as now; sub-arctic's stadium is only in the below-snow set, and sub-tropical and toyland have their own churches (and toyland no stadium).
+- **The table:** `houses.ts` holds all 110 types with their climate flags, from `table/town_land.h`, instead of the temperate ones only.
+
+## Trees
+
+The **Forests** feature, with the climate's tree types (`tree_map.h`):
+
+| Climate | Tile | Tree types |
+|---|---|---|
+| Temperate | any | 0–11 |
+| Sub-arctic | any | 12–19 |
+| Sub-tropical | rainforest zone | 20–26 (rainforest) |
+| Sub-tropical | normal zone | 28–31 (sub-tropical) |
+| Sub-tropical | desert zone | none: a forest tile in the desert zone can't happen (rainforest wins), and cacti (27) aren't planted |
+| Toyland | any | 32–40 |
+
+- Count and growth as now: 2 to 4 fully grown trees of one type per tile, from the tile's hash.
+- In sub-tropical, a needle-leaved forest is in the normal zone and gets sub-tropical trees; every other forest is rainforest and gets rainforest trees.
+- The ground under the trees follows [Ground](#ground).
+
+## Town records
+
+Each town's growth goals (`goal`, indexed by town effect) are set as `DoCreateTown` sets them for a town founded in that climate:
+
+- **Sub-arctic:** food (`TAE_FOOD`, 5) is `TOWN_GROWTH_WINTER` (`0xFFFFFFFE`).
+- **Sub-tropical:** food (5) and water (`TAE_WATER`, 4) are `TOWN_GROWTH_DESERT` (`0xFFFFFFFF`).
+- **Temperate and toyland:** all 0, as now.
+
+OpenTTD then applies them during growth: a sub-arctic town whose centre is at or above the snow line, with more than 90 people, grows only in months it receives food; a sub-tropical town whose centre is in the desert zone, with more than 60, only in months it receives food and water. The goals are set for every town, as OpenTTD does; where the town is decides whether they apply.
+
+## User interface
+
+- **Scenario settings → Climate:** all four climates can be chosen; Temperate is the default. Kept in the URL as `climate=` (`arctic`, `tropic`, `toyland`; left out for temperate). An unknown value falls back to temperate.
+- **Scenario settings → Snow coverage:** a list from 0% to 100% in steps of 10, 40% by default, shown only while Sub-arctic is chosen, with the hint "Share of the land above the snow line, as in OpenTTD's new-game settings." Kept in the URL as `snow=` (left out at 40), and kept while another climate is chosen.
+- **Progress:** sub-tropical adds "Downloading desert and rainforest" after the forests.
+- **Result panel:** the climate, and for sub-arctic the snow line ("Snow line: height 9, from 40% snow coverage"), for sub-tropical the desert and rainforest tiles. The import instructions don't change: the file carries its climate, and OpenTTD loads it in that climate whatever the player's own setting.
+- **Attribution:** as now; desert and rainforest are OSM data, covered by the ODbL line.
+
+## Out of scope
+
+- NewGRFs, including house, tree and climate sets, and variable snow lines.
+- Cacti, OpenTTD's generated desert and rainforest, and any desert or rainforest not on the map.
+- Industries (designed in `docs/industries/`, on top of this).
+- Climate in the heightmap or the town JSON.
+
+## Open questions
+
+- **The desert and rainforest tags.** Whether bare rock and scree should be desert (they make high mountains desert in a sub-tropical Alps), and whether all non-needle-leaved forests should be rainforest, or only those in regions that are really tropical. To be judged on the samples.
+- **Desert-zone towns and water.** A sub-tropical town whose centre is in the desert stops growing past 60 people until it gets water and food. With desert from the map, a town on sand (a desert oasis town, or a coastal resort on mapped dunes) is such a town. Whether that is what the player wants, or whether town centres should be kept out of the desert zone, is to be seen on the samples.
