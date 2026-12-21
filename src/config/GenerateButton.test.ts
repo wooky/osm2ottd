@@ -121,7 +121,9 @@ describe('GenerateButton', () => {
 
     selection.toggleFeature('towns')
     await vi.waitFor(() => expect(item(/^Generate town JSON/)).toBeDisabled())
-    expect(item(/^Generate town JSON/)).toHaveTextContent(/turn on Cities and towns in Features/)
+    expect(item(/^Generate town JSON/)).toHaveTextContent(
+      /turn on Cities and towns in Scenario settings/,
+    )
     expect(item(/^Generate heightmap/)).toBeEnabled()
     expect(item(/^Generate scenario/)).toBeEnabled()
   })

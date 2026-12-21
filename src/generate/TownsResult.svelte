@@ -43,7 +43,8 @@
   </p>
   {#if !includeVillages}
     <p>
-      To use villages too, turn on <strong>Include villages</strong> under Cities and towns in Features.
+      To use villages too, turn on <strong>Include villages</strong> under Cities and towns in Scenario
+      settings.
     </p>
   {/if}
   <div class="actions">

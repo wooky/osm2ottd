@@ -72,7 +72,7 @@
   <p class="warning" role="note">
     This scenario has no towns, and OpenTTD won't start a game without one. Open it in the
     <strong>Scenario Editor</strong> and found a town before playing{#if !request.features.towns},
-      or turn on <strong>Cities and towns</strong> in Features and generate it again{/if}.
+      or turn on <strong>Cities and towns</strong> in Scenario settings and generate it again{/if}.
   </p>
 {/if}
 

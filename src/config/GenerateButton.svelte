@@ -62,7 +62,7 @@
   const unavailable = (option: GenerateOption): string | null => {
     if (!option.supported) return 'coming soon'
     if (option.requires && !selection.features[option.requires].enabled) {
-      return `turn on ${featureDef(option.requires).label} in Features`
+      return `turn on ${featureDef(option.requires).label} in Scenario settings`
     }
     return null
   }

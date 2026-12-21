@@ -45,13 +45,12 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 |---|---|---|
 | Map width | 64, 128, …, 4096 | OpenTTD map sides are powers of two |
 | Map height | 64, 128, …, 4096 | |
-| Features | checklist (see below) | What to bring over from OSM besides terrain |
+| Scenario settings | menu button | A drop-down of settings for **Generate scenario**: **Start year**, **Climate** and the **Features** checklist (see below). Generate town JSON also uses the Cities and towns options |
 | Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
-| Start year | whole number, 1950 by default | The year a scenario starts in, so only Generate scenario uses it. 1950 and the limits (0 to 5,000,000) are OpenTTD's own. A value outside them, or not a whole number, is put back to the previous year. See `docs/scenario/intent.md` |
 | Rotate | button | Turns OpenTTD's axes a further 90° clockwise on the world map, through four orientations. The button names where x and y point (for example "x west, y south"), and the arrows on the box show it. See [Orientation](#orientation) |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
-| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (none now). Generate scenario needs no feature (with every feature off it is the land and the sea). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Choosing an output starts a run, shown in the generation panel (only one run at a time; starting another asks whether to cancel the current one). The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
+| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (none now). Generate scenario needs no feature (with every feature off it is the land and the sea). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Scenario settings". Choosing an output starts a run, shown in the generation panel (only one run at a time; starting another asks whether to cancel the current one). The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
 
 Heightmap settings will be added to this bar later, as the conversion features are built.
 
@@ -72,6 +71,14 @@ The box is a north-up rectangle on the world map, but in OpenTTD the map can lie
 - The void edges are x = 0 and y = 0, the two edges away from the most positive corner; the heightmap panel names them.
 
 ## Feature selection
+
+### Scenario settings menu
+
+The settings that only make sense for a scenario are grouped in one drop-down, **Scenario settings**, so the bar keeps to what every output uses:
+
+- **Start year:** a whole number, 1950 by default. 1950 and the limits (0 to 5,000,000) are OpenTTD's own. A value outside them, or not a whole number, is put back to the previous year. See `docs/scenario/intent.md`.
+- **Climate:** Temperate, Sub-arctic, Sub-tropical or Toyland. Only Temperate can be built (the scenario writer has only the temperate houses and trees), so the others are listed as "coming soon" and can't be chosen; the climate is not kept in the state or the URL until one of them is built.
+- **Features:** the checklist below, with its "n of 4" count.
 
 The terrain (heightmap) is always generated. On top of it, the user chooses which real-world features to include. The **Features** control is a dropdown that opens a checklist, which keeps the configuration bar compact. When closed, it shows a summary such as "Features: 3 of 5".
 

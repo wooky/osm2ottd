@@ -2,9 +2,8 @@
   import { axisDirections } from '../geo/orientation'
   import { isMapSize, MAP_SIZES } from '../state/mapSize'
   import { getSelection } from '../state/selection.svelte'
-  import { isStartYear, MAX_START_YEAR, MIN_START_YEAR } from '../state/startYear'
   import type { Place } from '../search/nominatim'
-  import FeaturesMenu from './FeaturesMenu.svelte'
+  import ScenarioSettings from './ScenarioSettings.svelte'
   import GenerateButton from './GenerateButton.svelte'
   import SearchBox from './SearchBox.svelte'
 
@@ -23,13 +22,6 @@
   }
 
   const axes = $derived(axisDirections(selection.orientation))
-
-  /** A year OpenTTD can't start in is put back to the current one. */
-  function setStartYear(input: HTMLInputElement) {
-    const n = input.valueAsNumber
-    if (isStartYear(n)) selection.setStartYear(n)
-    else input.value = String(selection.startYear)
-  }
 </script>
 
 <header class="config-bar">
@@ -69,7 +61,7 @@
     <span class="unit">x {axes.x}, y {axes.y}</span>
   </button>
 
-  <FeaturesMenu />
+  <ScenarioSettings />
 
   <label
     class="group"
@@ -81,19 +73,6 @@
       onchange={(e) => selection.setAccurateCoastlines(e.currentTarget.checked)}
     />
     Accurate coastlines
-  </label>
-
-  <label class="group" title="The year the scenario starts in. OpenTTD's default is 1950.">
-    Start year
-    <input
-      class="year"
-      type="number"
-      min={MIN_START_YEAR}
-      max={MAX_START_YEAR}
-      step="1"
-      value={selection.startYear}
-      onchange={(e) => setStartYear(e.currentTarget)}
-    />
   </label>
 
   <label class="group">
@@ -155,10 +134,6 @@
 
   .rotate:hover {
     background: #f3f3f3;
-  }
-
-  .year {
-    width: 5.5em;
   }
 
   .unit {

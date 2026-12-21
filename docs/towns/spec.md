@@ -210,8 +210,8 @@ Everything comes from the **Overpass API**, with the same servers, retries, cach
 ## User interface
 
 - **No version choice:** until OpenTTD 16's release the Generate menu had two buttons, **OpenTTD 15** and **OpenTTD 16**, kept in the URL as `ottd=`. They are gone; an old link's `ottd=` is ignored.
-- **Names:** a new option under Cities and towns in Features, **English names**, off by default (native names). Kept in the URL with the other options.
-- **Generate town JSON** is enabled only while Cities and towns is on, with the hint "turn on Cities and towns in Features" otherwise.
+- **Names:** a new option under Cities and towns in Features (now in the Scenario settings menu), **English names**, off by default (native names). Kept in the URL with the other options.
+- **Generate town JSON** is enabled only while Cities and towns is on, with the hint "turn on Cities and towns in Scenario settings" otherwise.
 - **Progress:** the same panel as the heightmap, with the stages "Finding towns", "Counting buildings", "Downloading buildings: 3 of 12 pieces" (or land use; places only skips it), "Measuring towns" and "Writing the file". Retries and the busy message are shown as for coastlines.
 - **Large box:** when the size check is over the threshold, the panel says so, with the size of each way, and offers four choices. For example: "This area has about 16 million buildings. Downloading them needs about 480 MB from OpenStreetMap and may take a long time."
   - **Download buildings** (about 480 MB): towns sized from their buildings, as for smaller boxes.

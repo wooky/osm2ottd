@@ -1,7 +1,7 @@
 /**
  * Features the user can bring over from OSM on top of the terrain (see docs/frontend/spec.md).
  *
- * This list drives both the store's defaults and the Features menu, so adding, removing or
+ * This list drives both the store's defaults and the Scenario settings menu, so adding, removing or
  * disabling a feature is a change here only. Industries are left out until the spec's open
  * question about them is settled. Railways are deliberately absent: OpenTTD track must belong
  * to a company.
