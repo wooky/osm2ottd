@@ -10,7 +10,8 @@
 import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
 import { houseSetAt } from './houses'
 import { snowLine } from './snowLine'
-import { writeSnow } from './ground'
+import { writeDesert, writeSnow } from './ground'
+import { writeZones, ZoneCollector } from './zones'
 import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
@@ -53,6 +54,7 @@ export type ScenarioStage =
   | 'roads'
   | 'water'
   | 'forests'
+  | 'zones'
   | 'streets'
   | 'build'
   | 'write'
@@ -103,6 +105,9 @@ export interface ScenarioStats {
   snowLine: number | null
   /** Clear and tree tiles written snowy. */
   snowTiles: number
+  /** Sub-tropical tiles in the desert and the rainforest zone. */
+  desertTiles: number
+  rainforestTiles: number
 }
 
 export interface ScenarioResult {
@@ -159,6 +164,8 @@ export async function generateScenario(
   const roads = features.roads
   const water = !!features.water
   const forests = !!features.forests
+  // Sub-tropical takes its rainforest from the forests, so downloads them even with Forests off.
+  const tropic = request.climate === 'tropic'
 
   // Terrain: the heightmap's image, turned for the orientation and imported counter clockwise
   // as OpenTTD does.
@@ -187,7 +194,8 @@ export async function generateScenario(
       {
         roads: roads ? { includeSecondary: !!roads.includeSecondary } : undefined,
         water,
-        forests,
+        forests: forests || tropic,
+        zones: tropic,
       },
       pieceProgress('count'),
     )
@@ -210,7 +218,7 @@ export async function generateScenario(
     attribution.push(deps.towns.attribution)
   }
   if (!sizing) await sizeCheck(null)
-  const anyData = !!roads || water || forests || found.towns.length > 0
+  const anyData = !!roads || water || forests || tropic || found.towns.length > 0
   if (anyData && !attribution.includes(deps.data.attribution)) {
     attribution.push(deps.data.attribution)
   }
@@ -239,9 +247,22 @@ export async function generateScenario(
     check()
   }
   const forestIn = new ForestCollector(grid)
-  if (forests) {
+  const zoneIn = new ZoneCollector(grid)
+  if (forests || tropic) {
     progress('forests', 0, pieces.length)
-    await deps.data.fetchForests(pieces, (a) => forestIn.addAreas(a), pieceProgress('forests'))
+    await deps.data.fetchForests(
+      pieces,
+      (a) => {
+        if (forests) forestIn.addAreas(a)
+        if (tropic) zoneIn.addAreas(a)
+      },
+      pieceProgress('forests'),
+    )
+    check()
+  }
+  if (tropic) {
+    progress('zones', 0, pieces.length)
+    await deps.data.fetchZones(pieces, (a) => zoneIn.addAreas(a), pieceProgress('zones'))
     check()
   }
 
@@ -282,10 +303,12 @@ export async function generateScenario(
     houseSetAt(request.climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
   )
   progress('build', 3, steps)
+  const zones = tropic ? writeZones(map, zoneIn.mask) : null
   const trees = forests ? plantForests(map, forestIn.mask) : null
   progress('build', 4, steps)
   setVoidEdges(map)
   const snowy = snow === null ? null : writeSnow(map, snow)
+  if (tropic) writeDesert(map)
   progress('build', 5, steps)
   check()
 
@@ -331,6 +354,8 @@ export async function generateScenario(
       treeTiles: trees?.treeTiles ?? 0,
       snowLine: snow,
       snowTiles: snowy?.snowyGround ?? 0,
+      desertTiles: zones?.desertTiles ?? 0,
+      rainforestTiles: zones?.rainforestTiles ?? 0,
     },
     attribution,
   }

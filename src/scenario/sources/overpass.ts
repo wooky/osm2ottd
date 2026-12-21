@@ -1,6 +1,7 @@
 /**
  * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water, main
- * roads, town streets and forests.
+ * roads, town streets, forests, and in sub-tropical the desert and rainforest areas
+ * (docs/climate/spec.md, "Desert and rainforest").
  *
  * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
  * piece's river lines with their geometry and the bounding boxes of its water areas in one
@@ -35,6 +36,7 @@ const ROAD_SOURCE = 'Road data'
 export const PIECE_DEGREES = 0.5
 const STREET_SOURCE = 'Street data'
 const FOREST_SOURCE = 'Forest data'
+const ZONE_SOURCE = 'Desert and rainforest data'
 const COUNT_SOURCE = 'Map data'
 
 /** Water areas whose geometry is asked for in one request. */
@@ -69,6 +71,8 @@ export interface CountKinds {
   roads?: { includeSecondary: boolean }
   water?: boolean
   forests?: boolean
+  /** The desert and rainforest areas (sub-tropical). */
+  zones?: boolean
 }
 
 /** The box's downloads, counted. */
@@ -77,6 +81,8 @@ export interface ScenarioCounts {
   waterAreas: number
   riverLines: number
   forests: number
+  /** Desert, mangrove and swamp areas. */
+  zones: number
 }
 
 /** The counts each piece gets, in order. */
@@ -91,6 +97,7 @@ function countStatements(kinds: CountKinds): ((b: string) => string)[] {
     out.push((b) => `(${RIVER_LINES.replaceAll('{bbox}', b)});out count;`)
   }
   if (kinds.forests) out.push((b) => `${FORESTS.replaceAll('{bbox}', b)}out count;`)
+  if (kinds.zones) out.push((b) => `${ZONES.replaceAll('{bbox}', b)}out count;`)
   return out
 }
 
@@ -112,6 +119,20 @@ const FORESTS = '(wr["landuse"="forest"]{bbox};wr["natural"="wood"]{bbox};);'
 export function forestsQuery(piece: QueryBox): string {
   const b = bbox(piece)
   return `[out:json][timeout:180];${FORESTS.replaceAll('{bbox}', b)}out body geom;`
+}
+
+/**
+ * The desert and rainforest areas besides forests: bare ground for the desert, mangroves and
+ * swamps for the rainforest (docs/climate/spec.md, "Sources").
+ */
+const ZONES =
+  '(wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]{bbox};' +
+  'wr["landcover"~"^(sand|bare_ground)$"]{bbox};' +
+  'wr["wetland"~"^(mangrove|swamp)$"]{bbox};);'
+
+/** A piece's desert, mangrove and swamp areas, with geometry. */
+export function zonesQuery(piece: QueryBox): string {
+  return `[out:json][timeout:180];${ZONES.replaceAll('{bbox}', bbox(piece))}out body geom;`
 }
 
 /** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
@@ -203,6 +224,12 @@ export interface ScenarioSource {
     onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
+  /** The box's desert, mangrove and swamp areas, piece by piece. */
+  fetchZones(
+    pieces: readonly QueryBox[],
+    onAreas: (areas: OverpassAreaElement[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
   /** Town streets of `classes` in the towns' boxes, `STREET_BOX_BATCH` boxes a request. */
   fetchStreets(
     boxes: readonly QueryBox[],
@@ -274,7 +301,13 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
     },
 
     async count(pieces, kinds, { onPiece, signal } = {}) {
-      const counts: ScenarioCounts = { roads: 0, waterAreas: 0, riverLines: 0, forests: 0 }
+      const counts: ScenarioCounts = {
+        roads: 0,
+        waterAreas: 0,
+        riverLines: 0,
+        forests: 0,
+        zones: 0,
+      }
       const per = countStatements(kinds).length
       if (!per) return counts
       for (let at = 0; at < pieces.length; at += COUNT_BATCH) {
@@ -301,6 +334,7 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
             counts.riverLines += own.shift()!
           }
           if (kinds.forests) counts.forests += own.shift()!
+          if (kinds.zones) counts.zones += own.shift()!
         }
         onPiece?.(Math.min(at + COUNT_BATCH, pieces.length), pieces.length)
       }
@@ -312,6 +346,17 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
         const json = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
           forestsQuery(pieces[p]),
           request(FOREST_SOURCE, signal),
+        )
+        onAreas(json.elements ?? [])
+        onPiece?.(p + 1, pieces.length)
+      }
+    },
+
+    async fetchZones(pieces, onAreas, { onPiece, signal } = {}) {
+      for (let p = 0; p < pieces.length; p++) {
+        const json = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
+          zonesQuery(pieces[p]),
+          request(ZONE_SOURCE, signal),
         )
         onAreas(json.elements ?? [])
         onPiece?.(p + 1, pieces.length)

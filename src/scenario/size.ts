@@ -19,6 +19,8 @@ export const BYTES_PER_RIVER_LINE = 1200
 export const BYTES_PER_WATER_AREA = 3300
 /** A forest area with its geometry (`out body geom`). */
 export const BYTES_PER_FOREST = 1700
+/** A desert, mangrove or swamp area with its geometry: not measured, taken as a forest's. */
+export const BYTES_PER_ZONE_AREA = BYTES_PER_FOREST
 
 /**
  * The share of water areas at least a tile across, whose geometry is downloaded: 18% on 156 m
@@ -35,6 +37,8 @@ export interface ScenarioEstimate {
   roadsMegabytes: number
   waterMegabytes: number
   forestsMegabytes: number
+  /** The desert and rainforest areas (sub-tropical). */
+  zonesMegabytes: number
   /** Everything, with the towns sized from buildings. */
   totalMegabytes: number
 }
@@ -52,13 +56,19 @@ export function scenarioEstimate(
       counts.riverLines * BYTES_PER_RIVER_LINE,
   )
   const forestsMegabytes = mb(counts.forests * BYTES_PER_FOREST)
+  const zonesMegabytes = mb(counts.zones * BYTES_PER_ZONE_AREA)
   return {
     towns,
     roadsMegabytes,
     waterMegabytes,
     forestsMegabytes,
+    zonesMegabytes,
     totalMegabytes:
-      roadsMegabytes + waterMegabytes + forestsMegabytes + (towns?.buildingMegabytes ?? 0),
+      roadsMegabytes +
+      waterMegabytes +
+      forestsMegabytes +
+      zonesMegabytes +
+      (towns?.buildingMegabytes ?? 0),
   }
 }
 

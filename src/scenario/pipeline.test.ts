@@ -167,11 +167,24 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
       { lat: 52.4, lon: 5.7 },
     ],
   }
+  // Sand across the road's eastern part.
+  const sand = {
+    type: 'way',
+    id: 400,
+    tags: { natural: 'sand' },
+    geometry: [
+      { lat: 52.1, lon: 5.5 },
+      { lat: 52.1, lon: 5.8 },
+      { lat: 51.9, lon: 5.8 },
+      { lat: 51.9, lon: 5.5 },
+      { lat: 52.1, lon: 5.5 },
+    ],
+  }
   return {
     attribution: 'Map data: test',
     count: vi.fn<ScenarioSource['count']>(async (_pieces, _kinds, o) => {
       o?.onPiece?.(1, 1)
-      return { roads: 1, waterAreas: 0, riverLines: 1, forests: 1, ...counts }
+      return { roads: 1, waterAreas: 0, riverLines: 1, forests: 1, zones: 1, ...counts }
     }),
     fetchRoads: vi.fn<ScenarioSource['fetchRoads']>(async (pieces, _secondary, onWays, o) => {
       onWays([road])
@@ -185,6 +198,10 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
     }),
     fetchForests: vi.fn<ScenarioSource['fetchForests']>(async (pieces, onAreas, o) => {
       onAreas([forest])
+      o?.onPiece?.(pieces.length, pieces.length)
+    }),
+    fetchZones: vi.fn<ScenarioSource['fetchZones']>(async (pieces, onAreas, o) => {
+      onAreas([sand])
       o?.onPiece?.(pieces.length, pieces.length)
     }),
     fetchStreets: vi.fn<ScenarioSource['fetchStreets']>(async (_boxes, _classes, onWays, o) => {
@@ -412,6 +429,8 @@ describe('generateScenario', () => {
       treeTiles: 0,
       snowLine: null,
       snowTiles: 0,
+      desertTiles: 0,
+      rainforestTiles: 0,
     })
     expect(r.attribution).toEqual(['Elevation: test'])
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {
@@ -437,8 +456,47 @@ describe('generateScenario', () => {
         roads: feature === 'roads' ? { includeSecondary: false } : undefined,
         water: feature === 'water',
         forests: feature === 'forests',
+        zones: false,
       })
+      expect(d.data.fetchZones).not.toHaveBeenCalled()
     }
+  })
+
+  it('downloads forests and desert areas for sub-tropical, even with Forests off', async () => {
+    const { deps: d, progress } = deps()
+    const r = await generateScenario({ ...withFeatures({ roads: {} }), climate: 'tropic' }, d)
+    expect(d.data.count.mock.calls[0][1]).toMatchObject({ forests: true, zones: true })
+    expect(d.data.fetchForests).toHaveBeenCalledTimes(1)
+    expect(d.data.fetchZones).toHaveBeenCalledTimes(1)
+    expect(progress.map((p) => p.stage)).toContain('zones')
+    // The forest is rainforest, but Forests is off, so no trees.
+    expect(r.stats.treeTiles).toBe(0)
+    expect(r.stats.rainforestTiles).toBeGreaterThan(0)
+    expect(r.stats.desertTiles).toBeGreaterThan(0)
+
+    const save = read(r.parts)
+    const type = chunk(save, 'MAPT', 'riff').data
+    const m5 = chunk(save, 'MAP5', 'riff').data
+    const m7 = chunk(save, 'MAP7', 'riff').data
+    let [desertGround, desertRoads, roads] = [0, 0, 0]
+    for (let i = 0; i < type.length; i++) {
+      const zone = type[i] & 0x03
+      const cls = type[i] >> 4
+      if (cls === TileClass.void) expect(zone).toBe(0)
+      if (cls === TileClass.clear) {
+        // Desert ground exactly on the desert zone's clear land.
+        expect(((m5[i] >> 2) & 7) === 5).toBe(zone === 1)
+        if (zone === 1) desertGround++
+      }
+      if (cls === TileClass.road) {
+        roads++
+        expect((m7[i] & 0x20) !== 0).toBe(zone === 1)
+        if (zone === 1) desertRoads++
+      }
+    }
+    expect(desertGround).toBeGreaterThan(0)
+    expect(desertRoads).toBeGreaterThan(0)
+    expect(desertRoads).toBeLessThan(roads)
   })
 
   it('downloads the main roads in towns as streets when Major roads is off', async () => {

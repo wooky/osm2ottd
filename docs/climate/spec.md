@@ -96,7 +96,7 @@ Only in sub-tropical. Each tile's tropic zone is normal, desert or rainforest.
 
 - One more query per piece, only in sub-tropical: `wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]; wr["landcover"~"^(sand|bare_ground)$"]; wr["wetland"~"^(mangrove|swamp)$"]`, with `out body geom`.
 - The rainforest's forests are the Forests feature's download, which in sub-tropical runs even with Forests off (then the forests only give the zone, and no trees are planted).
-- Counted in the survey (`out count`) and the size check like the forests (about 1.3 KB per area), and shown in progress as "Downloading desert and rainforest".
+- Counted in the survey (`out count`) and the size check at a forest area's size (1.7 KB per area, `BYTES_PER_FOREST`; not measured on its own yet), listed in the large-download question as "Desert and rainforest", and shown in progress as "Downloading desert and rainforest".
 - Only the tags above (and `leaf_type`) are read.
 
 ## Ground

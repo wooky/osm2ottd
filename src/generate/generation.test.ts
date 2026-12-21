@@ -223,6 +223,7 @@ describe('Generation', () => {
         roadsMegabytes: 120,
         waterMegabytes: 0,
         forestsMegabytes: 0,
+        zonesMegabytes: 0,
         totalMegabytes: 120,
       },
     })
@@ -284,6 +285,8 @@ const scenario: ScenarioResult = {
     treeTiles: 0,
     snowLine: null,
     snowTiles: 0,
+    desertTiles: 0,
+    rainforestTiles: 0,
   },
   attribution: ['Elevation'],
 }

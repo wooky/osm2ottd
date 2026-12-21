@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { writeSnow } from './ground'
+import { writeDesert, writeSnow } from './ground'
 import { ScenarioMap, TileClass } from './map'
 import {
   DiagDir,
@@ -12,7 +12,9 @@ import {
   setRoadTunnel,
   setSea,
   setTrees,
+  setVoidEdges,
 } from './tiles'
+import { TropicZone } from './zones'
 
 const LINE = 5
 
@@ -110,5 +112,66 @@ describe('writeSnow', () => {
     writeSnow(map, LINE)
     expect(map.tileClass(house)).toBe(TileClass.house)
     expect([map.m2, map.m3, map.m5, map.m7]).toEqual(before)
+  })
+})
+
+describe('writeDesert', () => {
+  /** Flat grass at height 2 with void edges, and the desert zone on `[x0, x1) × [y0, y1)`. */
+  function desertMap(x0: number, y0: number, x1: number, y1: number) {
+    const map = new ScenarioMap(64, 64)
+    map.height.fill(2)
+    for (let i = 0; i < map.size; i++) setGrass(map, i)
+    setVoidEdges(map)
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) map.type[map.index(x, y)] |= TropicZone.desert
+    }
+    return map
+  }
+  const ground = (map: ScenarioMap, x: number, y: number) => {
+    const m5 = map.m5[map.index(x, y)]
+    return [(m5 >> 2) & 7, m5 & 3]
+  }
+
+  it('makes the desert zone desert: thin at its edge, full inside', () => {
+    const map = desertMap(10, 10, 20, 20)
+    const stats = writeDesert(map)
+    expect(ground(map, 15, 15)).toEqual([5, 3])
+    expect(ground(map, 10, 15)).toEqual([5, 1]) // a normal neighbour at x 9
+    expect(ground(map, 19, 19)).toEqual([5, 1])
+    expect(ground(map, 9, 15)).toEqual([0, 3]) // outside: grass
+    // Only the four neighbours along the axes count: the corner's diagonal is normal.
+    expect(ground(map, 11, 11)).toEqual([5, 3])
+    expect(stats.desertGround).toBe(100)
+  })
+
+  it('counts the sea as normal, but not the void edge', () => {
+    const map = desertMap(1, 1, 30, 30)
+    const sea = map.index(15, 15)
+    setSea(map, sea)
+    map.type[sea] |= TropicZone.desert
+    writeDesert(map)
+    expect(ground(map, 14, 15)).toEqual([5, 1]) // next to the sea
+    expect(ground(map, 1, 10)).toEqual([5, 3]) // next to the void edge only
+    expect(map.tileClass(sea)).toBe(TileClass.water)
+  })
+
+  it('marks roads, bridge ends and tunnel entrances in the desert, and leaves trees alone', () => {
+    const map = desertMap(10, 10, 20, 20)
+    const inside = map.index(12, 12)
+    const outside = map.index(25, 12)
+    for (const i of [inside, outside]) {
+      setRoad(map, i, { bits: RoadBits.X, owner: Owner.none, town: 0xffff })
+    }
+    const bridge = map.index(14, 12)
+    setRoadBridgeHead(map, bridge, { owner: Owner.town, bridgeType: 0, dir: DiagDir.SW })
+    const trees = map.index(16, 16)
+    setTrees(map, trees, { type: 3, count: 2 })
+    const treeGround = map.m2[trees]
+    const stats = writeDesert(map)
+    expect(onSnow(map, inside)).toBe(true)
+    expect(onSnow(map, outside)).toBe(false)
+    expect(onSnow(map, bridge)).toBe(true)
+    expect(map.m2[trees]).toBe(treeGround)
+    expect(stats.desertRoads).toBe(2)
   })
 })

@@ -338,6 +338,8 @@ function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
       treeTiles: 151_951,
       snowLine: null,
       snowTiles: 0,
+      desertTiles: 0,
+      rainforestTiles: 0,
     },
     attribution: ['Elevation: test', 'Map data © OpenStreetMap contributors'],
     ...patch,
@@ -349,6 +351,7 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
   roadsMegabytes: 12,
   waterMegabytes: 40,
   forestsMegabytes: 90,
+  zonesMegabytes: 0,
   totalMegabytes: 142,
   ...patch,
 })

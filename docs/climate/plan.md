@@ -126,6 +126,15 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `sources/overpass.ts`: `zonesQuery` (`natural` desert, sand, dune, bare_rock, scree; `landcover` sand, bare_ground; `wetland` mangrove, swamp), `fetchZones`, and `zones` in `CountKinds` and `ScenarioCounts`.
+- `size.ts`: `BYTES_PER_ZONE_AREA`, taken as a forest area's 1.7 KB (the plan's 1.3 KB was the forests' first measurement, since raised), and `zonesMegabytes` in the estimate and its total; the large-download question lists "Desert and rainforest".
+- `zones.ts`: `areaZone(tags)`, `ZoneCollector` (a mask with a desert and a rainforest bit per tile, each area once, through the forests' rasteriser), `writeZones(map, mask)` (rainforest wins, inner tiles only, the type byte's other bits kept) and `tropicZone`.
+- `ground.ts` `writeDesert(map)`: desert ground (type 5, density 1 or 3 by `NeighbourIsNormal`: a neighbour along the axes outside the desert zone, or a sea-class water or tree tile; void neighbours skipped) and the snow-or-desert bit on roads, bridge ends and tunnel entrances in the zone.
+- Pipeline: sub-tropical counts and downloads the forests even with Forests off (they go to the zones; trees only with Forests on) and the zone areas after them, stage `zones`; zones are written after the houses and before the trees; desert ground after the void edges and snow. `stats.desertTiles` and `rainforestTiles`.
+- Tests: `zones.test.ts` (every tag in and out, needle-leaved forests and beaches; an overlap; a multipolygon hole; the void ring; the type byte kept); desert density inside, at the edge, by the sea and by the void edge, roads and a bridge end in and out of the desert, trees untouched; the query, its count and download; the size estimate; a sub-tropical run (both downloads with Forests off, no trees, desert ground and desert roads exactly on the desert zone, void tiles normal) and no zone download in temperate.
+
 ### 6. Trees for every climate
 
 - `forests.ts`: tree types from the climate (spec's [Trees](spec.md#trees)): temperate 0–11, sub-arctic 12–19, toyland 32–40; sub-tropical rainforest 20–26 in the rainforest zone, 28–31 in the normal zone, none in the desert zone. The type and count still come from the tile's hash; a temperate forest is unchanged.

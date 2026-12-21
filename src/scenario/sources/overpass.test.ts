@@ -13,6 +13,7 @@ import {
   WATER_AREA_BATCH,
   waterAreasQuery,
   waterQuery,
+  zonesQuery,
 } from './overpass'
 
 const json = (body: unknown) =>
@@ -166,6 +167,29 @@ describe('forests', () => {
   })
 })
 
+describe('desert and rainforest', () => {
+  it('asks for barren ground, mangroves and swamps with their geometry', () => {
+    expect(zonesQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })).toBe(
+      '[out:json][timeout:180];(wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"](52,5,52.3,5.5);' +
+        'wr["landcover"~"^(sand|bare_ground)$"](52,5,52.3,5.5);' +
+        'wr["wetland"~"^(mangrove|swamp)$"](52,5,52.3,5.5););out body geom;',
+    )
+  })
+
+  it('hands over each piece’s areas, and counts them', async () => {
+    const area = { type: 'way', id: 1, tags: { natural: 'sand' } }
+    const { deps, queries } = overpass(() => json({ elements: [area] }))
+    const onAreas = vi.fn()
+    await createScenarioSource({ deps }).fetchZones(scenarioPieces(grid), onAreas)
+    expect(queries).toHaveLength(1)
+    expect(onAreas).toHaveBeenCalledWith([area])
+    const query = scenarioCountQuery([{ south: 52, west: 5, north: 52.3, east: 5.5 }], {
+      zones: true,
+    })
+    expect(query).toContain('wr["wetland"~"^(mangrove|swamp)$"](52,5,52.3,5.5););out count;')
+  })
+})
+
 describe('counting', () => {
   const pieces = [
     { south: 52, west: 5, north: 52.3, east: 5.5 },
@@ -207,6 +231,7 @@ describe('counting', () => {
       waterAreas: 22,
       riverLines: 33,
       forests: 44,
+      zones: 0,
     })
     expect(queries).toHaveLength(1)
     expect(await source.count(pieces, {})).toEqual({
@@ -214,6 +239,7 @@ describe('counting', () => {
       waterAreas: 0,
       riverLines: 0,
       forests: 0,
+      zones: 0,
     })
     expect(queries).toHaveLength(1)
   })
