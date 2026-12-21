@@ -21,8 +21,8 @@ The same players as the heightmap: OpenTTD players who can start a game from a h
 - **Towns as big as they look on the map, not as their population says.** A town's size comes from the land it covers and what is built on it, not from its population figure. Only tiles whose real buildings make them part of a town count: houses, flats, shops, offices, schools and the like, not sheds, garages, barns or industrial halls. A town gets the population OpenTTD would have if its houses covered the same tiles the real town covers on this map, with buildings like the real ones: high-rise blocks where the real town has high-rises and apartment blocks, low houses where it has houses. So a sprawling suburb and a dense city centre come out as different as they look, and town sizes match the map's scale: the same town is bigger on a map with smaller tiles.
 - **Playable before accurate.** Real towns can be packed tightly, and OpenTTD refuses to found a town right next to another. Where towns are too dense to all fit, the more important ones win. A playable map with fewer towns beats a crowded one where OpenTTD gives up on half of them.
 - **Towns on land.** A town whose real position falls on water in the heightmap, or on terrain too steep to build on, should still end up somewhere sensible nearby, not be lost.
-- **Works with the OpenTTD the player has.** OpenTTD 15 is the current release, so it is supported, and so is OpenTTD 16. Under Generate, the player picks their version with two buttons, **OpenTTD 15** and **OpenTTD 16**. The files and instructions follow that choice.
-- **Clear instructions.** Loading town data takes several steps in the Scenario Editor, and the heightmap has to be loaded the same way it was generated for. Alongside the file, the player is told exactly what to do for their OpenTTD version, in OpenTTD's own words.
+- **Works with the OpenTTD the player has.** OpenTTD 16, the current release since December 2026. Until then OpenTTD 15 was supported too, with two buttons under Generate to choose the version; with 16 released, they were removed.
+- **Clear instructions.** Loading town data takes several steps in the Scenario Editor, and the heightmap has to be loaded the same way it was generated for. Alongside the file, the player is told exactly what to do, in OpenTTD's own words.
 - **Visibly working.** Downloading town data takes time. The player sees progress, can cancel, and is told clearly when the data server is busy.
 - **Still local.** Processing happens in the browser. The only network traffic is downloading public map data.
 
@@ -32,7 +32,7 @@ The same players as the heightmap: OpenTTD players who can start a game from a h
 - Towns land within a few tiles of where the map on screen showed them.
 - Nearly every town in the file is founded. OpenTTD reports how many towns it couldn't place, and that number is zero or close to it for typical regions.
 - The towns feel right to someone who knows the region: the right places are there, and each covers about as much of the map as the real town does.
-- It works in OpenTTD 15 and in OpenTTD 16.
+- It works in OpenTTD 16.
 - Generating the same selection twice gives the same file.
 - A typical box is ready within about a minute when the data server isn't busy.
 
@@ -46,10 +46,10 @@ The same players as the heightmap: OpenTTD players who can start a game from a h
 
 ## Constraints
 
-- **Input is the `GenerateRequest`,** the same one the heightmap uses, including the Towns feature's options, plus the OpenTTD version and the choice of names. The box is a Web Mercator rectangle.
+- **Input is the `GenerateRequest`,** the same one the heightmap uses, including the Towns feature's options and the choice of names. The box is a Web Mercator rectangle.
 - **OpenTTD's format** (from its source, `LoadTownData` in `genworld.cpp`): a JSON array of `{ name, population, city, x, y }`. `x` and `y` are proportions of the map, strictly between 0 and 1. OpenTTD founds each town small, at the target tile or up to 16 tiles away, then grows it towards its population, with a cap on how long it tries. A town it can't found becomes a sign at the intended place.
 - **Where it's loaded:** only in the Scenario Editor, from the town generation window's **Load from file** button, which reads files from OpenTTD's `heightmap` folder.
-- **Rotation must match.** Where a town lands depends on the rotation chosen when the heightmap was loaded. OpenTTD 15.x computes counter-clockwise positions wrongly: `TileXY((1 - y * MaxX), …)` instead of `(1 - y) * MaxX`, which puts towns in the wrong place (a few tiles off on most PCs, at the map edge on Apple Silicon Macs). 16.0 fixes it. Counter-clockwise is the rotation osm2ottd's heightmaps use today, so for OpenTTD 15 the heightmap is loaded clockwise and the town file is made for that, which 15 computes correctly.
+- **Rotation must match.** Where a town lands depends on the rotation chosen when the heightmap was loaded. OpenTTD 15.x computes counter-clockwise positions wrongly: `TileXY((1 - y * MaxX), …)` instead of `(1 - y) * MaxX`, which puts towns in the wrong place (a few tiles off on most PCs, at the map edge on Apple Silicon Macs). 16.0 fixes it. Counter-clockwise is the rotation osm2ottd's heightmaps use today, so for OpenTTD 15 the heightmap was loaded clockwise and the town file made for that, which 15 computes correctly. With only OpenTTD 16 supported, everything is counter clockwise.
 - **OpenTTD's sizes:** a town's population is the sum of its houses' populations, and OpenTTD's house types range from small cottages to tall office and apartment blocks, with different populations. Which houses a town actually builds is up to OpenTTD (and depends on climate and town zone), so the file can only aim at a total.
 - **Browser only.** All work happens in the browser.
 - **Data sources must be free, need no key, and be reachable from a browser.** Their terms and attribution must be followed. OSM town data is ODbL and must be credited.

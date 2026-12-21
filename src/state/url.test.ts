@@ -4,7 +4,6 @@ import { defaultFeatures } from './features'
 import {
   decodeBox,
   decodeCoastlines,
-  decodeOpenTTD,
   decodeStartYear,
   decodeFeatures,
   decodeSelection,
@@ -19,7 +18,6 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   height: 256,
   features: defaultFeatures(),
   accurateCoastlines: false,
-  openttd: 15,
   startYear: 1950,
   ...overrides,
 })
@@ -69,18 +67,10 @@ describe('encodeSelection', () => {
   })
 })
 
-describe('decodeOpenTTD', () => {
-  it('reads 15 and 16 and ignores anything else', () => {
-    expect(decodeOpenTTD('15')).toBe(15)
-    expect(decodeOpenTTD('16')).toBe(16)
-    for (const v of ['14', '17', '15.3', ' 15', '', null]) expect(decodeOpenTTD(v)).toBeUndefined()
-  })
-
-  it('round-trips through the URL', () => {
-    const params = encodeSelection(snapshot({ openttd: 16 }))
-    expect(params.get('ottd')).toBe('16')
-    expect(decodeSelection(params).openttd).toBe(16)
-    expect(decodeSelection(new URLSearchParams('')).openttd).toBeUndefined()
+describe('ottd', () => {
+  it('is no longer written, and ignored in old links', () => {
+    expect(encodeSelection(snapshot()).has('ottd')).toBe(false)
+    expect(decodeSelection(new URLSearchParams('ottd=15&year=1960'))).toEqual({ startYear: 1960 })
   })
 })
 

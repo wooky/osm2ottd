@@ -14,7 +14,6 @@ The step uses these parts of `GenerateRequest`:
 |---|---|
 | `bounds`, `projection`, `map` | The area and the tile grid, the same as the heightmap's (one map tile per heightmap pixel). |
 | `features.towns` | Must be present: Generate town JSON is enabled only while the Towns feature is on. Its options: `includeVillages` (villages become towns too) and `englishNames` (new; see [Names](#names)). |
-| `openttd` | New: `15` or `16`, chosen with the version buttons (see [User interface](#user-interface)). It decides the rotation and the coordinates. |
 
 `accurateCoastlines` and the other features are ignored. Like the heightmap, this step needs nothing but the request, so the two files can be generated in either order.
 
@@ -34,22 +33,18 @@ A JSON array of towns, in founding order (most important first; see [Choosing to
 - `name` (string), `population` (integer, 0 or more), `city` (boolean), `x` and `y` (numbers strictly between 0 and 1): the fields OpenTTD reads. All five are required; a missing or mistyped field makes OpenTTD reject the whole file.
 - `osm`: the OSM element the town came from. OpenTTD ignores fields it doesn't read. It lets a player trace a town back to OSM.
 - UTF-8, no byte order mark. Numbers `x` and `y` are written with 6 decimals.
-- **File name:** the heightmap's name with a suffix: `osm2ottd-<w>x<h>-<lat>_<lng>-towns-ottd<version>.json`, for example `osm2ottd-1024x1024-52.250_5.300-towns-ottd15.json`. The version is in the name because the file only works with that version's rotation.
+- **File name:** the heightmap's name with a suffix: `osm2ottd-<w>x<h>-<lat>_<lng>-towns.json`, for example `osm2ottd-1024x1024-52.250_5.300-towns.json`. (While OpenTTD 15 was supported the name ended in `-towns-ottd15.json` or `-towns-ottd16.json`.)
 - **Determinism:** the same request gives the same file, byte for byte, as long as the OSM data hasn't changed.
 
 ### Positions and rotation
 
-OpenTTD reads `x` and `y` as proportions of the map's largest tile coordinates (`MaxX = SizeX − 1`, `MaxY = SizeY − 1`) and converts them to a tile by rounding down. In both rotations, `x` follows the heightmap's **rows** (north to south) and `y` its **columns** (west to east). A town at heightmap pixel (column `c`, row `r`), on a `W × H` map, gets:
+OpenTTD reads `x` and `y` as proportions of the map's largest tile coordinates (`MaxX = SizeX − 1`, `MaxY = SizeY − 1`) and converts them to a tile by rounding down. `x` follows the heightmap's **rows** (north to south) and `y` its **columns** (west to east). The heightmap is loaded **counter clockwise**, where OpenTTD 16 founds a town at `TileXY((1 − y) × MaxX, x × MaxY)`. A town at heightmap pixel (column `c`, row `r`), on a `W × H` map, is aimed at tile `(W − 1 − c, r)` with:
 
-| Version | Heightmap rotation | OpenTTD's formula | Tile | `x` | `y` |
-|---|---|---|---|---|---|
-| 16 | Counter clockwise | `TileXY((1 − y) × MaxX, x × MaxY)` | `(W − 1 − c, r)` | `(r + 0.5) / (H − 1)` | `(c − 0.5) / (W − 1)` |
-| 15 | Clockwise | `TileXY(x × MaxX, y × MaxY)` | `(r, c)` | `(r + 0.5) / (H − 1)` | `(c + 0.5) / (W − 1)` |
+- `x = (r + 0.5) / (H − 1)`
+- `y = (c − 0.5) / (W − 1)`
 
 - The half-tile offsets aim at the middle of the intended tile, so rounding and OpenTTD's single-precision floats can't tip a town into the next tile.
-- **Why OpenTTD 15 uses clockwise:** 15.x computes the counter-clockwise tile as `TileXY((1 − y × MaxX), …)`, a misplaced parenthesis. `1 − y × MaxX` is negative, and converting a negative float to an unsigned integer is undefined in C++, so the result depends on the build. Emulated with the game's arithmetic: on x86 builds the value wraps around into the previous row, putting every town at X + 3, Y − 1 from its target tile; on ARM builds (Apple Silicon Macs) it becomes 0, piling every town onto the map's X = 0 edge. Either way the positions are wrong, and undefined behaviour can't be compensated for reliably. 16.0 fixes it. 15's clockwise formula is correct.
-- **The same PNG works for both rotations.** Loading it clockwise instead of counter clockwise turns the map by 90° in OpenTTD; it doesn't mirror it. Only the import instructions change (see [Changes to the heightmap step](#changes-to-the-heightmap-step)).
-- With clockwise rotation, OpenTTD's map is `H` tiles along X and `W` along Y, so the map size to choose is `H × W` (see [Import instructions](#import-instructions)).
+- **Only OpenTTD 16 is supported** (since its release in December 2026). Before, the app also made files for OpenTTD 15, loaded clockwise (`TileXY(x × MaxX, y × MaxY)`, so `y = (c + 0.5) / (W − 1)` and the map size `H × W`), because 15.x computes the counter-clockwise tile as `TileXY((1 − y × MaxX), …)`, a misplaced parenthesis. `1 − y × MaxX` is negative, and converting a negative float to an unsigned integer is undefined in C++, so the result depends on the build. Emulated with the game's arithmetic: on x86 builds the value wraps around into the previous row, putting every town at X + 3, Y − 1 from its target tile; on ARM builds (Apple Silicon Macs) it becomes 0, piling every town onto the map's X = 0 edge. Either way the positions are wrong, and undefined behaviour can't be compensated for reliably. 16.0 fixes it. 15's clockwise formula is correct.
 - Positions are kept at least 12 tiles from every map edge, because OpenTTD refuses to found a town closer (`TownCanBePlacedHere`). So `12 ≤ c ≤ W − 13` and `12 ≤ r ≤ H − 13`, which also keeps `x` and `y` strictly between 0 and 1.
 
 ### What OpenTTD does with the file
@@ -70,8 +65,8 @@ Shown in the result panel, filled in with the real values, for the chosen versio
 2. From the main menu, open **Scenario Editor**.
 3. In the toolbar's file menu, choose **Load heightmap** and pick the heightmap.
 4. In the heightmap window, set:
-   - **Map size:** `W × H` for OpenTTD 16, `H × W` for OpenTTD 15;
-   - **Heightmap rotation:** **Counter clockwise** for 16, **Clockwise** for 15;
+   - **Map size:** `W × H`;
+   - **Heightmap rotation:** **Counter clockwise**;
    - **Highest peak:** the recommended value from the heightmap step;
 
    then press **Generate**.
@@ -213,7 +208,7 @@ Everything comes from the **Overpass API**, with the same servers, retries, cach
 
 ## User interface
 
-- **The version buttons:** the Generate menu has two buttons, **OpenTTD 15** and **OpenTTD 16**, as a choice between the two (one is always selected). It applies to everything in the menu: the town file's positions and the heightmap's import instructions. The default is **OpenTTD 15**, the current release. The choice is kept in the URL (`ottd=15` or `ottd=16`) like the other settings.
+- **No version choice:** until OpenTTD 16's release the Generate menu had two buttons, **OpenTTD 15** and **OpenTTD 16**, kept in the URL as `ottd=`. They are gone; an old link's `ottd=` is ignored.
 - **Names:** a new option under Cities and towns in Features, **English names**, off by default (native names). Kept in the URL with the other options.
 - **Generate town JSON** is enabled only while Cities and towns is on, with the hint "turn on Cities and towns in Features" otherwise.
 - **Progress:** the same panel as the heightmap, with the stages "Finding towns", "Counting buildings", "Downloading buildings: 3 of 12 pieces" (or land use; places only skips it), "Measuring towns" and "Writing the file". Retries and the busy message are shown as for coastlines.
@@ -223,17 +218,12 @@ Everything comes from the **Overpass API**, with the same servers, retries, cach
   - **Places only** (already downloaded): the towns at their real positions, all founded at the smallest size.
   - **Cancel.**
   The land-use size comes from the size check's land-use counts at 1.6 KB per area.
-- **Result:** the panel lists the number of towns, the ten largest with their populations, how many places were dropped for spacing, the file name with **Download again**, the import instructions for the chosen version, and the attribution. The file downloads automatically, as the heightmap does.
+- **Result:** the panel lists the number of towns, the ten largest with their populations, how many places were dropped for spacing, the file name with **Download again**, the import instructions, and the attribution. The file downloads automatically, as the heightmap does.
 - **Nothing found:** a box with no cities or towns (or villages, if included) says so and downloads nothing, suggesting "Include villages".
 
 ## Changes to the heightmap step
 
-The version buttons affect the heightmap too, so a heightmap and town file made with the same choice go together:
-
-- Its import instructions use the version's rotation: **Counter clockwise** for 16, **Clockwise** for 15, and for 15 the map size `H × W`.
-- The void-edge note follows the rotation: with clockwise loading, OpenTTD makes the image's **north row and west column** void (counter clockwise: north row and east column).
-- The recommended Highest peak simulates OpenTTD's slope fixing in the version's rotation.
-- The PNG itself is the same for both versions.
+None now. While OpenTTD 15 was supported, the version buttons switched the heightmap's import instructions, void-edge note and Highest peak simulation to the clockwise rotation as well, so that a heightmap and town file made with the same choice went together. With only OpenTTD 16, both use counter clockwise, as the heightmap step always did.
 
 ## Out of scope
 
@@ -246,6 +236,5 @@ The version buttons affect the heightmap too, so a heightmap and town file made 
 
 - **Targets OpenTTD can't reach:** a town's target grows with its tiles, as intended, but `LoadTownData` grows a town at most 1,000 rounds of 10 houses, and its own comment puts the result at about 4,900 houses on a flat map with a 3 × 3 grid (2,800 with better roads). On the sample regions the largest targets pass that well before 2048 tiles: Utrecht 21,000 at 256 tiles (156 m), 234,000 at 1024, 737,000 at 2048; Cluj-Napoca 1.3 million at 2048. Such towns stop at OpenTTD's limit after the full 1,000 rounds, which also makes loading slow. Whether to cap targets at what OpenTTD reaches, and at what value, needs the in-game measurement.
 
-- **Tuning:** the town-tile threshold, the class thresholds and the populations per house tile, against real regions in OpenTTD 15 and 16, including whether OpenTTD actually reaches the targets.
-- **Once OpenTTD 16 is released:** whether to keep the version buttons and which version to default to.
-- **Still to confirm in-game:** the positions in both rotations, the clockwise map size, and that the PNG loaded clockwise is turned, not mirrored. The Phase 1 test pack meant for this (`dev/openttd-tests/towns/`) is not in the repository; the Phase 9 sample files (`npm run samples`) can stand in for it. The positions are already confirmed by emulating OpenTTD's arithmetic.
+- **Tuning:** the town-tile threshold, the class thresholds and the populations per house tile, against real regions in OpenTTD 16, including whether OpenTTD actually reaches the targets.
+- **Still to confirm in-game:** the positions in OpenTTD 16. The Phase 1 test pack meant for this (`dev/openttd-tests/towns/`) is not in the repository; the Phase 9 sample files (`npm run samples`) can stand in for it. The positions are already confirmed by emulating OpenTTD's arithmetic.

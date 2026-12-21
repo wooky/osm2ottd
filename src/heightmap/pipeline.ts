@@ -15,8 +15,7 @@ import {
   type TilePoint,
 } from './coastline'
 import { FetchError } from './fetch'
-import { heightmapRotation, rotationLabel } from '../state/openttd'
-import { mapDimensions, recommendedHeight, seaFromElevation, toGrey } from './heights'
+import { recommendedHeight, seaFromElevation, toGrey } from './heights'
 import { encodeGreyscalePng, type PngText } from './png'
 import { createResampler } from './resample'
 import {
@@ -82,9 +81,6 @@ export async function generateHeightmap(
   deps: PipelineDeps,
 ): Promise<HeightmapResult> {
   const { grid, grey, highestPeak, attribution } = await heightmapTerrain(request, deps)
-  const rotation = heightmapRotation(request.openttd)
-  const mapSize = mapDimensions(grid.width, grid.height, rotation)
-
   // Encode.
   deps.onProgress?.({ stage: 'encode', done: 0, total: 1 })
   const text: PngText[] = [
@@ -93,8 +89,8 @@ export async function generateHeightmap(
     [
       'Description',
       `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import into OpenTTD ` +
-        `${request.openttd} with map size ${mapSize.sizeX}×${mapSize.sizeY}, heightmap rotation ` +
-        `${rotationLabel(rotation).toLowerCase()}, highest peak ${highestPeak}.`,
+        `with map size ${grid.width}×${grid.height}, heightmap rotation counter clockwise, ` +
+        `highest peak ${highestPeak}.`,
     ],
     ['Copyright', attribution.join('\n')],
     ['osm2ottd request', JSON.stringify(request)],
@@ -117,7 +113,7 @@ export async function generateHeightmap(
 export interface Terrain {
   grid: MapGrid
   grey: Uint8Array
-  /** Recommended "Highest peak" for the request's rotation. */
+  /** Recommended "Highest peak". */
   highestPeak: number
   attribution: string[]
 }
@@ -208,7 +204,6 @@ export async function heightmapTerrain(
   progress('heights', 0, 1)
   const grey = toGrey(elevations, sea)
   const { metresPerTile } = realWorldSize(request.bounds, grid.width, grid.height)
-  const rotation = heightmapRotation(request.openttd)
   const highestPeak = recommendedHeight({
     elevations,
     sea,
@@ -216,7 +211,6 @@ export async function heightmapTerrain(
     width: grid.width,
     height: grid.height,
     metresPerTile,
-    rotation,
   })
   progress('heights', 1, 1)
 

@@ -183,8 +183,8 @@ async function checkTowns() {
     )
     for (const line of townMap(landUse, grid, fromLandUse.towns)) out.line(line)
 
-    out.line('Town file for OpenTTD 16:')
-    out.line(townsJson(chosen.towns, grid, 16))
+    out.line('Town file:')
+    out.line(townsJson(chosen.towns, grid))
   } catch (e) {
     out.line(`FAIL: ${e instanceof Error ? e.message : String(e)}`, 'fail')
   }

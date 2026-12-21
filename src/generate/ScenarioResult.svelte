@@ -93,8 +93,8 @@
     </ul>
   </li>
   <li>
-    In OpenTTD 15 or 16, choose <strong>Play Scenario</strong> from the main menu and pick it, or
-    open it in the <strong>Scenario Editor</strong> to add industries or change anything first.
+    In OpenTTD, choose <strong>Play Scenario</strong> from the main menu and pick it, or open it in
+    the <strong>Scenario Editor</strong> to add industries or change anything first.
   </li>
 </ol>
 <p class="note">The map, towns and roads are already in place: there is nothing to set.</p>

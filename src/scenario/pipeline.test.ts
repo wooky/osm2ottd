@@ -30,7 +30,6 @@ const everything: GenerateRequest = {
     forests: {},
   },
   accurateCoastlines: false,
-  openttd: 15,
   startYear: 1950,
 }
 const withFeatures = (features: GenerateRequest['features']): GenerateRequest => ({

@@ -4,7 +4,7 @@
  * run with `npm run scenarios` (optionally `SAMPLES=nl,alps` and `SIZES=256,1024`).
  *
  * For each sample region and map size it runs the heightmap pipeline from Node, as the scenario
- * does (counter clockwise, so as for OpenTTD 16), builds what the scenario has built so far and
+ * does (counter clockwise, as OpenTTD imports it), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
  * (heights, sea and shore), lakes and rivers, towns with their streets and houses, main roads,
  * forests, and the void edges. Downloads are cached in
@@ -107,7 +107,6 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         map: { width: size, height: size },
         features: { towns: { includeVillages: false, englishNames: false } },
         accurateCoastlines: false,
-        openttd: 16, // counter clockwise, as the scenario is built
         startYear: 1950,
       }
       const t = performance.now()

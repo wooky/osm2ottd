@@ -317,7 +317,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 ### 12. Tune and check end to end
 
 - Tune the constants in `tuning.ts` on the sample regions at 256, 1024 and 2048 tiles: the street class limits, the river length filter, the dual-carriageway rule, the parallel-road rule, detour costs, tree counts.
-- Check by hand in OpenTTD 15 and 16, on each sample:
+- Check by hand in OpenTTD 16, on each sample:
   - towns look like the real ones, are where they should be, and grow in a game;
   - road vehicles can drive between neighbouring towns;
   - rivers and lakes are where they are, and nothing floods;
@@ -338,10 +338,10 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
+- **Checks in OpenTTD.** Only OpenTTD 16 is supported now (released December 2026); checks planned for 15.3 are no longer needed. Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
 - **The scenario in a browser and in OpenTTD** (Phase 11): generate a scenario for each sample region under `npm run dev` and open it in the Scenario Editor.
 - **The full sample run** (Phase 10): done in Phase 12 with `npm run scenarios`; `npm run samples` (heightmaps, town files and scenarios with every feature on) still to rerun in full.
-- **Phase 12's checks:** in OpenTTD 15 and 16, on each sample: towns look like the real ones and grow, road vehicles drive between neighbouring towns, rivers and lakes are right and nothing floods, the scenario runs for a few game years without errors. Time and memory in Chrome and Firefox at 1024, 2048 and 4096 tiles.
+- **Phase 12's checks:** in OpenTTD 16, on each sample: towns look like the real ones and grow, road vehicles drive between neighbouring towns, rivers and lakes are right and nothing floods, the scenario runs for a few game years without errors. Time and memory in Chrome and Firefox at 1024, 2048 and 4096 tiles.
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

@@ -39,13 +39,13 @@ When the file is ready, the result panel shows the exact OpenTTD steps:
    - Windows: `Documents\OpenTTD\heightmap`
    - macOS: `~/Documents/OpenTTD/heightmap`
    - Linux: `~/.local/share/openttd/heightmap`
-2. In OpenTTD (the version chosen in the Generate menu), choose **Play Heightmap** and select the file.
+2. In OpenTTD, choose **Play Heightmap** and select the file.
 3. Set:
-   - **Map size:** X = `map.width`, Y = `map.height` for OpenTTD 16; X = `map.height`, Y = `map.width` for OpenTTD 15.
-   - **Heightmap rotation:** Counter clockwise (OpenTTD's default) for 16, Clockwise for 15. Counter-clockwise makes the image's width map X; clockwise swaps X and Y. OpenTTD 15 uses clockwise because 15.x places loaded towns wrongly on counter-clockwise maps (see [../towns/spec.md](../towns/spec.md)). The PNG is the same for both.
+   - **Map size:** X = `map.width`, Y = `map.height`.
+   - **Heightmap rotation:** Counter clockwise (OpenTTD's default), which makes the image's width map X. Until OpenTTD 16 was released (December 2026) the app also offered OpenTTD 15, loaded clockwise because 15.x places loaded towns wrongly on counter-clockwise maps; that choice is gone, and only OpenTTD 16 is supported.
    - **Highest peak:** the recommended value `H` (see [Height mapping](#height-mapping)), with a one-line explanation of what it controls.
 
-   These are the labels in OpenTTD 15.3. The heightmap dialog has no map-edge choice; edges are decided as described under [Sea and land](#sea-and-land).
+   These are the labels in OpenTTD 15.3, unchanged in 16. The heightmap dialog has no map-edge choice; edges are decided as described under [Sea and land](#sea-and-land).
 
 The panel also shows the data attribution and a **Download again** button.
 
@@ -117,7 +117,7 @@ The app chooses the height range. The player can't adjust it (see the intent).
 
 - **Grey values use the full range for land.** The lowest land elevation in the box maps to grey 1 and the highest to 255, linearly. This keeps as much detail as 8 bits allow. How tall the terrain actually is in-game is set by `H` at import, not by the grey values.
 - **The recommended `H` sets the steepness.** After import, OpenTTD's `FixSlopes` lowers every tile that stands 2 or more levels above a neighbour to 1 above it, scanning the map once from the north corner and once back. A little of this is harmless. When much of the land is lowered, steep terrain turns into straight ramps and streaks along the scan direction, and peaks are cut down. So `H` is chosen by simulating the import:
-  - **The rule:** the highest `H` at which `FixSlopes` lowers at most **10%** of the land tiles. The app runs OpenTTD's import (height formula, the chosen version's rotation and `FixSlopes`, as in 15.3's `heightmap.cpp`) on the finished image and bisects over `H`.
+  - **The rule:** the highest `H` at which `FixSlopes` lowers at most **10%** of the land tiles. The app runs OpenTTD's import (height formula, counter-clockwise rotation and `FixSlopes`, as in 15.3's `heightmap.cpp`) on the finished image and bisects over `H`.
   - **Upper limit: twice true scale.** An OpenTTD height level is half a tile's width, so true scale is `2 × relief / metres per tile` levels. `H` never goes above twice that, so gentle terrain, where slope fixing has nothing to trim, isn't exaggerated into hills.
   - **Floor: 16,** so flat regions don't come out as one plane. The floor wins even when terrain is too steep for it (for example the Alps on a 256-tile map, where 16 already trims 8%).
   - The value is clamped to OpenTTD's limit of 255.
@@ -220,4 +220,4 @@ Requirements, from the intent:
 
 ## Notes for later steps
 
-- **OpenTTD 15 can import town data** with a heightmap: **Load Town Data** reads a JSON array of `{ name, population, city, x, y }`, with `x` and `y` as 0–1 proportions of the map, from the `heightmap` folder (`LoadTownData` in `genworld.cpp`). The Towns feature can then ship as a JSON file next to the heightmap instead of needing a scenario. Its coordinates depend on the heightmap rotation. OpenTTD 15.x computes counter-clockwise positions wrongly (`TileXY((1 - y * MaxX), ...)`), and 16.0 fixes it (`(1 - y) * MaxX`). The loader is only in the Scenario Editor's town window (**Load from file**). Designed in [../towns/spec.md](../towns/spec.md), whose section "Changes to the heightmap step" makes this step's import instructions (rotation, map size, void edges) and the Highest peak simulation follow the chosen OpenTTD version.
+- **OpenTTD can import town data** with a heightmap: **Load Town Data** reads a JSON array of `{ name, population, city, x, y }`, with `x` and `y` as 0–1 proportions of the map, from the `heightmap` folder (`LoadTownData` in `genworld.cpp`). The Towns feature can then ship as a JSON file next to the heightmap instead of needing a scenario. Its coordinates depend on the heightmap rotation. OpenTTD 15.x computes counter-clockwise positions wrongly (`TileXY((1 - y * MaxX), ...)`), and 16.0 fixes it (`(1 - y) * MaxX`). The loader is only in the Scenario Editor's town window (**Load from file**). Designed in [../towns/spec.md](../towns/spec.md), whose section "Changes to the heightmap step" once made this step follow a chosen OpenTTD version; with only OpenTTD 16 supported, both load the heightmap counter clockwise.

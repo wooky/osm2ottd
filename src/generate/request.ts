@@ -5,7 +5,6 @@
 import { normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { FEATURES, type FeatureId } from '../state/features'
 import type { MapSize } from '../state/mapSize'
-import type { OpenTTDVersion } from '../state/openttd'
 import type { SelectionSnapshot } from '../state/url'
 
 export interface GenerateRequest {
@@ -29,11 +28,6 @@ export interface GenerateRequest {
    * elevation alone.
    */
   accurateCoastlines: boolean
-  /**
-   * The OpenTTD version the files are made for. It decides the heightmap rotation: clockwise
-   * for 15 (whose counter-clockwise town placement is broken), counter clockwise for 16.
-   */
-  openttd: OpenTTDVersion
   /** The year a scenario starts in (OpenTTD's `starting_year`). Only the scenario uses it. */
   startYear: number
 }
@@ -62,7 +56,6 @@ export function buildGenerateRequest(s: SelectionSnapshot): GenerateRequest {
     map: { width: s.width, height: s.height },
     features,
     accurateCoastlines: s.accurateCoastlines,
-    openttd: s.openttd,
     startYear: s.startYear,
   }
 }

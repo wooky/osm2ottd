@@ -85,10 +85,8 @@ describe('Selection', () => {
     const s = new Selection()
     s.restore({ width: 64, height: 64 })
     expect(s.accurateCoastlines).toBe(false)
-    expect(s.openttd).toBe(15)
     expect(s.startYear).toBe(1950)
-    s.restore({ accurateCoastlines: true, openttd: 16, startYear: 2000 })
-    expect(s.openttd).toBe(16)
+    s.restore({ accurateCoastlines: true, startYear: 2000 })
     expect(s.startYear).toBe(2000)
     expect(s.accurateCoastlines).toBe(true)
     expect(s.bounds).toBeNull()
@@ -105,7 +103,6 @@ describe('Selection', () => {
       height: 256,
       features: defaultFeatures(),
       accurateCoastlines: false,
-      openttd: 15,
       startYear: 1950,
     })
     s.toggleFeature('forests')
@@ -118,12 +115,10 @@ describe('Selection', () => {
     s.setFeatureOption('towns', 'includeVillages', true)
     s.setGrid(false)
     s.setAccurateCoastlines(true)
-    s.setOpenTTD(16)
     s.setStartYear(1930)
     s.setStartYear(-1)
     s.setStartYear(1940.5)
     expect(s.startYear).toBe(1930)
-    expect(s.openttd).toBe(16)
     expect(s.accurateCoastlines).toBe(true)
     expect(s.features.forests.enabled).toBe(true)
     expect(s.features.towns.options.includeVillages).toBe(true)

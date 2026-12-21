@@ -4,7 +4,7 @@
  * run with `npm run samples` (optionally `SAMPLES=nl,alps` and `SIZES=256,1024`).
  *
  * For each region and map size it runs the real heightmap and town pipelines from Node and
- * writes the heightmap, the town files for OpenTTD 15 and 16, and a report to
+ * writes the heightmap, the town file, and a report to
  * `.samples/out/<region>/`. Every download is cached in `.samples/cache/`, so reruns after
  * changing a constant in `src/towns/tuning.ts` cost the data servers nothing.
  */
@@ -116,14 +116,13 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       map: { width: size, height: size },
       features: { towns: { includeVillages: false, englishNames: false } },
       accurateCoastlines: false,
-      openttd: 15,
       startYear: 1950,
     }
     const grid = mapGrid(base)
     report.push(`## ${size} × ${size} (${Math.round((region.km * 1000) / size)} m per tile)`, '')
 
-    for (const openttd of [15, 16] as const) {
-      const request = { ...base, openttd }
+    {
+      const request = base
       let t = performance.now()
       const hm = await generateHeightmap(request, {
         elevation: createTerrariumSource({
@@ -158,11 +157,11 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       })
       const water = waterCheck(towns, grey, size)
       report.push(
-        `OpenTTD ${openttd}: highest peak ${hm.highestPeak}; heightmap ${seconds(hmTime)}; towns ${seconds(townTime)} (${timer.finish()}); ` +
+        `Highest peak ${hm.highestPeak}; heightmap ${seconds(hmTime)}; towns ${seconds(townTime)} (${timer.finish()}); ` +
           `identical on rerun: ${again.json === towns.json ? 'yes' : 'NO'}; ${towns.towns.length} towns, ${towns.dropped} dropped; ` +
           `aimed at sea: ${water.onWater}, no land within 16 tiles: ${water.noLand}`,
       )
-      if (openttd === 15) {
+      {
         report.push('', '| Town | Population | City |', '|---|---:|---|')
         for (const town of towns.towns.slice(0, 15))
           report.push(`| ${town.name} | ${town.population} | ${town.city ? 'yes' : ''} |`)

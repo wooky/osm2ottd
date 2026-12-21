@@ -9,7 +9,6 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   height: 256,
   features: defaultFeatures(),
   accurateCoastlines: false,
-  openttd: 15,
   startYear: 1950,
   ...overrides,
 })
@@ -27,13 +26,8 @@ describe('buildGenerateRequest', () => {
         water: {},
       },
       accurateCoastlines: false,
-      openttd: 15,
       startYear: 1950,
     })
-  })
-
-  it('carries the OpenTTD version', () => {
-    expect(buildGenerateRequest(snapshot({ openttd: 16 })).openttd).toBe(16)
   })
 
   it('carries the start year', () => {

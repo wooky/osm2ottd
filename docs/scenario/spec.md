@@ -18,7 +18,7 @@ OpenTTD has no import for any of this, so osm2ottd writes the file itself in Ope
 | `features.forests` | Trees where the forests are. |
 | `startYear` | The scenario's start date (1 January of that year) and which house and bridge types exist. |
 
-`openttd` is ignored: osm2ottd writes the map itself, so there is no rotation to get wrong, and the same file loads in OpenTTD 15 and 16 (see [The file](#the-file)). Other features (rail, industries, airports) aren't supported yet, so they can't be on.
+The file is for OpenTTD 16 (written in 15's savegame version, which 16 loads; see [The file](#the-file)). Other features (rail, industries, airports) aren't supported yet, so they can't be on.
 
 ## Output
 

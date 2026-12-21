@@ -1,4 +1,3 @@
-import { DEFAULT_OPENTTD, type OpenTTDVersion } from './openttd'
 import { DEFAULT_START_YEAR, isStartYear } from './startYear'
 import { createContext } from 'svelte'
 import { realWorldSize } from '../geo/measure'
@@ -32,8 +31,6 @@ export class Selection {
   display = $state<DisplayOptions>({ grid: true })
   /** Decide sea and land from OSM coastlines: slower, but right for polders and low coasts. */
   accurateCoastlines = $state(false)
-  /** The OpenTTD version the files are made for; it decides the heightmap rotation. */
-  openttd = $state<OpenTTDVersion>(DEFAULT_OPENTTD)
   /** The year a scenario starts in. */
   startYear = $state(DEFAULT_START_YEAR)
 
@@ -49,7 +46,6 @@ export class Selection {
       height: this.height,
       features: this.features,
       accurateCoastlines: this.accurateCoastlines,
-      openttd: this.openttd,
       startYear: this.startYear,
     })
   }
@@ -65,7 +61,6 @@ export class Selection {
     }
     if (r.features) this.features = r.features
     if (r.accurateCoastlines !== undefined) this.accurateCoastlines = r.accurateCoastlines
-    if (r.openttd !== undefined) this.openttd = r.openttd
     if (r.startYear !== undefined) this.startYear = r.startYear
     if (r.bounds) this.bounds = setDimensions(r.bounds, this.width, this.height)
   }
@@ -103,10 +98,6 @@ export class Selection {
 
   setFeatureOption(id: FeatureId, option: string, value: boolean): void {
     this.features[id].options[option] = value
-  }
-
-  setOpenTTD(version: OpenTTDVersion): void {
-    this.openttd = version
   }
 
   /** Years outside OpenTTD's range are ignored. */

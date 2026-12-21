@@ -107,8 +107,6 @@
 </script>
 
 <script lang="ts">
-  import { heightmapRotation, rotationLabel } from '../state/openttd'
-  import { mapDimensions } from '../heightmap/heights'
   import type { Generation } from './generation.svelte'
   import { offersLighterTowns } from '../scenario/size'
   import ScenarioResult from './ScenarioResult.svelte'
@@ -222,8 +220,6 @@
       <TownsResult {generation} request={view.request} result={view.result} />
     {:else if view.status === 'done' && view.result.kind === 'heightmap'}
       {@const r = view.result}
-      {@const rotation = heightmapRotation(view.request.openttd)}
-      {@const size = mapDimensions(r.width, r.height, rotation)}
       <h2>Heightmap ready</h2>
       <img class="preview" src={view.url ?? undefined} alt="Preview of the heightmap" />
       <p class="file">{r.fileName}</p>
@@ -242,13 +238,13 @@
           </ul>
         </li>
         <li>
-          In OpenTTD {view.request.openttd}, choose <strong>Play Heightmap</strong> and select the file.
+          In OpenTTD, choose <strong>Play Heightmap</strong> and select the file.
         </li>
         <li>
           Set:
           <ul>
-            <li><strong>Map size:</strong> {size.sizeX} × {size.sizeY}</li>
-            <li><strong>Heightmap rotation:</strong> {rotationLabel(rotation)}</li>
+            <li><strong>Map size:</strong> {r.width} × {r.height}</li>
+            <li><strong>Heightmap rotation:</strong> Counter clockwise</li>
             <li>
               <strong>Highest peak:</strong>
               {r.highestPeak}. This sets how tall, and so how steep, the land is in the game.
@@ -257,8 +253,8 @@
         </li>
       </ol>
       <p class="note">
-        Unless the whole edge of the map is sea, OpenTTD turns the map's north row and
-        {rotation === 'clockwise' ? 'west' : 'east'} column of tiles into void.
+        Unless the whole edge of the map is sea, OpenTTD turns the map's north row and east column
+        of tiles into void.
       </p>
       <details>
         <summary>Data sources</summary>

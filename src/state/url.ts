@@ -7,7 +7,6 @@
  *   features=towns,roads,water  enabled features (empty value = none)
  *   detail=towns.includeVillages  sub-options that are on (empty value = none)
  *   coastlines=accurate         OSM coastlines for sea and land (`fast`: elevation only)
- *   ottd=15                     the OpenTTD version the files are made for (15 or 16)
  *   year=1950                   the year a scenario starts in
  *
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
@@ -16,7 +15,6 @@
 import { MAX_LAT, normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { defaultFeatures, featureDef, FEATURES, type FeatureSettings } from './features'
 import { isMapSize, type MapSize } from './mapSize'
-import { isOpenTTDVersion, type OpenTTDVersion } from './openttd'
 import { isStartYear } from './startYear'
 
 export interface SelectionSnapshot {
@@ -26,17 +24,12 @@ export interface SelectionSnapshot {
   features: FeatureSettings
   /** Decide sea and land from OSM coastlines (slower) instead of elevation alone. */
   accurateCoastlines: boolean
-  /** The OpenTTD version the files are made for. */
-  openttd: OpenTTDVersion
   /** The year a scenario starts in. */
   startYear: number
 }
 
 export type RestoredSelection = Partial<
-  Pick<
-    SelectionSnapshot,
-    'width' | 'height' | 'features' | 'accurateCoastlines' | 'openttd' | 'startYear'
-  >
+  Pick<SelectionSnapshot, 'width' | 'height' | 'features' | 'accurateCoastlines' | 'startYear'>
 > & {
   bounds?: Bounds
 }
@@ -64,15 +57,8 @@ export function encodeSelection(s: SelectionSnapshot, params = new URLSearchPara
   )
   params.set('detail', detail.join(','))
   params.set('coastlines', s.accurateCoastlines ? 'accurate' : 'fast')
-  params.set('ottd', String(s.openttd))
   params.set('year', String(s.startYear))
   return params
-}
-
-export function decodeOpenTTD(value: string | null): OpenTTDVersion | undefined {
-  if (value === null || !/^\d+$/.test(value)) return undefined
-  const n = Number(value)
-  return isOpenTTDVersion(n) ? n : undefined
 }
 
 export function decodeStartYear(value: string | null): number | undefined {
@@ -146,8 +132,6 @@ export function decodeSelection(params: URLSearchParams): RestoredSelection {
   if (features) restored.features = features
   const coastlines = decodeCoastlines(params.get('coastlines'))
   if (coastlines !== undefined) restored.accurateCoastlines = coastlines
-  const openttd = decodeOpenTTD(params.get('ottd'))
-  if (openttd !== undefined) restored.openttd = openttd
   const startYear = decodeStartYear(params.get('year'))
   if (startYear !== undefined) restored.startYear = startYear
   return restored

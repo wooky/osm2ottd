@@ -83,10 +83,9 @@ The selection state is the single source of truth. It holds:
 - the map width and height in tiles
 - the enabled features and their detail options
 - whether to use accurate coastlines
-- the OpenTTD version the files are made for (15 or 16)
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice, the OpenTTD version and the start year are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&ottd=15&year=1950` (`coastlines=accurate` turns accurate coastlines on; `ottd=16` makes files for OpenTTD 16). Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice and the start year are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&year=1950` (`coastlines=accurate` turns accurate coastlines on). The files are made for OpenTTD 16; the OpenTTD 15 option and its `ottd=` parameter were removed when 16 was released, and an old link's `ottd=` is ignored. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

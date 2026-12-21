@@ -24,7 +24,7 @@ export function terrainMap(
     throw new Error(`${grey.length} grey values for ${width}×${height} tiles`)
   }
   const map = new ScenarioMap(width, height)
-  importHeights(grey, width, height, peak, 'counter-clockwise', map.height)
+  importHeights(grey, width, height, peak, map.height)
   fixSlopes(map.height, width, height)
   return map
 }

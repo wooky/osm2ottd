@@ -83,12 +83,12 @@ export async function generateTowns(
   const grid = mapGrid(request)
   const found = await findTowns(request, deps)
   deps.onProgress?.({ stage: 'write', done: 0, total: 1 })
-  const json = found.towns.length ? townsJson(found.towns, grid, request.openttd) : ''
+  const json = found.towns.length ? townsJson(found.towns, grid) : ''
   deps.onProgress?.({ stage: 'write', done: 1, total: 1 })
   return {
     kind: 'towns',
     json,
-    fileName: townsFileName(grid, request.openttd),
+    fileName: townsFileName(grid),
     towns: found.towns,
     dropped: found.dropped,
     sizing: found.sizing,

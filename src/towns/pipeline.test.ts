@@ -12,7 +12,6 @@ const request: GenerateRequest = {
   map: { width: 64, height: 64 },
   features: { towns: { includeVillages: false, englishNames: false } },
   accurateCoastlines: false,
-  openttd: 16,
   startYear: 1950,
 }
 
@@ -132,7 +131,7 @@ describe('generateTowns', () => {
     ])
     expect(r.towns[0].population).toBeGreaterThan(0)
     expect(r.towns[1].population).toBe(0)
-    expect(r.fileName).toBe('osm2ottd-64x64-52.003_5.500-towns-ottd16.json')
+    expect(r.fileName).toBe('osm2ottd-64x64-52.003_5.500-towns.json')
     expect(JSON.parse(r.json).map((t: { osm: string }) => t.osm)).toEqual(['node/1', 'node/2'])
     expect(r.attribution).toEqual(['Town data: test'])
     expect([...new Set(progress.map((p) => p.stage))]).toEqual([
@@ -200,12 +199,6 @@ describe('generateTowns', () => {
     await expect(
       generateTowns(request, deps(s, { signal: controller.signal }).deps),
     ).rejects.toMatchObject({ kind: 'aborted' })
-  })
-
-  it('writes the coordinates for the chosen version', async () => {
-    const y = async (openttd: 15 | 16) =>
-      JSON.parse((await generateTowns({ ...request, openttd }, deps(source()).deps)).json)[0].y
-    expect(await y(15)).toBeCloseTo((await y(16)) + 1 / 63, 6)
   })
 })
 

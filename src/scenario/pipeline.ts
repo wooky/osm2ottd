@@ -3,8 +3,8 @@
  * (docs/scenario/spec.md, "Pipeline").
  *
  * Pure apart from the injected data sources, so it runs the same in a Web Worker, in tests and
- * in the samples tool. The steps: the heightmap pipeline's terrain (as for OpenTTD 16, counter
- * clockwise); the town survey and one size check for every download; the downloads, each into
+ * in the samples tool. The steps: the heightmap pipeline's terrain (imported counter clockwise,
+ * as OpenTTD does); the town survey and one size check for every download; the downloads, each into
  * its collector; the towns and their streets; the build in the spec's order; the write.
  */
 import { FetchError } from '../heightmap/fetch'
@@ -146,17 +146,14 @@ export async function generateScenario(
   const water = !!features.water
   const forests = !!features.forests
 
-  // Terrain: as for OpenTTD 16, whose counter-clockwise import the scenario's tiles follow.
-  const terrain = await heightmapTerrain(
-    { ...request, openttd: 16 },
-    {
-      elevation: deps.elevation,
-      coastline: deps.coastline,
-      confirmLarge: deps.confirmCoastline,
-      onProgress: (p) => deps.onProgress?.(p as ScenarioProgress),
-      signal,
-    },
-  )
+  // Terrain: the heightmap's, imported counter clockwise as OpenTTD does.
+  const terrain = await heightmapTerrain(request, {
+    elevation: deps.elevation,
+    coastline: deps.coastline,
+    confirmLarge: deps.confirmCoastline,
+    onProgress: (p) => deps.onProgress?.(p as ScenarioProgress),
+    signal,
+  })
   check()
   const { grid } = terrain
   const attribution = [...terrain.attribution]

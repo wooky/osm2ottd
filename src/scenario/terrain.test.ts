@@ -46,7 +46,7 @@ describe('terrainMap', () => {
       [64, 256],
     ]) {
       const grey = hillyGrey(width, height, width + height)
-      const expected = importHeights(grey, width, height, 120, 'counter-clockwise')
+      const expected = importHeights(grey, width, height, 120)
       fixSlopes(expected, width, height)
       const map = terrainMap(grey, width, height, 120)
       expect([map.sizeX, map.sizeY]).toEqual([width, height])

@@ -29,7 +29,6 @@ const request: GenerateRequest = {
   map: { width: SIZE, height: SIZE },
   features: { towns: {}, roads: {}, water: {}, forests: {} },
   accurateCoastlines: false,
-  openttd: 15,
   startYear: 1950,
 }
 

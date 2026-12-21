@@ -5,7 +5,6 @@
  * Highest peak chosen at import. So grey values only shape the terrain; H decides how tall (and
  * so how steep) it is in-game. See docs/heightmap/spec.md, "Height mapping".
  */
-import type { HeightmapRotation } from '../state/openttd'
 
 /** Grey value for sea. */
 export const SEA_GREY = 0
@@ -102,22 +101,10 @@ export function scaleLimit(
   return Math.min(H_MAX, Math.max(H_MIN, Math.round(levels * EXAGGERATION)))
 }
 
-/** OpenTTD's map size in tiles along X and Y for a `width × height` image in `rotation`. */
-export function mapDimensions(
-  width: number,
-  height: number,
-  rotation: HeightmapRotation,
-): { sizeX: number; sizeY: number } {
-  return rotation === 'clockwise'
-    ? { sizeX: height, sizeY: width }
-    : { sizeX: width, sizeY: height }
-}
-
 /**
- * Tile heights as OpenTTD 15.3 imports the image (`GreyscaleToMapHeights`), stored as
- * `tiles[y * sizeX + x]` (see `mapDimensions`):
- * - counter clockwise: pixel (c, r) becomes tile (width − 1 − c, r);
- * - clockwise: pixel (c, r) becomes tile (r, c).
+ * Tile heights as OpenTTD imports the image (`GreyscaleToMapHeights`) with its heightmap rotation
+ * counter clockwise, stored as `tiles[y * width + x]`: pixel (c, r) becomes tile
+ * (width − 1 − c, r).
  *
  * Grey 0 is height 0 (sea); grey g ≥ 1 is 1 + (g − 1) × peak / 255, rounded down.
  */
@@ -126,19 +113,13 @@ export function importHeights(
   width: number,
   height: number,
   peak: number,
-  rotation: HeightmapRotation = 'counter-clockwise',
   out: Uint8Array = new Uint8Array(width * height),
 ): Uint8Array {
   const level = new Uint8Array(256)
   for (let g = 1; g < 256; g++) level[g] = 1 + Math.floor(((g - 1) * peak) / 255)
   for (let r = 0; r < height; r++) {
     const row = r * width
-    if (rotation === 'clockwise') {
-      // Tile (r, c) with sizeX = height.
-      for (let c = 0; c < width; c++) out[c * height + r] = level[grey[row + c]]
-    } else {
-      for (let x = 0; x < width; x++) out[row + x] = level[grey[row + width - 1 - x]]
-    }
+    for (let x = 0; x < width; x++) out[row + x] = level[grey[row + width - 1 - x]]
   }
   return out
 }
@@ -166,23 +147,18 @@ export function fixSlopes(tiles: Uint8Array, sizeX: number, sizeY: number): void
   }
 }
 
-/**
- * Share of land tiles that OpenTTD's slope fixing lowers when the image is imported at `peak`
- * in `rotation`.
- */
+/** Share of land tiles that OpenTTD's slope fixing lowers when the image is imported at `peak`. */
 export function trimmedShare(
   grey: ArrayLike<number>,
   width: number,
   height: number,
   peak: number,
-  rotation: HeightmapRotation = 'counter-clockwise',
   scratch = { wanted: new Uint8Array(width * height), fixed: new Uint8Array(width * height) },
 ): number {
   const { wanted, fixed } = scratch
-  importHeights(grey, width, height, peak, rotation, wanted)
+  importHeights(grey, width, height, peak, wanted)
   fixed.set(wanted)
-  const { sizeX, sizeY } = mapDimensions(width, height, rotation)
-  fixSlopes(fixed, sizeX, sizeY)
+  fixSlopes(fixed, width, height)
   let land = 0
   let lowered = 0
   for (let k = 0; k < wanted.length; k++) {
@@ -196,7 +172,7 @@ export function trimmedShare(
 /**
  * Recommended Highest peak: the highest value, up to `scaleLimit`, at which OpenTTD's slope fixing
  * lowers at most `MAX_TRIMMED_SHARE` of the land, and never below H_MIN. Found by bisection,
- * simulating the import, in the rotation the player will load it with, at each step.
+ * simulating the import at each step.
  */
 export function recommendedHeight(input: {
   elevations: ArrayLike<number>
@@ -205,15 +181,13 @@ export function recommendedHeight(input: {
   width: number
   height: number
   metresPerTile: number
-  rotation?: HeightmapRotation
 }): number {
-  const { grey, width, height, rotation = 'counter-clockwise' } = input
+  const { grey, width, height } = input
   if (grey.length !== width * height) {
     throw new Error(`${grey.length} grey values for ${width}×${height} tiles`)
   }
   const scratch = { wanted: new Uint8Array(grey.length), fixed: new Uint8Array(grey.length) }
-  const ok = (peak: number) =>
-    trimmedShare(grey, width, height, peak, rotation, scratch) <= MAX_TRIMMED_SHARE
+  const ok = (peak: number) => trimmedShare(grey, width, height, peak, scratch) <= MAX_TRIMMED_SHARE
   let hi = scaleLimit(input.elevations, input.sea, input.metresPerTile)
   if (hi <= H_MIN || ok(hi)) return hi
   // Invariant: lo passes (or is the floor), hi fails.

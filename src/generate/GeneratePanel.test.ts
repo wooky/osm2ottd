@@ -22,7 +22,6 @@ const request: GenerateRequest = {
   map: { width: 512, height: 256 },
   features: {},
   accurateCoastlines: false,
-  openttd: 16,
   startYear: 1950,
 }
 
@@ -131,30 +130,10 @@ describe('GeneratePanel', () => {
     expect(screen.getByText('osm2ottd-512x256-52.250_4.500.png')).toBeInTheDocument()
     expect(screen.getByText(/512 × 256/)).toBeInTheDocument()
     expect(screen.getByText('Counter clockwise', { exact: false })).toBeInTheDocument()
-    expect(screen.getByText(/In OpenTTD 16,/)).toBeInTheDocument()
+    expect(screen.getByText(/In OpenTTD, choose/)).toBeInTheDocument()
     expect(screen.getByText(/north row and\s+east column/)).toBeInTheDocument()
     expect(screen.getByText(/57\. This sets how tall/)).toBeInTheDocument()
     expect(screen.getByText('Coastline: test')).toBeInTheDocument()
-  })
-
-  it('gives OpenTTD 15 players the clockwise import with the sizes swapped', async () => {
-    const { generation, handlers } = setup()
-    generation.start('heightmap', { ...request, openttd: 15 })
-    handlers().onDone({
-      kind: 'heightmap',
-      png: new Uint8Array([1]),
-      fileName: 'osm2ottd-512x256-52.250_4.500.png',
-      width: 512,
-      height: 256,
-      highestPeak: 57,
-      attribution: [],
-    })
-    expect(await screen.findByText(/In OpenTTD 15,/)).toBeInTheDocument()
-    expect(screen.getByText(/256 × 512/)).toBeInTheDocument()
-    expect(screen.queryByText(/512 × 256/)).toBeNull()
-    expect(screen.getByText('Clockwise', { exact: false })).toBeInTheDocument()
-    expect(screen.queryByText(/Counter clockwise/)).toBeNull()
-    expect(screen.getByText(/north row and\s+west column/)).toBeInTheDocument()
   })
 
   it('shows a failure and tries again', async () => {
@@ -178,7 +157,7 @@ const townRequest: GenerateRequest = {
 const townResult = (patch: Partial<TownsResult> = {}): TownsResult => ({
   kind: 'towns',
   json: '[]',
-  fileName: 'osm2ottd-512x256-52.250_4.500-towns-ottd16.json',
+  fileName: 'osm2ottd-512x256-52.250_4.500-towns.json',
   towns: Array.from({ length: 12 }, (_, i) => ({
     name: `Town ${i + 1}`,
     population: 12000 - i * 1000,
@@ -273,9 +252,9 @@ describe('GeneratePanel for towns', () => {
     expect(screen.queryByText(/about 16 million buildings/)).toBeNull()
   })
 
-  it('shows the ten largest towns, the drops and the import steps for the version', async () => {
+  it('shows the ten largest towns, the drops and the import steps', async () => {
     const { generation, handlers } = setup()
-    generation.start('towns', { ...townRequest, openttd: 15 })
+    generation.start('towns', townRequest)
     handlers().onDone(townResult())
     expect(await screen.findByText('Town file ready')).toBeInTheDocument()
     expect(screen.getByText(/12\s+towns/)).toBeInTheDocument()
@@ -284,9 +263,9 @@ describe('GeneratePanel for towns', () => {
     expect(screen.queryByText('Town 11', { exact: false })).toBeNull()
     expect(screen.getByText('12,000')).toBeInTheDocument()
     expect(screen.getByText(/3\s+places were left out/)).toBeInTheDocument()
-    expect(screen.getByText('osm2ottd-512x256-52.250_4.500-towns-ottd16.json')).toBeInTheDocument()
-    expect(screen.getByText(/256 × 512/)).toBeInTheDocument()
-    expect(screen.getByText('Clockwise', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('osm2ottd-512x256-52.250_4.500-towns.json')).toBeInTheDocument()
+    expect(screen.getByText(/512 × 256/)).toBeInTheDocument()
+    expect(screen.getByText('Counter clockwise', { exact: false })).toBeInTheDocument()
     expect(screen.getByText(/^osm2ottd-512x256-[\d.]+_4\.500\.png$/)).toBeInTheDocument()
     expect(screen.getByText(/Load Town Data/)).toBeInTheDocument()
     expect(screen.queryByText(/need a font/)).toBeNull()

@@ -79,6 +79,8 @@ This phase writes no product code. Write the answers into the spec as they are f
 
 ### 2. Version and name settings
 
+> **Superseded (December 2026):** OpenTTD 16 is released and the version setting below has been removed; only OpenTTD 16 is supported. The name setting stays.
+
 The settings the spec adds, end to end in the frontend, before any town code:
 
 - `GenerateRequest` gets `openttd: 15 | 16`. The selection store holds it, the URL keeps it as `ottd=15|16` (default 15), and `request.ts` copies it.
@@ -266,4 +268,4 @@ These come from [spec.md](spec.md):
 
 - **Counting speed** affects Phase 7. If `out count` on buildings is too slow for large boxes, the size check estimates from a sample of pieces instead.
 - **Tuning** affects Phases 4 and 9. Phase 4 sets up the rules; Phase 9 fixes the constants.
-- **Once OpenTTD 16 is released**, the version buttons and their default may change. That touches only Phase 2's settings and the instructions.
+- **OpenTTD 16 was released** (December 2026), and the version buttons were removed: only OpenTTD 16 is supported, with the heightmap loaded counter clockwise. Phase 2's version setting, the clockwise import and `src/state/openttd.ts` are gone; the in-game checks below need only OpenTTD 16.

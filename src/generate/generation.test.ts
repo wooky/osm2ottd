@@ -12,7 +12,6 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
   map: { width, height: 64 },
   features: {},
   accurateCoastlines: false,
-  openttd: 16,
   startYear: 1950,
 })
 
@@ -255,7 +254,7 @@ const townEstimate = {
 const towns: TownsResult = {
   kind: 'towns',
   json: '[\n  {"name": "Utrecht"}\n]\n',
-  fileName: 'osm2ottd-64x64-52.250_4.500-towns-ottd16.json',
+  fileName: 'osm2ottd-64x64-52.250_4.500-towns.json',
   towns: [{ name: 'Utrecht', population: 100, city: true, col: 30, row: 30, osm: 'node/1' }],
   dropped: 0,
   sizing: 'land-use',

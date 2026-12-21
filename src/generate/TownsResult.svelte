@@ -15,11 +15,9 @@
 
 <script lang="ts">
   import { heightmapFileName } from '../heightmap/pipeline'
-  import { mapDimensions } from '../heightmap/heights'
   import { mapGrid } from '../heightmap/tiles'
   import { SPACING_TILES } from '../towns/choose'
   import type { TownsResult } from '../towns/pipeline'
-  import { heightmapRotation, rotationLabel } from '../state/openttd'
   import type { Generation } from './generation.svelte'
   import type { GenerateRequest } from './request'
 
@@ -29,8 +27,6 @@
     result,
   }: { generation: Generation; request: GenerateRequest; result: TownsResult } = $props()
 
-  const rotation = $derived(heightmapRotation(request.openttd))
-  const size = $derived(mapDimensions(request.map.width, request.map.height, rotation))
   const heightmapName = $derived(heightmapFileName(mapGrid(request)))
   const includeVillages = $derived(request.features.towns?.includeVillages ?? false)
   const fontNote = $derived(result.towns.some((t) => needsFont(t.name)))
@@ -90,23 +86,23 @@
   <h3>Load it in OpenTTD</h3>
   <ol>
     <li>
-      Put the heightmap (<code>{heightmapName}</code>, generated for OpenTTD {request.openttd}) and
-      the town file in OpenTTD's <code>heightmap</code> folder:
+      Put the heightmap (<code>{heightmapName}</code>) and the town file in OpenTTD's
+      <code>heightmap</code> folder:
       <ul>
         <li>Windows: <code>Documents\OpenTTD\heightmap</code></li>
         <li>macOS: <code>~/Documents/OpenTTD/heightmap</code></li>
         <li>Linux: <code>~/.local/share/openttd/heightmap</code></li>
       </ul>
     </li>
-    <li>In OpenTTD {request.openttd}, open <strong>Scenario Editor</strong> from the main menu.</li>
+    <li>In OpenTTD, open <strong>Scenario Editor</strong> from the main menu.</li>
     <li>
       In the toolbar's file menu, choose <strong>Load heightmap</strong> and pick the heightmap.
     </li>
     <li>
       Set:
       <ul>
-        <li><strong>Map size:</strong> {size.sizeX} × {size.sizeY}</li>
-        <li><strong>Heightmap rotation:</strong> {rotationLabel(rotation)}</li>
+        <li><strong>Map size:</strong> {request.map.width} × {request.map.height}</li>
+        <li><strong>Heightmap rotation:</strong> Counter clockwise</li>
         <li><strong>Highest peak:</strong> the value shown when you generated the heightmap</li>
       </ul>
       then press<strong>Generate</strong>.
