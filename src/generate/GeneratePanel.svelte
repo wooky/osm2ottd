@@ -2,6 +2,7 @@
   import type { CoastlineEstimate } from '../heightmap/sources/overpass'
   import type { TownEstimate } from '../towns/sources/overpass'
   import type { ScenarioEstimate } from '../scenario/size'
+  import { voidEdges } from '../geo/orientation'
   import type { RetryNotice, RunKind, RunProgress } from './generation.svelte'
 
   const pieces = (done: number, total: number) =>
@@ -220,6 +221,7 @@
       <TownsResult {generation} request={view.request} result={view.result} />
     {:else if view.status === 'done' && view.result.kind === 'heightmap'}
       {@const r = view.result}
+      {@const [rowEdge, columnEdge] = voidEdges(view.request.orientation)}
       <h2>Heightmap ready</h2>
       <img class="preview" src={view.url ?? undefined} alt="Preview of the heightmap" />
       <p class="file">{r.fileName}</p>
@@ -253,8 +255,8 @@
         </li>
       </ol>
       <p class="note">
-        Unless the whole edge of the map is sea, OpenTTD turns the map's north row and east column
-        of tiles into void.
+        Unless the whole edge of the map is sea, OpenTTD turns the {rowEdge} row and {columnEdge}
+        column of tiles (the edges away from the x and y arrows' corner) into void.
       </p>
       <details>
         <summary>Data sources</summary>

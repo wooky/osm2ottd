@@ -34,6 +34,7 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 - **Grid:** lines inside the box show how the region is split into OpenTTD tiles.
   - Drawing one line per tile is too dense for large maps, so the grid adapts. It shows tile lines when they are at least a few pixels apart on screen. Otherwise it falls back to coarser divisions, such as every 8, 16, 32 or 64 tiles.
   - The grid can be turned on and off from the configuration bar.
+- **Axes:** two arrows labelled **x** and **y** start at the box's most positive corner (where OpenTTD's tile x and y are largest) and point the way x and y grow. They follow the box while it is dragged, and turn with the orientation. See [Orientation](#orientation).
 - **Readout:** a small label on or next to the box shows the real-world size, for example "≈ 41 km × 20 km", and the resulting size of one tile in metres.
 - **Projection:** the box is a rectangle in Web Mercator, which matches the map the user sees. The fact that real-world scale changes with latitude matters for the conversion step, not for drawing the box.
 - **Initial state:** the box appears centered in the current view and takes up a moderate part of it.
@@ -47,11 +48,28 @@ The frontend is a single-page Svelte app for choosing a rectangle of the world o
 | Features | checklist (see below) | What to bring over from OSM besides terrain |
 | Accurate coastlines | on/off, off by default | Decide sea and land from OpenStreetMap coastlines instead of elevation alone. Slower, and depends on a busy server, but gets polders, land below sea level and low coasts right. See the heightmap spec's "Sea and land" |
 | Start year | whole number, 1950 by default | The year a scenario starts in, so only Generate scenario uses it. 1950 and the limits (0 to 5,000,000) are OpenTTD's own. A value outside them, or not a whole number, is put back to the previous year. See `docs/scenario/intent.md` |
+| Rotate | button | Turns OpenTTD's axes a further 90° clockwise on the world map, through four orientations. The button names where x and y point (for example "x west, y south"), and the arrows on the box show it. See [Orientation](#orientation) |
 | Grid overlay | on/off | |
 | Location search | free text | Lists the matching places (up to 5, each with its kind, e.g. city or river). Picking one jumps the map there (zooming in no further than level 12) and re-places the selection box in the middle of the new view. Nothing moves until a match is picked, even when there is only one |
-| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (none now). Generate scenario needs no feature (with every feature off it is the land and the sea). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Above the outputs, two buttons, **OpenTTD 15** (the default) and **OpenTTD 16**, choose the version the files are made for (see `docs/towns/spec.md`); choosing one keeps the menu open. Choosing an output starts a run, shown in the generation panel (only one run at a time; starting another asks whether to cancel the current one). The heightmap's import instructions follow the version: OpenTTD 15 loads it clockwise with the map size swapped. The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
+| Generate | menu button | Opens a menu of outputs: **Generate heightmap** (a greyscale PNG for Play Heightmap), **Generate town JSON** (towns for OpenTTD's Load Town Data, used with a heightmap) and **Generate scenario**. An output not built yet is shown disabled, labelled "coming soon" (none now). Generate scenario needs no feature (with every feature off it is the land and the sea). Generate town JSON is enabled only while the Cities and towns feature is on; otherwise it is disabled with the hint "turn on Cities and towns in Features". Choosing an output starts a run, shown in the generation panel (only one run at a time; starting another asks whether to cancel the current one). The button is disabled, with the reason as its tooltip, until a selection exists. The menu works with the keyboard: arrow keys move between items, Escape closes it |
 
 Heightmap settings will be added to this bar later, as the conversion features are built.
+
+## Orientation
+
+The box is a north-up rectangle on the world map, but in OpenTTD the map can lie any of four ways. The orientation is the number of quarter turns, clockwise on the world map, of OpenTTD's axes (`src/geo/orientation.ts`):
+
+| Turns | +x points | +y points | Most positive corner | OpenTTD map size | Void edges |
+|---|---|---|---|---|---|
+| 0 (default) | west | south | south-west | width × height | north row, east column |
+| 1 | north | west | north-west | height × width | south row, east column |
+| 2 | east | north | north-east | width × height | south row, west column |
+| 3 | south | east | south-east | height × width | north row, west column |
+
+- OpenTTD draws tile (0, 0) at the top of its view, x running down-left and y down-right, so turn 0 shows the box as on the world map, turned 45°. The other turns show it turned a further 90° each. None mirrors it.
+- Every output follows it: the heightmap image is turned so that OpenTTD's counter-clockwise import gives these axes (so turns 1 and 3 swap its width and height), the town file's positions are computed for it, and the scenario is written with it.
+- The map size in the configuration bar stays the box's width and height on the world map; the import instructions give OpenTTD's size.
+- The void edges are x = 0 and y = 0, the two edges away from the most positive corner; the heightmap panel names them.
 
 ## Feature selection
 
@@ -85,7 +103,7 @@ The selection state is the single source of truth. It holds:
 - whether to use accurate coastlines
 - the display options
 
-The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice and the start year are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&year=1950` (`coastlines=accurate` turns accurate coastlines on). The files are made for OpenTTD 16; the OpenTTD 15 option and its `ottd=` parameter were removed when 16 was released, and an old link's `ottd=` is ignored. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
+The map overlay and the configuration bar both read from this state and write back to it. The box, map size, features, the coastline choice, the start year and the orientation are kept in the URL's query string, so a selection can be bookmarked or shared, for example `?box=4,51.5,5.25,52.1&size=512x256&features=towns,roads,water&detail=towns.includeVillages&coastlines=fast&year=1950&turn=1` (`coastlines=accurate` turns accurate coastlines on, and `turn=` is the orientation, left out at 0). The files are made for OpenTTD 16; the OpenTTD 15 option and its `ottd=` parameter were removed when 16 was released, and an old link's `ottd=` is ignored. Opening such a link frames the box on the map. A missing or invalid part falls back to the default. The grid setting is not saved.
 
 ## Out of scope for this document
 

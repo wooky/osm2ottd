@@ -1,4 +1,5 @@
 import { DEFAULT_START_YEAR, isStartYear } from './startYear'
+import { DEFAULT_ORIENTATION, rotated, type Orientation } from '../geo/orientation'
 import { createContext } from 'svelte'
 import { realWorldSize } from '../geo/measure'
 import type { Bounds, LatLng } from '../geo/mercator'
@@ -33,6 +34,8 @@ export class Selection {
   accurateCoastlines = $state(false)
   /** The year a scenario starts in. */
   startYear = $state(DEFAULT_START_YEAR)
+  /** How the box lies on OpenTTD's axes: quarter turns (see `geo/orientation.ts`). */
+  orientation = $state<Orientation>(DEFAULT_ORIENTATION)
 
   /** Box width / height, equal to tiles wide / tiles high. */
   aspect = $derived(this.width / this.height)
@@ -47,6 +50,7 @@ export class Selection {
       features: this.features,
       accurateCoastlines: this.accurateCoastlines,
       startYear: this.startYear,
+      orientation: this.orientation,
     })
   }
 
@@ -62,6 +66,7 @@ export class Selection {
     if (r.features) this.features = r.features
     if (r.accurateCoastlines !== undefined) this.accurateCoastlines = r.accurateCoastlines
     if (r.startYear !== undefined) this.startYear = r.startYear
+    if (r.orientation !== undefined) this.orientation = r.orientation
     if (r.bounds) this.bounds = setDimensions(r.bounds, this.width, this.height)
   }
 
@@ -98,6 +103,11 @@ export class Selection {
 
   setFeatureOption(id: FeatureId, option: string, value: boolean): void {
     this.features[id].options[option] = value
+  }
+
+  /** Turn OpenTTD's axes a further 90° clockwise on the map. */
+  rotate(): void {
+    this.orientation = rotated(this.orientation)
   }
 
   /** Years outside OpenTTD's range are ignored. */

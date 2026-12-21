@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { cellToTile, orientedSize } from '../geo/orientation'
 import { mapGrid } from '../heightmap/tiles'
 import { EDGE_TILES, type Town } from './choose'
 import { townCoordinates, townsFileName, townsJson } from './output'
@@ -41,6 +42,23 @@ describe('townCoordinates', () => {
       const rows = [EDGE_TILES, Math.floor(h / 2), h - 1 - EDGE_TILES]
       for (const col of cols)
         for (const row of rows) expect(check(col, row, w, h)).toEqual(intended(col, row, w))
+    })
+  }
+
+  for (const q of [1, 2, 3] as const) {
+    it(`lands on the tile orientation ${q} puts the cell on, everywhere allowed on 128×64`, () => {
+      const [w, h] = [128, 64]
+      const { sizeX, sizeY } = orientedSize(w, h, q)
+      const wrong: [number, number][] = []
+      for (let row = EDGE_TILES; row <= h - 1 - EDGE_TILES; row++) {
+        for (let col = EDGE_TILES; col <= w - 1 - EDGE_TILES; col++) {
+          const { x, y } = townCoordinates(col, row, { width: w, height: h, orientation: q })
+          const got = openttdTile(x.toFixed(6), y.toFixed(6), sizeX, sizeY)
+          const want = cellToTile(col, row, w, h, q)
+          if (got.X !== want.x || got.Y !== want.y) wrong.push([col, row])
+        }
+      }
+      expect(wrong).toEqual([])
     })
   }
 

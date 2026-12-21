@@ -13,7 +13,7 @@ import type { MapGrid } from '../heightmap/tiles'
 import type { Town } from '../towns/choose'
 import { hectaresPerRow } from '../towns/grid'
 import { NOT_TOWN } from '../towns/tiles'
-import { cellTile, innerCell } from './cells'
+import { cellTile, innerCell, tileCell } from './cells'
 import type { TownInput } from './chunks'
 import { Salt, tileHash } from './hash'
 import { DENSITY_ZONE, houseCandidates, type HouseType } from './houses'
@@ -61,7 +61,7 @@ export function townArea(map: ScenarioMap, grid: MapGrid, land: TownLand): TownA
     for (let row = 0, c = 0; row < grid.height; row++) {
       for (let col = 0; col < grid.width; col++, c++) {
         if (owners[c] < 0 || tiles[c] === NOT_TOWN || !innerCell(grid, col, row)) continue
-        const i = cellTile(map.sizeX, col, row)
+        const i = cellTile(grid, col, row)
         town[i] = owners[c] + 1
         density[i] = tiles[c]
       }
@@ -89,7 +89,7 @@ export function townArea(map: ScenarioMap, grid: MapGrid, land: TownLand): TownA
     }
     ring = next
   }
-  const centres = land.towns.map((t) => cellTile(map.sizeX, t.col, t.row))
+  const centres = land.towns.map((t) => cellTile(grid, t.col, t.row))
   return { town, density, streets, centres }
 }
 
@@ -115,8 +115,7 @@ export function streetBoxes(map: ScenarioMap, grid: MapGrid, area: TownArea): Qu
   for (let i = 0; i < map.size; i++) {
     const k = area.streets[i] - 1
     if (k < 0) continue
-    const col = map.sizeX - 1 - (i % map.sizeX) // tile (x, y) is cell (W − 1 − x, y)
-    const row = Math.floor(i / map.sizeX)
+    const { col, row } = tileCell(grid, i)
     lo[2 * k] = Math.min(lo[2 * k], col)
     lo[2 * k + 1] = Math.min(lo[2 * k + 1], row)
     hi[2 * k] = Math.max(hi[2 * k], col)

@@ -39,7 +39,7 @@ export class ForestCollector {
       fillArea(area, this.grid, (cell) => {
         const col = cell % width
         const row = (cell - col) / width
-        if (innerCell(this.grid, col, row)) this.mask[cellTile(width, col, row)] = 1
+        if (innerCell(this.grid, col, row)) this.mask[cellTile(this.grid, col, row)] = 1
       })
     }
   }

@@ -2,6 +2,7 @@
  * What the frontend hands to the conversion step. This is the boundary between the two:
  * the converter should need nothing from the frontend beyond this object.
  */
+import type { Orientation } from '../geo/orientation'
 import { normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { FEATURES, type FeatureId } from '../state/features'
 import type { MapSize } from '../state/mapSize'
@@ -30,6 +31,11 @@ export interface GenerateRequest {
   accurateCoastlines: boolean
   /** The year a scenario starts in (OpenTTD's `starting_year`). Only the scenario uses it. */
   startYear: number
+  /**
+   * How the box lies on OpenTTD's axes, in quarter turns (see `geo/orientation.ts`). Every
+   * output follows it.
+   */
+  orientation: Orientation
 }
 
 /** Why a request can't be made yet, or null if it can. */
@@ -57,5 +63,6 @@ export function buildGenerateRequest(s: SelectionSnapshot): GenerateRequest {
     features,
     accurateCoastlines: s.accurateCoastlines,
     startYear: s.startYear,
+    orientation: s.orientation,
   }
 }

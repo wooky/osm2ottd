@@ -14,6 +14,7 @@
 </script>
 
 <script lang="ts">
+  import { orientedSize } from '../geo/orientation'
   import { heightmapFileName } from '../heightmap/pipeline'
   import { mapGrid } from '../heightmap/tiles'
   import { SPACING_TILES } from '../towns/choose'
@@ -27,6 +28,7 @@
     result,
   }: { generation: Generation; request: GenerateRequest; result: TownsResult } = $props()
 
+  const size = $derived(orientedSize(request.map.width, request.map.height, request.orientation))
   const heightmapName = $derived(heightmapFileName(mapGrid(request)))
   const includeVillages = $derived(request.features.towns?.includeVillages ?? false)
   const fontNote = $derived(result.towns.some((t) => needsFont(t.name)))
@@ -101,7 +103,7 @@
     <li>
       Set:
       <ul>
-        <li><strong>Map size:</strong> {request.map.width} × {request.map.height}</li>
+        <li><strong>Map size:</strong> {size.sizeX} × {size.sizeY}</li>
         <li><strong>Heightmap rotation:</strong> Counter clockwise</li>
         <li><strong>Highest peak:</strong> the value shown when you generated the heightmap</li>
       </ul>

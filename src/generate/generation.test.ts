@@ -13,6 +13,7 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
   features: {},
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
 })
 
 const result: HeightmapResult = {

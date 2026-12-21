@@ -17,6 +17,7 @@ function equatorGrid(width: number, metres: number): MapGrid {
     height: 1,
     tileWidth: size,
     tileHeight: size,
+    orientation: 0,
   }
 }
 
@@ -232,6 +233,7 @@ function squareGrid(size: number, metres: number): MapGrid {
     height: size,
     tileWidth: side,
     tileHeight: side,
+    orientation: 0,
   }
 }
 

@@ -146,7 +146,8 @@ export async function generateScenario(
   const water = !!features.water
   const forests = !!features.forests
 
-  // Terrain: the heightmap's, imported counter clockwise as OpenTTD does.
+  // Terrain: the heightmap's image, turned for the orientation and imported counter clockwise
+  // as OpenTTD does.
   const terrain = await heightmapTerrain(request, {
     elevation: deps.elevation,
     coastline: deps.coastline,
@@ -157,7 +158,8 @@ export async function generateScenario(
   check()
   const { grid } = terrain
   const attribution = [...terrain.attribution]
-  const map = terrainMap(terrain.grey, grid.width, grid.height, terrain.highestPeak)
+  const { image } = terrain
+  const map = terrainMap(image.pixels, image.width, image.height, terrain.highestPeak)
   seaAndShore(map)
   const pieces = scenarioPieces(grid)
   const metres = tileMetres(grid)
@@ -292,8 +294,8 @@ export async function generateScenario(
     kind: 'scenario',
     parts,
     fileName: scenarioFileName(grid),
-    width: grid.width,
-    height: grid.height,
+    width: map.sizeX,
+    height: map.sizeY,
     towns: builtTowns,
     sizing: towns ? sizing : null,
     stats: {

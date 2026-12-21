@@ -6,6 +6,7 @@
  * Terrarium. Longitudes stay unwrapped, so a box across the antimeridian has `right > 1`; source
  * tile columns are wrapped back into the world only when a tile is named for download.
  */
+import type { Orientation } from '../geo/orientation'
 import { toMercator, type MercatorRect, type Point } from '../geo/mercator'
 import type { GenerateRequest } from '../generate/request'
 
@@ -17,18 +18,23 @@ export interface MapGrid {
   rect: MercatorRect
   width: number
   height: number
+  /** How the grid lies on OpenTTD's axes (see `geo/orientation.ts`). */
+  orientation: Orientation
   /** Size of one map tile in normalized Mercator units. */
   tileWidth: number
   tileHeight: number
 }
 
-export function mapGrid(request: Pick<GenerateRequest, 'bounds' | 'map'>): MapGrid {
+export function mapGrid(
+  request: Pick<GenerateRequest, 'bounds' | 'map'> & Partial<Pick<GenerateRequest, 'orientation'>>,
+): MapGrid {
   const rect = toMercator(request.bounds)
   const { width, height } = request.map
   return {
     rect,
     width,
     height,
+    orientation: request.orientation ?? 0,
     tileWidth: (rect.right - rect.left) / width,
     tileHeight: (rect.bottom - rect.top) / height,
   }

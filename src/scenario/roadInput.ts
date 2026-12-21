@@ -82,7 +82,6 @@ export function wayLines(
     tunnel: yes(tags.tunnel),
     layer: Number.parseInt(tags.layer ?? '0', 10) || 0,
   }
-  const { width } = grid
   const lines: RoadLine[] = []
   let line: RoadLine | null = null
   const end = () => {
@@ -91,7 +90,7 @@ export function wayLines(
   }
   const visit = (c: number, r: number, node?: number) => {
     if (!innerCell(grid, c, r)) return end()
-    const tile = cellTile(width, c, r)
+    const tile = cellTile(grid, c, r)
     if (keep && !keep(tile)) return end()
     line ??= { ...base, tiles: [], nodes: new Map() }
     if (line.tiles[line.tiles.length - 1] !== tile) line.tiles.push(tile)

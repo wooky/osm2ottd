@@ -95,4 +95,15 @@ describe('ConfigBar', () => {
       expect(year.value).toBe('1925')
     }
   })
+
+  it('turns the orientation with the Rotate button and shows the axes', async () => {
+    const selection = setup()
+    const button = screen.getByRole('button', { name: /Rotate/ })
+    expect(button.textContent).toContain('x west, y south')
+    await fireEvent.click(button)
+    expect(selection.orientation).toBe(1)
+    expect(button.textContent).toContain('x north, y west')
+    for (let i = 0; i < 3; i++) await fireEvent.click(button)
+    expect(selection.orientation).toBe(0)
+  })
 })

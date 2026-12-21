@@ -31,6 +31,7 @@ const everything: GenerateRequest = {
   },
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
 }
 const withFeatures = (features: GenerateRequest['features']): GenerateRequest => ({
   ...everything,
@@ -44,6 +45,27 @@ const elevation: ElevationSource = {
   async fetchTiles(tiles, onTile) {
     for (const t of tiles) {
       onTile(t, new Int32Array(SOURCE_TILE_SIZE * SOURCE_TILE_SIZE).fill(20 * UNITS_PER_METRE))
+    }
+  },
+}
+
+/** Land rising gently to the east and, less, to the south: 20 m to about 160 m over the box. */
+const tilted: ElevationSource = {
+  ...elevation,
+  async fetchTiles(tiles, onTile) {
+    for (const t of tiles) {
+      const out = new Int32Array(SOURCE_TILE_SIZE * SOURCE_TILE_SIZE)
+      const n = SOURCE_TILE_SIZE * 2 ** t.z
+      for (let py = 0; py < SOURCE_TILE_SIZE; py++) {
+        for (let px = 0; px < SOURCE_TILE_SIZE; px++) {
+          const u = (t.x * SOURCE_TILE_SIZE + px) / n - 5 / 360 // from the box's west edge
+          const v = (t.y * SOURCE_TILE_SIZE + py) / n
+          out[py * SOURCE_TILE_SIZE + px] = Math.round(
+            (20 + 30_000 * u + 10_000 * v) * UNITS_PER_METRE,
+          )
+        }
+      }
+      onTile(t, out)
     }
   },
 }
@@ -233,6 +255,25 @@ describe('generateScenario', () => {
       'build',
       'write',
     ])
+  })
+
+  it('turns the map for the orientation', async () => {
+    const heights = async (orientation: GenerateRequest['orientation']) => {
+      const d = deps().deps
+      const r = await generateScenario(
+        { ...withFeatures({}), orientation },
+        { ...d, elevation: tilted },
+      )
+      return { r, h: chunk(read(r.parts), 'MAPH', 'riff').data }
+    }
+    const a = await heights(0)
+    const b = await heights(2)
+    expect(b.r.fileName).toBe('osm2ottd-64x64-52.003_5.500-turn2.scn')
+    expect(new Set(a.h).size).toBeGreaterThan(2) // not flat, so the turn shows
+    // Half a turn: tile (x, y) is the default's tile (63 − x, 63 − y).
+    for (let y = 1; y < 63; y++) {
+      for (let x = 1; x < 63; x++) expect(b.h[y * 64 + x]).toBe(a.h[(63 - y) * 64 + (63 - x)])
+    }
   })
 
   it('makes land and sea alone with every feature off', async () => {

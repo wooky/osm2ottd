@@ -18,6 +18,7 @@ const request: GenerateRequest = {
   features: { towns: {} },
   accurateCoastlines: true,
   startYear: 1950,
+  orientation: 0,
 }
 const grid = mapGrid(request)
 
@@ -144,6 +145,15 @@ describe('generateHeightmap', () => {
     expect(text.Description).toContain('heightmap rotation counter clockwise')
     expect(result.attribution).toEqual(['Elevation: test', 'Coastline: test'])
     expect(result.fileName).toMatch(/^osm2ottd-64x64-52\.\d{3}_4\.250\.png$/)
+  })
+
+  it("saves the image turned for the orientation, with OpenTTD's map size and a marked name", async () => {
+    const wide: GenerateRequest = { ...request, map: { width: 128, height: 64 }, orientation: 1 }
+    const result = await generateHeightmap(wide, deps())
+    expect([result.width, result.height]).toEqual([64, 128])
+    expect(result.fileName).toMatch(/-turn1\.png$/)
+    const { text } = decode(result.png)
+    expect(text.Description).toContain('map size 64×128')
   })
 
   it('recommends a Highest peak from the land relief', async () => {

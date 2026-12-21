@@ -19,6 +19,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   features: defaultFeatures(),
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
   ...overrides,
 })
 
@@ -64,6 +65,17 @@ describe('encodeSelection', () => {
       snapshot({ bounds: { north: 10, south: -10, east: 550, west: 530 } }),
     )
     expect(params.get('box')).toBe('170,-10,190,10')
+  })
+})
+
+describe('turn', () => {
+  it('round-trips the orientation, ignoring anything but 0 to 3', () => {
+    const params = encodeSelection(snapshot({ orientation: 2 }))
+    expect(params.get('turn')).toBe('2')
+    expect(decodeSelection(params).orientation).toBe(2)
+    for (const v of ['4', '-1', '1.5', 'x', '']) {
+      expect(decodeSelection(new URLSearchParams(`turn=${v}`)).orientation).toBeUndefined()
+    }
   })
 })
 

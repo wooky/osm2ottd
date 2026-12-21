@@ -22,14 +22,14 @@ The step uses only these fields of `GenerateRequest`:
 ### The image
 
 - **Format:** PNG, 8-bit greyscale, one channel, no alpha. This is the highest depth OpenTTD's loader keeps: it reduces 16-bit PNGs to 8 bits and drops alpha on load.
-- **Size:** exactly `map.width` × `map.height` pixels. OpenTTD maps an image of the same size as the map one pixel to one tile, with no rescaling or padding.
-- **Orientation:** an ordinary north-up raster. Row 0 is the north edge of the box and column 0 is the west edge.
+- **Size:** exactly OpenTTD's map size: `map.width` × `map.height` pixels, or `map.height` × `map.width` when the orientation is turned 1 or 3 quarters. OpenTTD maps an image of the same size as the map one pixel to one tile, with no rescaling or padding.
+- **Orientation:** at the default orientation (0), an ordinary north-up raster: row 0 is the north edge of the box and column 0 is the west edge. At other orientations the image is that raster turned so that OpenTTD's counter-clockwise import puts x and y where the box's arrows point (pixel (`c'`, `r'`) becomes tile (`W' − 1 − c'`, `r'`) on a `W' × H'` image; `orientImage` in `src/geo/orientation.ts`, see the frontend spec's "Orientation"). The elevation, sea and land are computed on the north-up grid and the image is turned last.
 - **Pixel values:**
   - `0` means sea. OpenTTD treats grey 0 as sea level.
   - `1`–`255` mean land, rising with elevation. OpenTTD maps grey `g ≥ 1` to height `1 + (g − 1) × H / 255` (integer division), where `H` is the **Highest peak** setting chosen at import. `H` ranges from 1 to 255 and defaults to 30. If the player has set a fixed maximum map height, `H` can't go above it.
 - **Metadata:** PNG text chunks record the full `GenerateRequest` as JSON, the elevation and coastline data attribution, and the app version. A heightmap can then always be traced back to the selection that made it.
 - **Determinism:** the same request and the same source data give byte-identical files. The encoder settings are fixed and nothing depends on time or randomness.
-- **File name:** `osm2ottd-<width>x<height>-<lat>_<lng>.png`, using the box center rounded to 3 decimals. For example: `osm2ottd-512x256-51.800_4.625.png`.
+- **File name:** `osm2ottd-<width>x<height>-<lat>_<lng>.png`, using the box center rounded to 3 decimals, with `-turn<q>` added for an orientation `q` other than 0. For example: `osm2ottd-512x256-51.800_4.625.png`, or `osm2ottd-512x256-51.800_4.625-turn1.png`.
 
 ### Import instructions
 
@@ -41,7 +41,7 @@ When the file is ready, the result panel shows the exact OpenTTD steps:
    - Linux: `~/.local/share/openttd/heightmap`
 2. In OpenTTD, choose **Play Heightmap** and select the file.
 3. Set:
-   - **Map size:** X = `map.width`, Y = `map.height`.
+   - **Map size:** the image's size: X = `map.width`, Y = `map.height` at orientations 0 and 2, swapped at 1 and 3.
    - **Heightmap rotation:** Counter clockwise (OpenTTD's default), which makes the image's width map X. Until OpenTTD 16 was released (December 2026) the app also offered OpenTTD 15, loaded clockwise because 15.x places loaded towns wrongly on counter-clockwise maps; that choice is gone, and only OpenTTD 16 is supported.
    - **Highest peak:** the recommended value `H` (see [Height mapping](#height-mapping)), with a one-line explanation of what it controls.
 
@@ -106,7 +106,7 @@ OSM coastline errors only affect the tiles near them. Islands smaller than a til
 
 **Map edges** (from OpenTTD 15.3's source, `GreyscaleToMapHeights`):
 
-- **With free-form edges on** (OpenTTD's default), tiles with map X = 0 or Y = 0 become void. With counter-clockwise rotation, image pixel (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the player loses the image's **north row and east column**. On screen these are the map's north-west and north-east edges. With clockwise rotation (OpenTTD 15), pixel (`c`, `r`) becomes tile (`r`, `c`), and the player loses the image's **north row and west column**.
+- **With free-form edges on** (OpenTTD's default), tiles with map X = 0 or Y = 0 become void. With counter-clockwise rotation, image pixel (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the player loses the image's **north row and east column**. On screen these are the map's north-west and north-east edges. On the world map they are the two box edges away from the most positive corner: north and east at orientation 0, south and east at 1, south and west at 2, north and west at 3, and the panel names them.
 - **With free-form edges off** (left over if the player last generated a random map with "all water" edges), the two outermost tiles on every side become sea instead.
 - After loading, OpenTTD turns free-form edges off for the game if every map edge is flat sea, which gives infinite water.
 - The import instructions mention the lost row and column. The image is not padded to avoid it, because that would break one pixel per tile.

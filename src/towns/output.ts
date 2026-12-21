@@ -1,24 +1,27 @@
 /**
  * The town file: OpenTTD's town data JSON (docs/towns/spec.md, "Output").
  */
+import { cellToTile, orientedSize } from '../geo/orientation'
 import { heightmapFileName } from '../heightmap/pipeline'
 import type { MapGrid } from '../heightmap/tiles'
 import type { Town } from './choose'
 
 /**
- * The `x` and `y` that make OpenTTD found a town on heightmap pixel (`col`, `row`). OpenTTD
- * scales them by its largest tile coordinates and rounds down. The heightmap is loaded counter
- * clockwise, so the town lands on tile (W − 1 − col, row). The half-tile offsets aim at the middle
- * of the tile.
+ * The `x` and `y` that make OpenTTD found a town on heightmap pixel (`col`, `row`). The heightmap
+ * is loaded counter clockwise, turned for the grid's orientation, so the town is aimed at the tile
+ * the orientation puts the cell on (`geo/orientation.ts`); OpenTTD finds tile
+ * ((1 − y) × MaxX, x × MaxY), rounding down, on its `sizeX × sizeY` map. The half-tile offsets aim
+ * at the middle of the tile.
  */
 export function townCoordinates(
   col: number,
   row: number,
-  grid: Pick<MapGrid, 'width' | 'height'>,
+  grid: Pick<MapGrid, 'width' | 'height'> & Partial<Pick<MapGrid, 'orientation'>>,
 ): { x: number; y: number } {
-  const x = (row + 0.5) / (grid.height - 1)
-  const y = (col - 0.5) / (grid.width - 1)
-  return { x, y }
+  const q = grid.orientation ?? 0
+  const tile = cellToTile(col, row, grid.width, grid.height, q)
+  const { sizeX, sizeY } = orientedSize(grid.width, grid.height, q)
+  return { x: (tile.y + 0.5) / (sizeY - 1), y: (sizeX - 1.5 - tile.x) / (sizeX - 1) }
 }
 
 /**

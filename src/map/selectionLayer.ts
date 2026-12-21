@@ -9,6 +9,7 @@ import L from 'leaflet'
 import { gridLines, gridStep, widthInPixels } from '../geo/grid'
 import { realWorldSize } from '../geo/measure'
 import { project, toMercator, unproject, type Bounds, type LatLng } from '../geo/mercator'
+import { axisDirections, positiveCorner, type Compass, type Orientation } from '../geo/orientation'
 import { centerOn, resizeKeepingAspect, type Handle } from '../geo/selection'
 import { formatSize } from './format'
 import './selectionLayer.css'
@@ -32,6 +33,55 @@ export interface SelectionView {
   tilesHigh: number
   /** Whether to draw the tile grid inside the box. */
   grid: boolean
+  /** How the box lies on OpenTTD's axes, shown by the x and y arrows. */
+  orientation: Orientation
+}
+
+/** Length of the x and y arrows in screen pixels. */
+const AXIS_LENGTH = 36
+/** Half the side of the square the arrows are drawn in: the arrows plus their labels. */
+const AXIS_EXTENT = AXIS_LENGTH + 20
+
+const SCREEN_DIRECTION: Record<Compass, [number, number]> = {
+  north: [0, -1],
+  east: [1, 0],
+  south: [0, 1],
+  west: [-1, 0],
+}
+
+function arrow(axis: 'x' | 'y', direction: Compass): string {
+  const [dx, dy] = SCREEN_DIRECTION[direction]
+  const [px, py] = [-dy, dx] // perpendicular, for the arrowhead's base
+  const tip = [dx * AXIS_LENGTH, dy * AXIS_LENGTH]
+  const base = [dx * (AXIS_LENGTH - 8), dy * (AXIS_LENGTH - 8)]
+  const head = [tip, [base[0] + px * 5, base[1] + py * 5], [base[0] - px * 5, base[1] - py * 5]]
+    .map(([x, y]) => `${x},${y}`)
+    .join(' ')
+  const label = [dx * (AXIS_LENGTH + 9), dy * (AXIS_LENGTH + 9)]
+  return (
+    `<g class="selection-axis" data-axis="${axis}" data-direction="${direction}">` +
+    `<line x1="0" y1="0" x2="${base[0]}" y2="${base[1]}"/>` +
+    `<polygon points="${head}"/>` +
+    `<text x="${label[0]}" y="${label[1]}">${axis}</text></g>`
+  )
+}
+
+/** SVG for the x and y arrows, drawn from the marker's point (the box's most positive corner). */
+export function axesHtml(q: Orientation): string {
+  const { x, y } = axisDirections(q)
+  // A zero-sized SVG draws nothing in browsers, so it is a square centred on the corner, with
+  // room for the labels.
+  const r = AXIS_EXTENT
+  return (
+    `<svg width="${2 * r}" height="${2 * r}" viewBox="${-r} ${-r} ${2 * r} ${2 * r}" ` +
+    `style="left: ${-r}px; top: ${-r}px" aria-hidden="true">${arrow('x', x)}${arrow('y', y)}</svg>`
+  )
+}
+
+/** Where the x and y arrows start: the box's most positive corner. */
+export function axesPosition(b: Bounds, q: Orientation): LatLng {
+  const { ns, ew } = positiveCorner(q)
+  return { lat: ns === 'north' ? b.north : b.south, lng: ew === 'east' ? b.east : b.west }
 }
 
 export function toLeafletBounds(b: Bounds): L.LatLngBounds {
@@ -86,6 +136,8 @@ export class SelectionLayer {
   private gridStepShown: number | null = null
   private readonly handles: Record<Handle, L.Marker>
   private readonly readout: L.Marker
+  private readonly axes: L.Marker
+  private axesShown: Orientation | null = null
   private view: SelectionView | null = null
   private drag: Drag | null = null
 
@@ -134,6 +186,12 @@ export class SelectionLayer {
       keyboard: false,
     })
 
+    this.axes = L.marker([0, 0], {
+      icon: L.divIcon({ className: 'selection-axes', html: '', iconSize: [0, 0] }),
+      interactive: false,
+      keyboard: false,
+    })
+
     // The grid step depends on the zoom level.
     this.map.on('zoomend', this.onZoomEnd)
   }
@@ -165,24 +223,32 @@ export class SelectionLayer {
   }
 
   private layers(): L.Layer[] {
-    return [this.rect, this.grid, ...Object.values(this.handles), this.readout]
+    return [this.rect, this.grid, ...Object.values(this.handles), this.readout, this.axes]
   }
 
   private render(bounds: Bounds | null): void {
     if (!bounds || !this.view) {
       for (const layer of this.layers()) layer.remove()
       this.gridStepShown = null
+      this.axesShown = null
       return
     }
     this.rect.setBounds(toLeafletBounds(bounds))
     const positions = handlePositions(bounds)
     for (const handle of HANDLES) this.handles[handle].setLatLng(positions[handle])
     this.readout.setLatLng(positions.s)
+    this.axes.setLatLng(axesPosition(bounds, this.view.orientation))
     for (const layer of this.layers()) {
       if (layer !== this.grid && !this.map.hasLayer(layer)) layer.addTo(this.map)
     }
     // After the box, so the lines draw over its fill.
     this.renderGrid(bounds, this.view)
+
+    const axes = this.axes.getElement()
+    if (axes && this.axesShown !== this.view.orientation) {
+      axes.innerHTML = axesHtml(this.view.orientation)
+      this.axesShown = this.view.orientation
+    }
 
     const label = this.readout.getElement()?.querySelector('span')
     if (label) {

@@ -30,8 +30,8 @@ The file is for OpenTTD 16 (written in 15's savegame version, which 16 loads; se
 
 ### The map
 
-- **Size:** OpenTTD's map is `map.width` tiles along X and `map.height` along Y, the sizes the player chose.
-- **Orientation:** the same as a heightmap loaded **counter clockwise** (OpenTTD's default rotation): grid cell (column `c`, row `r`) becomes tile (`W − 1 − c`, `r`). So the box's north edge is OpenTTD's Y = 0 edge (top right on screen) and its east edge the X = 0 edge (top left), and the map looks the same as the heightmap step's result in OpenTTD 16.
+- **Size:** OpenTTD's map is `map.width` tiles along X and `map.height` along Y, the sizes the player chose, or the other way round when the orientation is turned 1 or 3 quarters.
+- **Orientation:** the one chosen with **Rotate** (see the frontend spec's "Orientation"), the same as the heightmap step's image of that orientation loaded **counter clockwise**. Grid cell (column `c`, row `r`) becomes the tile `cellToTile` gives (`cellTile` in `cells.ts`); at the default orientation that is (`W − 1 − c`, `r`), so the box's north edge is OpenTTD's Y = 0 edge (top right on screen) and its east edge the X = 0 edge (top left). Every step works on grid cells and turns them into tiles through `cellTile`, so the terrain, water, roads, towns and forests all turn together. The file name gets `-turn<q>` like the heightmap's.
 - **Void edges:** OpenTTD's map always has void tiles (`MP_VOID`) at X = MaxX and Y = MaxY, and, with free-form edges on (the default, `world_settings.ini`), also at X = 0 and Y = 0 (`IsInnerTile`, `tile_map.h`). So the box's outer ring of cells is void, and the playable map is `(W − 2) × (H − 2)` tiles. Nothing is built on void tiles, but their heights still count: they are the outer corners of the tiles next to them.
 
 ### Import instructions

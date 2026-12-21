@@ -8,6 +8,7 @@
  *   detail=towns.includeVillages  sub-options that are on (empty value = none)
  *   coastlines=accurate         OSM coastlines for sea and land (`fast`: elevation only)
  *   year=1950                   the year a scenario starts in
+ *   turn=0                      the map's orientation: quarter turns of OpenTTD's axes (0–3)
  *
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
  * the app falls back to its defaults for that part.
@@ -16,6 +17,7 @@ import { MAX_LAT, normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { defaultFeatures, featureDef, FEATURES, type FeatureSettings } from './features'
 import { isMapSize, type MapSize } from './mapSize'
 import { isStartYear } from './startYear'
+import { isOrientation, type Orientation } from '../geo/orientation'
 
 export interface SelectionSnapshot {
   bounds: Bounds | null
@@ -26,10 +28,15 @@ export interface SelectionSnapshot {
   accurateCoastlines: boolean
   /** The year a scenario starts in. */
   startYear: number
+  /** How the box lies on OpenTTD's axes (see `geo/orientation.ts`). */
+  orientation: Orientation
 }
 
 export type RestoredSelection = Partial<
-  Pick<SelectionSnapshot, 'width' | 'height' | 'features' | 'accurateCoastlines' | 'startYear'>
+  Pick<
+    SelectionSnapshot,
+    'width' | 'height' | 'features' | 'accurateCoastlines' | 'startYear' | 'orientation'
+  >
 > & {
   bounds?: Bounds
 }
@@ -58,7 +65,14 @@ export function encodeSelection(s: SelectionSnapshot, params = new URLSearchPara
   params.set('detail', detail.join(','))
   params.set('coastlines', s.accurateCoastlines ? 'accurate' : 'fast')
   params.set('year', String(s.startYear))
+  params.set('turn', String(s.orientation))
   return params
+}
+
+export function decodeOrientation(value: string | null): Orientation | undefined {
+  if (value === null || !/^\d$/.test(value)) return undefined
+  const n = Number(value)
+  return isOrientation(n) ? n : undefined
 }
 
 export function decodeStartYear(value: string | null): number | undefined {
@@ -134,5 +148,7 @@ export function decodeSelection(params: URLSearchParams): RestoredSelection {
   if (coastlines !== undefined) restored.accurateCoastlines = coastlines
   const startYear = decodeStartYear(params.get('year'))
   if (startYear !== undefined) restored.startYear = startYear
+  const orientation = decodeOrientation(params.get('turn'))
+  if (orientation !== undefined) restored.orientation = orientation
   return restored
 }

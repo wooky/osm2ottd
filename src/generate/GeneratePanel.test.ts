@@ -23,6 +23,7 @@ const request: GenerateRequest = {
   features: {},
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
 }
 
 function setup() {
@@ -131,7 +132,7 @@ describe('GeneratePanel', () => {
     expect(screen.getByText(/512 × 256/)).toBeInTheDocument()
     expect(screen.getByText('Counter clockwise', { exact: false })).toBeInTheDocument()
     expect(screen.getByText(/In OpenTTD, choose/)).toBeInTheDocument()
-    expect(screen.getByText(/north row and\s+east column/)).toBeInTheDocument()
+    expect(screen.getByText(/north row and east\s+column/)).toBeInTheDocument()
     expect(screen.getByText(/57\. This sets how tall/)).toBeInTheDocument()
     expect(screen.getByText('Coastline: test')).toBeInTheDocument()
   })

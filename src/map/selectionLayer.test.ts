@@ -2,6 +2,8 @@ import L from 'leaflet'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { project, toMercator, type Bounds } from '../geo/mercator'
 import {
+  axesHtml,
+  axesPosition,
   boxCenter,
   handlePositions,
   HANDLES,
@@ -21,6 +23,33 @@ describe('handlePositions', () => {
     const r = toMercator({ north: 70, south: 50, east: 10, west: 0 })
     expect(project(c).y).toBeCloseTo((r.top + r.bottom) / 2, 12)
     expect(c.lat).toBeGreaterThan(60) // Mercator stretches the north half of the box
+  })
+})
+
+describe('axes', () => {
+  it('start at the most positive corner', () => {
+    expect(axesPosition(bounds, 0)).toEqual({ lat: -20, lng: -30 })
+    expect(axesPosition(bounds, 1)).toEqual({ lat: 20, lng: -30 })
+    expect(axesPosition(bounds, 2)).toEqual({ lat: 20, lng: 30 })
+    expect(axesPosition(bounds, 3)).toEqual({ lat: -20, lng: 30 })
+  })
+
+  it('point x and y in their directions on screen', () => {
+    const el = document.createElement('div')
+    el.innerHTML = axesHtml(1)
+    const x = el.querySelector('[data-axis="x"]')!
+    const y = el.querySelector('[data-axis="y"]')!
+    expect(x.getAttribute('data-direction')).toBe('north')
+    expect(y.getAttribute('data-direction')).toBe('west')
+    // Screen y grows downward: north is up, west is left.
+    expect(Number(x.querySelector('text')!.getAttribute('y'))).toBeLessThan(0)
+    expect(Number(y.querySelector('text')!.getAttribute('x'))).toBeLessThan(0)
+    // Browsers draw nothing in a zero-sized SVG.
+    const svg = el.querySelector('svg')!
+    expect(Number(svg.getAttribute('width'))).toBeGreaterThan(0)
+    expect(Number(svg.getAttribute('height'))).toBeGreaterThan(0)
+    expect(x.textContent).toBe('x')
+    expect(y.textContent).toBe('y')
   })
 })
 
@@ -49,7 +78,7 @@ describe('SelectionLayer', () => {
     map = L.map(container, { center: [0, 0], zoom: 3 })
     callbacks = { onMove: vi.fn(), onResize: vi.fn() }
     layer = new SelectionLayer(map, callbacks)
-    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: true })
+    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: true, orientation: 0 })
   })
 
   afterEach(() => {
@@ -58,6 +87,16 @@ describe('SelectionLayer', () => {
     container.remove()
   })
 
+  /** Where the arrows' marker sits. */
+  const layerLatLng = () => {
+    let found: L.LatLng | undefined
+    map.eachLayer((l) => {
+      if (l instanceof L.Marker && l.getElement()?.classList.contains('selection-axes')) {
+        found = l.getLatLng()
+      }
+    })
+    return found!
+  }
   const pointAt = (lat: number, lng: number) => map.latLngToContainerPoint([lat, lng])
   const fire = (el: Element, type: string, x: number, y: number) =>
     el.dispatchEvent(
@@ -72,6 +111,29 @@ describe('SelectionLayer', () => {
     )
   })
 
+  it('draws the x and y arrows at the most positive corner and follows the orientation', () => {
+    const axes = () => container.querySelector('.selection-axes')!
+    const directions = () =>
+      [...axes().querySelectorAll('.selection-axis')].map((g) => g.getAttribute('data-direction'))
+    expect(directions()).toEqual(['west', 'south'])
+    const corner = pointAt(-20, -30)
+    expect(map.latLngToContainerPoint(layerLatLng())).toEqual(corner)
+
+    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: true, orientation: 2 })
+    expect(directions()).toEqual(['east', 'north'])
+    expect(layerLatLng()).toEqual(L.latLng(20, 30))
+  })
+
+  it('moves the arrows with the box during a drag', () => {
+    const box = container.querySelector('.selection-box')!
+    const start = pointAt(0, 0)
+    fire(box, 'pointerdown', start.x, start.y)
+    fire(box, 'pointermove', start.x + 100, start.y)
+    expect(layerLatLng().lng).toBeCloseTo(layer.displayedBounds!.west, 9)
+    expect(layerLatLng().lng).toBeGreaterThan(-30)
+    fire(box, 'pointerup', start.x + 100, start.y)
+  })
+
   it('draws the grid at a step that keeps lines apart, and updates it on zoom', () => {
     // At zoom 3 the 60°-wide box is ~341 px for 256 tiles: 1.3 px per tile → step 8 (10.7 px).
     expect(layer.gridStep).toBe(8)
@@ -82,7 +144,7 @@ describe('SelectionLayer', () => {
   })
 
   it('hides the grid when turned off', () => {
-    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: false })
+    layer.update({ bounds, tilesWide: 256, tilesHigh: 256, grid: false, orientation: 0 })
     expect(layer.gridStep).toBeNull()
     expect(container.querySelector('.selection-grid')).toBeNull()
   })
@@ -159,6 +221,7 @@ describe('SelectionLayer', () => {
       tilesWide: 256,
       tilesHigh: 256,
       grid: true,
+      orientation: 0,
     })
     expect(layer.displayedBounds).toBe(live)
     fire(handle, 'pointerup', start.x, start.y - 30)

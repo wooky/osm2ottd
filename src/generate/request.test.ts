@@ -10,6 +10,7 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   features: defaultFeatures(),
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
   ...overrides,
 })
 
@@ -27,6 +28,7 @@ describe('buildGenerateRequest', () => {
       },
       accurateCoastlines: false,
       startYear: 1950,
+      orientation: 0,
     })
   })
 

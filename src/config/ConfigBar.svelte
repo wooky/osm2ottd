@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { axisDirections } from '../geo/orientation'
   import { isMapSize, MAP_SIZES } from '../state/mapSize'
   import { getSelection } from '../state/selection.svelte'
   import { isStartYear, MAX_START_YEAR, MIN_START_YEAR } from '../state/startYear'
@@ -20,6 +21,8 @@
     const n = Number(value)
     if (isMapSize(n)) selection.setDimensions(selection.width, n)
   }
+
+  const axes = $derived(axisDirections(selection.orientation))
 
   /** A year OpenTTD can't start in is put back to the current one. */
   function setStartYear(input: HTMLInputElement) {
@@ -55,6 +58,16 @@
     </select>
     <span class="unit">tiles</span>
   </fieldset>
+
+  <button
+    type="button"
+    class="group rotate"
+    title="Turns the map 90° in OpenTTD. The arrows on the box show where OpenTTD's x and y grow."
+    onclick={() => selection.rotate()}
+  >
+    <span aria-hidden="true">⟳</span> Rotate
+    <span class="unit">x {axes.x}, y {axes.y}</span>
+  </button>
 
   <FeaturesMenu />
 
@@ -129,6 +142,19 @@
     float: left;
     padding: 0;
     margin-right: 0.15rem;
+  }
+
+  .rotate {
+    font: inherit;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
+  }
+
+  .rotate:hover {
+    background: #f3f3f3;
   }
 
   .year {

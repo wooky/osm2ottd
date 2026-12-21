@@ -30,6 +30,7 @@ const request: GenerateRequest = {
   features: { towns: {}, roads: {}, water: {}, forests: {} },
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
 }
 
 /** Hills up to 1,500 m, in Mercator coordinates. */

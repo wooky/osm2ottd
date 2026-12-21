@@ -13,6 +13,7 @@ const request: GenerateRequest = {
   features: { towns: { includeVillages: false, englishNames: false } },
   accurateCoastlines: false,
   startYear: 1950,
+  orientation: 0,
 }
 
 const utrecht: OverpassPlaceElement = {

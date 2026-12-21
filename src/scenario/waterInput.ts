@@ -62,7 +62,7 @@ export class WaterCollector {
   /** Map index of grid cell `cell` (`row * width + col`). */
   private tile(cell: number): number {
     const { width } = this.grid
-    return cellTile(width, cell % width, Math.floor(cell / width))
+    return cellTile(this.grid, cell % width, Math.floor(cell / width))
   }
 
   addAreas(elements: readonly OverpassAreaElement[]): void {
@@ -83,7 +83,6 @@ export class WaterCollector {
 
   /** The lines joined into chains, each as its tile paths inside the playable map. */
   lines(): number[][] {
-    const { width } = this.grid
     const paths: number[][] = []
     for (const chain of joinWays([...this.ways.values()])) {
       const points = chain.flatMap((w) => w.geometry ?? [])
@@ -91,7 +90,7 @@ export class WaterCollector {
         let path: number[] = []
         for (const [c, r] of lineCells(line, this.grid)) {
           if (innerCell(this.grid, c, r)) {
-            path.push(cellTile(width, c, r))
+            path.push(cellTile(this.grid, c, r))
           } else if (path.length) {
             paths.push(path)
             path = []

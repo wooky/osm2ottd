@@ -104,9 +104,24 @@ describe('Selection', () => {
       features: defaultFeatures(),
       accurateCoastlines: false,
       startYear: 1950,
+      orientation: 0,
     })
     s.toggleFeature('forests')
     expect(snap.features.forests.enabled).toBe(false)
+  })
+
+  it('turns the orientation a quarter at a time, and restores it', () => {
+    const s = new Selection()
+    expect(s.orientation).toBe(0)
+    s.rotate()
+    expect(s.orientation).toBe(1)
+    s.rotate()
+    s.rotate()
+    s.rotate()
+    expect(s.orientation).toBe(0)
+    s.restore({ orientation: 3 })
+    expect(s.orientation).toBe(3)
+    expect(s.snapshot.orientation).toBe(3)
   })
 
   it('updates features and display options', () => {

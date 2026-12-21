@@ -49,3 +49,34 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* The marker is 0×0 at the box's most positive corner; the arrows point out of it. */
+.selection-axes svg {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.selection-axis line {
+  stroke: #1c3d8c;
+  stroke-width: 3px;
+  filter: drop-shadow(0 0 1px #fff);
+}
+
+.selection-axis polygon {
+  fill: #1c3d8c;
+  stroke: #fff;
+  stroke-width: 1px;
+}
+
+.selection-axis text {
+  fill: #1c3d8c;
+  stroke: #fff;
+  stroke-width: 3px;
+  paint-order: stroke;
+  font:
+    bold 13px system-ui,
+    sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+}

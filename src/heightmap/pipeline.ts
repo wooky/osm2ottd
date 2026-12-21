@@ -4,6 +4,7 @@
  * Pure apart from the injected data sources, so it runs the same in a Web Worker and in tests.
  * See docs/heightmap/spec.md, "Pipeline".
  */
+import { orientImage } from '../geo/orientation'
 import { unproject } from '../geo/mercator'
 import { realWorldSize } from '../geo/measure'
 import type { GenerateRequest } from '../generate/request'
@@ -50,6 +51,7 @@ export interface HeightmapResult {
   kind: 'heightmap'
   png: Uint8Array
   fileName: string
+  /** The image's size, which is OpenTTD's map size (X × Y) for it. */
   width: number
   height: number
   /** Recommended value for OpenTTD's "Highest peak" setting. */
@@ -57,14 +59,18 @@ export interface HeightmapResult {
   attribution: string[]
 }
 
-/** `osm2ottd-<w>x<h>-<lat>_<lng>.png`, from the box center rounded to 3 decimals. */
+/**
+ * `osm2ottd-<w>x<h>-<lat>_<lng>.png`, from the box's size and center rounded to 3 decimals, with
+ * `-turn<q>` before `.png` when OpenTTD's axes are turned (orientation `q` ≠ 0).
+ */
 export function heightmapFileName(grid: MapGrid): string {
   const center = unproject({
     x: (grid.rect.left + grid.rect.right) / 2,
     y: (grid.rect.top + grid.rect.bottom) / 2,
   })
   const lng = wrapLng(center.lng)
-  return `osm2ottd-${grid.width}x${grid.height}-${center.lat.toFixed(3)}_${lng.toFixed(3)}.png`
+  const turn = grid.orientation ? `-turn${grid.orientation}` : ''
+  return `osm2ottd-${grid.width}x${grid.height}-${center.lat.toFixed(3)}_${lng.toFixed(3)}${turn}.png`
 }
 
 /** Longitude wrapped into [-180, 180). */
@@ -80,7 +86,7 @@ export async function generateHeightmap(
   request: GenerateRequest,
   deps: PipelineDeps,
 ): Promise<HeightmapResult> {
-  const { grid, grey, highestPeak, attribution } = await heightmapTerrain(request, deps)
+  const { grid, image, highestPeak, attribution } = await heightmapTerrain(request, deps)
   // Encode.
   deps.onProgress?.({ stage: 'encode', done: 0, total: 1 })
   const text: PngText[] = [
@@ -88,31 +94,37 @@ export async function generateHeightmap(
     ['Software', `osm2ottd ${deps.appVersion}`],
     [
       'Description',
-      `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import into OpenTTD ` +
-        `with map size ${grid.width}×${grid.height}, heightmap rotation counter clockwise, ` +
+      `OpenTTD heightmap, ${image.width}×${image.height} tiles. Import into OpenTTD ` +
+        `with map size ${image.width}×${image.height}, heightmap rotation counter clockwise, ` +
         `highest peak ${highestPeak}.`,
     ],
     ['Copyright', attribution.join('\n')],
     ['osm2ottd request', JSON.stringify(request)],
   ]
-  const png = encodeGreyscalePng(grey, grid.width, grid.height, text)
+  const png = encodeGreyscalePng(image.pixels, image.width, image.height, text)
   deps.onProgress?.({ stage: 'encode', done: 1, total: 1 })
 
   return {
     kind: 'heightmap',
     png,
     fileName: heightmapFileName(grid),
-    width: grid.width,
-    height: grid.height,
+    width: image.width,
+    height: image.height,
     highestPeak,
     attribution,
   }
 }
 
-/** The heightmap before encoding: one grey level per tile, row by row from the north-west. */
+/** The heightmap before encoding. */
 export interface Terrain {
   grid: MapGrid
+  /** One grey level per grid cell, row by row from the north-west. */
   grey: Uint8Array
+  /**
+   * The image to save: the grey levels turned for the grid's orientation, so that OpenTTD's
+   * counter-clockwise import gives the chosen orientation (`geo/orientation.ts`).
+   */
+  image: { pixels: Uint8Array; width: number; height: number }
   /** Recommended "Highest peak". */
   highestPeak: number
   attribution: string[]
@@ -203,18 +215,20 @@ export async function heightmapTerrain(
   // Heights.
   progress('heights', 0, 1)
   const grey = toGrey(elevations, sea)
+  const image = orientImage(grey, grid.width, grid.height, grid.orientation)
   const { metresPerTile } = realWorldSize(request.bounds, grid.width, grid.height)
+  // OpenTTD's slope fixing scans from tile (0, 0), so it is simulated on the turned image.
   const highestPeak = recommendedHeight({
     elevations,
     sea,
-    grey,
-    width: grid.width,
-    height: grid.height,
+    grey: image.pixels,
+    width: image.width,
+    height: image.height,
     metresPerTile,
   })
   progress('heights', 1, 1)
 
   const attribution = [deps.elevation.attribution]
   if (request.accurateCoastlines) attribution.push(deps.coastline.attribution)
-  return { grid, grey, highestPeak, attribution }
+  return { grid, grey, image, highestPeak, attribution }
 }

@@ -89,7 +89,7 @@ function expectValidHouses(map: ScenarioMap) {
   }
 }
 
-const tileAt = (col: number, row: number) => cellTile(SIZE, col, row)
+const tileAt = (col: number, row: number) => cellTile(grid, col, row)
 
 describe('street classes', () => {
   it('uses main roads on 200 m tiles, secondary from 160 m, tertiary from 100 m, all from 35 m', () => {

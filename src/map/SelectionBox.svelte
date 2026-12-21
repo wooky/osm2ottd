@@ -23,7 +23,9 @@
   })
 
   $effect(() => {
-    const { bounds, width, height, display } = selection
-    layer?.update(bounds && { bounds, tilesWide: width, tilesHigh: height, grid: display.grid })
+    const { bounds, width, height, display, orientation } = selection
+    layer?.update(
+      bounds && { bounds, tilesWide: width, tilesHigh: height, grid: display.grid, orientation },
+    )
   })
 </script>
