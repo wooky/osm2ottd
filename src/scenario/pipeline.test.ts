@@ -1,0 +1,362 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { GenerateRequest } from '../generate/request'
+import { FetchError } from '../heightmap/fetch'
+import type { CoastlineSource } from '../heightmap/sources/overpass'
+import type { ElevationSource } from '../heightmap/sources/terrarium'
+import { UNITS_PER_METRE } from '../heightmap/resample'
+import { SOURCE_TILE_SIZE } from '../heightmap/tiles'
+import type { OverpassPlaceElement } from '../towns/places'
+import type { CountedPiece, TownSource } from '../towns/sources/overpass'
+import {
+  generateScenario,
+  requestSeed,
+  type ScenarioDeps,
+  type ScenarioProgress,
+  type ScenarioStage,
+} from './pipeline'
+import { chunk, readSavegame } from './savegame/reader'
+import { concatParts } from './savegame/writer'
+import type { ScenarioCounts, ScenarioSource } from './sources/overpass'
+
+const everything: GenerateRequest = {
+  version: 1,
+  bounds: { west: 5, east: 6, north: 52.5, south: 51.5 },
+  projection: 'EPSG:3857',
+  map: { width: 64, height: 64 },
+  features: {
+    towns: { includeVillages: false, englishNames: false },
+    roads: { includeSecondary: false },
+    water: {},
+    forests: {},
+  },
+  accurateCoastlines: false,
+  openttd: 15,
+  startYear: 1950,
+}
+const withFeatures = (features: GenerateRequest['features']): GenerateRequest => ({
+  ...everything,
+  features,
+})
+
+/** Flat land at 20 m everywhere. */
+const elevation: ElevationSource = {
+  maxZoom: 15,
+  attribution: 'Elevation: test',
+  async fetchTiles(tiles, onTile) {
+    for (const t of tiles) {
+      onTile(t, new Int32Array(SOURCE_TILE_SIZE * SOURCE_TILE_SIZE).fill(20 * UNITS_PER_METRE))
+    }
+  },
+}
+
+const coastline: CoastlineSource = {
+  attribution: 'Coastline: test',
+  estimate: async () => ({ ways: 0, megabytes: 0, seconds: 0 }),
+  fetchPieces: async () => {},
+  nearest: async () => [],
+}
+
+const utrecht: OverpassPlaceElement = {
+  type: 'node',
+  id: 1,
+  lat: 52.0,
+  lon: 5.5,
+  tags: { place: 'city', name: 'Utrecht' },
+}
+
+/** 9,000 houses in about 0.04° around Utrecht. */
+const csv = Array.from({ length: 9000 }, (_, i) => {
+  const lat = 52 + ((i % 97) / 97 - 0.5) * 0.04
+  const lon = 5.5 + ((i % 89) / 89 - 0.5) * 0.04
+  return `${lat}\t${lon}\thouse\t\t`
+}).join('\n')
+
+const piece: CountedPiece = {
+  south: 51.5,
+  west: 5,
+  north: 52.5,
+  east: 6,
+  buildings: 9000,
+  landUse: 0,
+}
+
+function townSource(places: OverpassPlaceElement[] = [utrecht], buildingMegabytes = 0.27) {
+  return {
+    attribution: 'Town data: test',
+    places: vi.fn<TownSource['places']>(async () => ({ elements: places })),
+    count: vi.fn<TownSource['count']>(),
+    survey: vi.fn<TownSource['survey']>(async () => ({
+      places: { elements: places },
+      estimate: places.length
+        ? {
+            buildingPieces: [piece],
+            landUsePieces: [],
+            buildings: 9000,
+            landUseAreas: 0,
+            buildingMegabytes,
+            landUseMegabytes: 0,
+          }
+        : null,
+    })),
+    fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (pieces, onData, o) => {
+      for (const p of pieces) onData(csv, p)
+      o?.onPiece?.(pieces.length, pieces.length)
+    }),
+    fetchLandUse: vi.fn<TownSource['fetchLandUse']>(async (_pieces, _onData, o) => {
+      o?.onPiece?.(1, 1)
+    }),
+  } satisfies TownSource
+}
+
+const line = (lon0: number, lat0: number, lon1: number, lat1: number, n = 40) =>
+  Array.from({ length: n + 1 }, (_, k) => ({
+    lat: lat0 + ((lat1 - lat0) * k) / n,
+    lon: lon0 + ((lon1 - lon0) * k) / n,
+  }))
+
+function dataSource(counts: Partial<ScenarioCounts> = {}) {
+  const road = {
+    type: 'way',
+    id: 100,
+    nodes: Array.from({ length: 41 }, (_, k) => 1000 + k),
+    tags: { highway: 'primary' },
+    geometry: line(5.1, 52.0, 5.9, 52.0),
+  }
+  const river = {
+    type: 'way',
+    id: 200,
+    nodes: Array.from({ length: 41 }, (_, k) => 2000 + k),
+    tags: { waterway: 'river' },
+    geometry: line(5.25, 52.45, 5.25, 51.55),
+  }
+  const forest = {
+    type: 'way',
+    id: 300,
+    tags: { landuse: 'forest' },
+    geometry: [
+      { lat: 52.4, lon: 5.7 },
+      { lat: 52.4, lon: 5.9 },
+      { lat: 52.25, lon: 5.9 },
+      { lat: 52.25, lon: 5.7 },
+      { lat: 52.4, lon: 5.7 },
+    ],
+  }
+  return {
+    attribution: 'Map data: test',
+    count: vi.fn<ScenarioSource['count']>(async (_pieces, _kinds, o) => {
+      o?.onPiece?.(1, 1)
+      return { roads: 1, waterAreas: 0, riverLines: 1, forests: 1, ...counts }
+    }),
+    fetchRoads: vi.fn<ScenarioSource['fetchRoads']>(async (pieces, _secondary, onWays, o) => {
+      onWays([road])
+      o?.onPiece?.(pieces.length, pieces.length)
+    }),
+    fetchWater: vi.fn<ScenarioSource['fetchWater']>(async (_grid, pieces, sink, o) => {
+      sink.lines([river])
+      sink.areas([])
+      o?.onPiece?.(pieces.length, pieces.length)
+      return { areas: 0, largeAreas: 0, lines: 1 }
+    }),
+    fetchForests: vi.fn<ScenarioSource['fetchForests']>(async (pieces, onAreas, o) => {
+      onAreas([forest])
+      o?.onPiece?.(pieces.length, pieces.length)
+    }),
+    fetchStreets: vi.fn<ScenarioSource['fetchStreets']>(async (_boxes, _classes, onWays, o) => {
+      onWays([])
+      o?.onPiece?.(1, 1)
+    }),
+  } satisfies ScenarioSource
+}
+
+function deps<P extends Partial<ScenarioDeps> = Record<never, never>>(patch?: P) {
+  const progress: ScenarioProgress[] = []
+  const base = {
+    elevation,
+    coastline,
+    towns: townSource(),
+    data: dataSource(),
+    confirmCoastline: vi.fn(async () => true),
+    chooseLarge: vi.fn<ScenarioDeps['chooseLarge']>(async () => 'buildings'),
+    onProgress: (p: ScenarioProgress) => progress.push(p),
+  }
+  const d = { ...base, ...patch } as Omit<typeof base, keyof P> & P
+  return { deps: d, progress }
+}
+
+const read = (parts: Uint8Array[]) => readSavegame(concatParts(parts))
+const tileClasses = (parts: Uint8Array[]) => {
+  const t = chunk(read(parts), 'MAPT', 'riff').data
+  const counts = new Map<number, number>()
+  for (const v of t) counts.set(v >> 4, (counts.get(v >> 4) ?? 0) + 1)
+  return counts
+}
+
+describe('generateScenario', () => {
+  it('builds every feature into one file', async () => {
+    const { deps: d, progress } = deps()
+    const r = await generateScenario(everything, d)
+    expect(r.kind).toBe('scenario')
+    expect(r.fileName).toBe('osm2ottd-64x64-52.003_5.500.scn')
+    expect([r.width, r.height]).toEqual([64, 64])
+    expect(r.towns.map((t) => [t.name, t.city])).toEqual([['Utrecht', true]])
+    expect(r.towns[0].houses).toBeGreaterThan(0)
+    expect(r.stats).toMatchObject({ rivers: 1, tunnels: 0, unconnected: 0 })
+    expect(r.stats.roadTiles).toBeGreaterThan(40)
+    expect(r.stats.bridges).toBe(1) // the road over the river
+    expect(r.stats.treeTiles).toBeGreaterThan(0)
+    expect(r.sizing).toBe('buildings')
+    expect(r.attribution).toEqual(['Elevation: test', 'Town data: test', 'Map data: test'])
+    expect(d.chooseLarge).not.toHaveBeenCalled()
+    // On ~1 km tiles town streets are main roads only, which Major roads already downloaded.
+    expect(d.data.fetchStreets).not.toHaveBeenCalled()
+
+    const save = read(r.parts)
+    expect(chunk(save, 'MAPS', 'table').records).toEqual([{ dim_x: 64, dim_y: 64 }])
+    const [town] = chunk(save, 'CITY', 'table').records
+    expect(town).toMatchObject({ name: 'Utrecht', larger_town: 1 })
+    expect(chunk(save, 'PATS', 'table').records[0]['game_creation.starting_year']).toBe(1950)
+    const classes = tileClasses(r.parts)
+    for (const cls of [0, 2, 3, 4, 6, 9]) expect(classes.get(cls)).toBeGreaterThan(0) // clear, road, house, trees, water, bridge
+    expect(classes.get(7)).toBe(64 * 4 - 4) // the void ring
+
+    const stages = [...new Set(progress.map((p) => p.stage))]
+    expect(stages).toEqual([
+      'elevation',
+      'classify',
+      'heights',
+      'places',
+      'count',
+      'buildings',
+      'towns',
+      'roads',
+      'water',
+      'forests',
+      'build',
+      'write',
+    ])
+  })
+
+  it('makes land and sea alone with every feature off', async () => {
+    const { deps: d } = deps()
+    const r = await generateScenario(withFeatures({}), d)
+    expect(r.towns).toEqual([])
+    expect(r.sizing).toBeNull()
+    expect(r.stats).toEqual({
+      lakes: 0,
+      rivers: 0,
+      roadTiles: 0,
+      bridges: 0,
+      tunnels: 0,
+      detours: 0,
+      unconnected: 0,
+      houses: 0,
+      treeTiles: 0,
+    })
+    expect(r.attribution).toEqual(['Elevation: test'])
+    for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {
+      expect(d.data[f]).not.toHaveBeenCalled()
+    }
+    expect(d.towns.survey).not.toHaveBeenCalled()
+    expect(chunk(read(r.parts), 'CITY', 'table').records).toEqual([])
+    expect([...tileClasses(r.parts).keys()].sort()).toEqual([0, 7])
+  })
+
+  it('downloads each feature only when it is on', async () => {
+    for (const [feature, fetch] of [
+      ['roads', 'fetchRoads'],
+      ['water', 'fetchWater'],
+      ['forests', 'fetchForests'],
+    ] as const) {
+      const { deps: d } = deps()
+      await generateScenario(withFeatures({ [feature]: {} }), d)
+      for (const f of ['fetchRoads', 'fetchWater', 'fetchForests'] as const) {
+        expect(d.data[f]).toHaveBeenCalledTimes(f === fetch ? 1 : 0)
+      }
+      expect(d.data.count.mock.calls[0][1]).toEqual({
+        roads: feature === 'roads' ? { includeSecondary: false } : undefined,
+        water: feature === 'water',
+        forests: feature === 'forests',
+      })
+    }
+  })
+
+  it('downloads the main roads in towns as streets when Major roads is off', async () => {
+    const { deps: d } = deps()
+    const r = await generateScenario(withFeatures({ towns: {} }), d)
+    expect(d.data.fetchStreets).toHaveBeenCalledTimes(1)
+    expect(d.data.fetchStreets.mock.calls[0][1]).toEqual(['motorway', 'trunk', 'primary'])
+    expect(r.towns).toHaveLength(1)
+  })
+
+  it('makes a scenario without towns when the box has no places', async () => {
+    const { deps: d } = deps({ towns: townSource([]) })
+    const r = await generateScenario(everything, d)
+    expect(r.towns).toEqual([])
+    expect(d.data.count).toHaveBeenCalledTimes(1) // the size check runs anyway
+    expect(chunk(read(r.parts), 'CITY', 'table').records).toEqual([])
+    expect(r.stats.roadTiles).toBeGreaterThan(0)
+  })
+
+  it('asks once about large downloads, and sizes the towns as answered', async () => {
+    const { deps: d } = deps({
+      data: dataSource({ forests: 100_000 }), // 170 MB
+      chooseLarge: vi.fn<ScenarioDeps['chooseLarge']>(async () => 'places'),
+    })
+    const r = await generateScenario(everything, d)
+    expect(d.chooseLarge).toHaveBeenCalledTimes(1)
+    const [estimate] = d.chooseLarge.mock.calls[0]
+    expect(estimate.forestsMegabytes).toBeCloseTo(170)
+    expect(estimate.towns?.buildingMegabytes).toBe(0.27)
+    expect(d.towns.fetchBuildings).not.toHaveBeenCalled()
+    expect(r.sizing).toBe('places')
+    expect(r.towns.map((t) => t.name)).toEqual(['Utrecht'])
+  })
+
+  it('asks about large downloads without towns too, and cancels when told', async () => {
+    const { deps: d } = deps({
+      data: dataSource({ roads: 200_000 }),
+      chooseLarge: vi.fn<ScenarioDeps['chooseLarge']>(async () => null),
+    })
+    const run = generateScenario(withFeatures({ roads: {} }), d)
+    await expect(run).rejects.toMatchObject({ kind: 'aborted' })
+    expect(d.data.fetchRoads).not.toHaveBeenCalled()
+  })
+
+  const stages: ScenarioStage[] = [
+    'elevation',
+    'places',
+    'count',
+    'buildings',
+    'roads',
+    'water',
+    'forests',
+    'build',
+    'write',
+  ]
+  for (const stage of stages) {
+    it(`stops when cancelled during ${stage}`, async () => {
+      const controller = new AbortController()
+      const { deps: d } = deps({
+        signal: controller.signal,
+        onProgress: (p: ScenarioProgress) => {
+          if (p.stage === stage) controller.abort()
+        },
+      })
+      const error = await generateScenario(everything, d).catch((e: unknown) => e)
+      if (stage === 'write') {
+        // Writing finishes in one go once started.
+        expect(error).toMatchObject({ kind: 'scenario' })
+      } else {
+        expect(error).toBeInstanceOf(FetchError)
+        expect(error).toMatchObject({ kind: 'aborted' })
+      }
+    })
+  }
+
+  it('writes the same bytes for the same request, and seeds differently for another', async () => {
+    const a = await generateScenario(everything, deps().deps)
+    const b = await generateScenario(everything, deps().deps)
+    expect(concatParts(a.parts)).toEqual(concatParts(b.parts))
+    expect(requestSeed(everything)).not.toBe(requestSeed({ ...everything, startYear: 1951 }))
+  })
+})

@@ -9,7 +9,8 @@
  */
 import { fromMercator, latToY, lngToX } from '../../geo/mercator'
 import type { OverpassAreaElement } from '../../geo/raster'
-import type { FetchDeps, RetryInfo } from '../../heightmap/fetch'
+import { FetchError, type FetchDeps, type RetryInfo } from '../../heightmap/fetch'
+import { COUNT_BATCH } from '../../towns/sources/overpass'
 import {
   bbox,
   overpassJson,
@@ -33,6 +34,7 @@ const ROAD_SOURCE = 'Road data'
 export const PIECE_DEGREES = 0.5
 const STREET_SOURCE = 'Street data'
 const FOREST_SOURCE = 'Forest data'
+const COUNT_SOURCE = 'Map data'
 
 /** Water areas whose geometry is asked for in one request. */
 export const WATER_AREA_BATCH = 500
@@ -61,13 +63,54 @@ export function mainRoadClasses(includeSecondary: boolean): string {
   return includeSecondary ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary'
 }
 
+/** What to count in each piece: the main roads' classes, water, forests. */
+export interface CountKinds {
+  roads?: { includeSecondary: boolean }
+  water?: boolean
+  forests?: boolean
+}
+
+/** The box's downloads, counted. */
+export interface ScenarioCounts {
+  roads: number
+  waterAreas: number
+  riverLines: number
+  forests: number
+}
+
+/** The counts each piece gets, in order. */
+function countStatements(kinds: CountKinds): ((b: string) => string)[] {
+  const out: ((b: string) => string)[] = []
+  if (kinds.roads) {
+    const classes = mainRoadClasses(kinds.roads.includeSecondary)
+    out.push((b) => `way["highway"~"^(${classes})(_link)?$"]${b};out count;`)
+  }
+  if (kinds.water) {
+    out.push((b) => `(${WATER_AREAS.replaceAll('{bbox}', b)});out count;`)
+    out.push((b) => `(${RIVER_LINES.replaceAll('{bbox}', b)});out count;`)
+  }
+  if (kinds.forests) out.push((b) => `${FORESTS.replaceAll('{bbox}', b)}out count;`)
+  return out
+}
+
+/** One request counting `kinds` in each of `pieces`, piece by piece. */
+export function scenarioCountQuery(pieces: readonly QueryBox[], kinds: CountKinds): string {
+  const statements = countStatements(kinds)
+  return (
+    '[out:json][timeout:180];' +
+    pieces.map((p) => statements.map((s) => s(bbox(p))).join('')).join('')
+  )
+}
+
+const FORESTS = '(wr["landuse"="forest"]{bbox};wr["natural"="wood"]{bbox};);'
+
 /**
  * A piece's forests: `landuse=forest` and `natural=wood` ways and multipolygons, with geometry
  * (`body`, so relations keep their members).
  */
 export function forestsQuery(piece: QueryBox): string {
   const b = bbox(piece)
-  return `[out:json][timeout:180];(wr["landuse"="forest"]${b};wr["natural"="wood"]${b};);out body geom;`
+  return `[out:json][timeout:180];${FORESTS.replaceAll('{bbox}', b)}out body geom;`
 }
 
 /** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
@@ -147,6 +190,12 @@ export interface ScenarioSource {
     onWays: (ways: OverpassRoadWay[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
+  /** Count the downloads of `kinds` in `pieces`, `COUNT_BATCH` pieces a request. */
+  count(
+    pieces: readonly QueryBox[],
+    kinds: CountKinds,
+    opts?: PieceProgress,
+  ): Promise<ScenarioCounts>
   /** The box's forest areas, piece by piece. */
   fetchForests(
     pieces: readonly QueryBox[],
@@ -223,6 +272,40 @@ export function createScenarioSource(
         onWays(json.elements ?? [])
         onPiece?.(p + 1, pieces.length)
       }
+    },
+
+    async count(pieces, kinds, { onPiece, signal } = {}) {
+      const counts: ScenarioCounts = { roads: 0, waterAreas: 0, riverLines: 0, forests: 0 }
+      const per = countStatements(kinds).length
+      if (!per) return counts
+      for (let at = 0; at < pieces.length; at += COUNT_BATCH) {
+        const batch = pieces.slice(at, at + COUNT_BATCH)
+        const json = await overpassJson<{
+          elements?: { type: string; tags?: Record<string, string> }[]
+          remark?: string
+        }>(scenarioCountQuery(batch, kinds), request(COUNT_SOURCE, signal))
+        const totals = (json.elements ?? [])
+          .filter((e) => e.type === 'count')
+          .map((e) => Number(e.tags?.total ?? 0))
+        if (totals.length !== batch.length * per || totals.some((n) => !Number.isFinite(n))) {
+          throw new FetchError(
+            `${COUNT_SOURCE}: the server's counts could not be read.`,
+            'invalid',
+            COUNT_SOURCE,
+          )
+        }
+        for (let p = 0; p < batch.length; p++) {
+          const own = totals.slice(p * per, (p + 1) * per)
+          if (kinds.roads) counts.roads += own.shift()!
+          if (kinds.water) {
+            counts.waterAreas += own.shift()!
+            counts.riverLines += own.shift()!
+          }
+          if (kinds.forests) counts.forests += own.shift()!
+        }
+        onPiece?.(Math.min(at + COUNT_BATCH, pieces.length), pieces.length)
+      }
+      return counts
     },
 
     async fetchForests(pieces, onAreas, { onPiece, signal } = {}) {

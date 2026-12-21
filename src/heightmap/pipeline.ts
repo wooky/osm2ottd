@@ -81,6 +81,52 @@ export async function generateHeightmap(
   request: GenerateRequest,
   deps: PipelineDeps,
 ): Promise<HeightmapResult> {
+  const { grid, grey, highestPeak, attribution } = await heightmapTerrain(request, deps)
+  const rotation = heightmapRotation(request.openttd)
+  const mapSize = mapDimensions(grid.width, grid.height, rotation)
+
+  // Encode.
+  deps.onProgress?.({ stage: 'encode', done: 0, total: 1 })
+  const text: PngText[] = [
+    ['Title', 'osm2ottd heightmap'],
+    ['Software', `osm2ottd ${deps.appVersion}`],
+    [
+      'Description',
+      `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import into OpenTTD ` +
+        `${request.openttd} with map size ${mapSize.sizeX}×${mapSize.sizeY}, heightmap rotation ` +
+        `${rotationLabel(rotation).toLowerCase()}, highest peak ${highestPeak}.`,
+    ],
+    ['Copyright', attribution.join('\n')],
+    ['osm2ottd request', JSON.stringify(request)],
+  ]
+  const png = encodeGreyscalePng(grey, grid.width, grid.height, text)
+  deps.onProgress?.({ stage: 'encode', done: 1, total: 1 })
+
+  return {
+    kind: 'heightmap',
+    png,
+    fileName: heightmapFileName(grid),
+    width: grid.width,
+    height: grid.height,
+    highestPeak,
+    attribution,
+  }
+}
+
+/** The heightmap before encoding: one grey level per tile, row by row from the north-west. */
+export interface Terrain {
+  grid: MapGrid
+  grey: Uint8Array
+  /** Recommended "Highest peak" for the request's rotation. */
+  highestPeak: number
+  attribution: string[]
+}
+
+/** The heightmap pipeline up to its grey levels and recommended Highest peak. */
+export async function heightmapTerrain(
+  request: GenerateRequest,
+  deps: Omit<PipelineDeps, 'appVersion'>,
+): Promise<Terrain> {
   const { signal } = deps
   const progress = (stage: Stage, done: number, total: number) =>
     deps.onProgress?.({ stage, done, total })
@@ -173,34 +219,8 @@ export async function generateHeightmap(
     rotation,
   })
   progress('heights', 1, 1)
-  const mapSize = mapDimensions(grid.width, grid.height, rotation)
 
-  // Encode.
-  progress('encode', 0, 1)
   const attribution = [deps.elevation.attribution]
   if (request.accurateCoastlines) attribution.push(deps.coastline.attribution)
-  const text: PngText[] = [
-    ['Title', 'osm2ottd heightmap'],
-    ['Software', `osm2ottd ${deps.appVersion}`],
-    [
-      'Description',
-      `OpenTTD heightmap, ${grid.width}×${grid.height} tiles. Import into OpenTTD ` +
-        `${request.openttd} with map size ${mapSize.sizeX}×${mapSize.sizeY}, heightmap rotation ` +
-        `${rotationLabel(rotation).toLowerCase()}, highest peak ${highestPeak}.`,
-    ],
-    ['Copyright', attribution.join('\n')],
-    ['osm2ottd request', JSON.stringify(request)],
-  ]
-  const png = encodeGreyscalePng(grey, grid.width, grid.height, text)
-  progress('encode', 1, 1)
-
-  return {
-    kind: 'heightmap',
-    png,
-    fileName: heightmapFileName(grid),
-    width: grid.width,
-    height: grid.height,
-    highestPeak,
-    attribution,
-  }
+  return { grid, grey, highestPeak, attribution }
 }

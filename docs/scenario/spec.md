@@ -53,11 +53,11 @@ It runs in a Web Worker, with progress and Cancel, like the other outputs.
 
 1. **Plan:** the tile grid and the query pieces.
 2. **Terrain:** the heightmap step's pipeline, unchanged up to its finished image and recommended Highest peak `H` (elevation, and coastlines with Accurate coastlines), run as for OpenTTD 16 whatever `openttd` says, so that `H` is chosen for the counter-clockwise import the scenario uses. See [Terrain](#terrain).
-3. **Survey:** the places and a count of every download the request needs, in as few Overpass requests as possible.
-4. **Size check:** if the downloads would be large, ask the player (see [User interface](#user-interface)).
+3. **Survey:** the places with the building and land-use counts (the town JSON step's survey), then the counts of the roads, water areas, river lines and forests the request needs, 40 pieces to a request.
+4. **Size check:** one estimate for every download (bytes per element as in [Data sources](#data-sources): 930 per road, 160 per water area's box plus 3.3 KB for each one large enough to download, from 18% of them on 156 m tiles to 75% on 20 m tiles, 1.2 KB per river line, 1.7 KB per forest, the buildings as the town JSON counts them). Over 100 MB in all, ask the player (see [User interface](#user-interface)). Town streets aren't in it: they are only known once the towns are chosen.
 5. **Downloads:** buildings (or land use) for the towns; roads; water; forests. Each piece by piece, added to the map's grids and dropped before the next.
 6. **Towns:** classify town tiles and choose the towns, as the town JSON step does.
-7. **Town streets:** download the streets the scale allows inside the chosen towns (see [Town streets](#town-streets)).
+7. **Town streets:** download the streets the scale allows inside the chosen towns (see [Town streets](#town-streets)), leaving out the classes Major roads already downloaded whole (on coarse maps, all of them).
 8. **Build:** in this order, each step seeing what the earlier ones placed:
    1. heights, sea and shore;
    2. lakes and rivers;
@@ -66,6 +66,8 @@ It runs in a Web Worker, with progress and Cancel, like the other outputs.
    5. trees;
    6. void edges.
 9. **Write:** the savegame, compressed, handed to the page for download.
+
+**Memory:** the whole pipeline at 4096 × 4096 (made-up data: hills, roads, a river, forests, a town) peaks at about 690 MB in Node, 460 MB of it typed arrays, and takes 45 s; a 64-bit browser tab allows several GB, so the map is built whole and no size needs a warning.
 
 ## Terrain
 
@@ -327,5 +329,4 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 - **Wide rivers that fall:** a step that doesn't fit across the whole width moves upstream, lowering the river and its banks there; whether that digs too deep in valleys like the Inn's, and whether to narrow the river at steps instead.
 - **Street tile sizes:** the 150 / 100 / 35 m limits are guesses from typical street spacing; to be tuned on the sample regions.
 - **Detour costs:** how far from the real route a detour may wander before it looks wrong, even without a hard limit.
-- **Very large maps:** a 4096 × 4096 map is 16.7 million tiles of 12 bytes each (200 MB of map arrays) plus the downloads. Whether a browser tab can build and compress that, or whether the largest sizes need a warning.
 - **Still to confirm in-game:** everything above that comes from reading OpenTTD's source: that the file loads in 15.3 and in 16 without warnings, that towns grow, that road vehicles can use the roads and bridges, and that nothing floods.

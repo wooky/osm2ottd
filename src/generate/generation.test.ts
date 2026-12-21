@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { HeightmapResult } from '../heightmap/pipeline'
+import type { ScenarioResult } from '../scenario/pipeline'
 import type { TownsResult } from '../towns/pipeline'
 import { Generation, type RunHandlers, type RunKind } from './generation.svelte'
 import type { GenerateRequest } from './request'
@@ -209,6 +210,28 @@ describe('Generation', () => {
     expect(runs[1].output).toBe('towns')
   })
 
+  it('runs a scenario and downloads its file, even without towns', async () => {
+    const { generation, runs, download, blobs } = setup()
+    generation.start('scenario', request())
+    expect(runs[0].output).toBe('scenario')
+    runs[0].handlers.onQuestion({
+      kind: 'scenario',
+      estimate: {
+        towns: null,
+        roadsMegabytes: 120,
+        waterMegabytes: 0,
+        forestsMegabytes: 0,
+        totalMegabytes: 120,
+      },
+    })
+    generation.answer('continue')
+    expect(runs[0].answer).toHaveBeenCalledWith('continue')
+    runs[0].handlers.onDone(scenario)
+    expect(generation.state).toMatchObject({ status: 'done', output: 'scenario', url: 'blob:1' })
+    expect(download).toHaveBeenCalledWith('blob:1', scenario.fileName)
+    expect(new Uint8Array(await blobs[0].arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3, 4, 5))
+  })
+
   it('asks before replacing a heightmap run with a town run', () => {
     const { generation, runs } = setup()
     generation.start('heightmap', request())
@@ -237,4 +260,26 @@ const towns: TownsResult = {
   dropped: 0,
   sizing: 'land-use',
   attribution: ['Town data'],
+}
+
+const scenario: ScenarioResult = {
+  kind: 'scenario',
+  parts: [Uint8Array.of(1, 2), Uint8Array.of(3, 4, 5)],
+  fileName: 'osm2ottd-64x64-52.250_4.500.scn',
+  width: 64,
+  height: 64,
+  towns: [],
+  sizing: null,
+  stats: {
+    lakes: 0,
+    rivers: 0,
+    roadTiles: 0,
+    bridges: 0,
+    tunnels: 0,
+    detours: 0,
+    unconnected: 0,
+    houses: 0,
+    treeTiles: 0,
+  },
+  attribution: ['Elevation'],
 }

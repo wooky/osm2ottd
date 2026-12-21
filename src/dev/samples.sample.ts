@@ -20,6 +20,10 @@ import { TileCounts } from '../towns/buildings'
 import { generateTowns, type TownProgress, type TownsResult } from '../towns/pipeline'
 import { createTownSource, townPieces } from '../towns/sources/overpass'
 import { CENTRE, classifyTiles, FLATS, HOUSES } from '../towns/tiles'
+import { generateScenario } from '../scenario/pipeline'
+import { readSavegame } from '../scenario/savegame/reader'
+import { concatParts } from '../scenario/savegame/writer'
+import { createScenarioSource } from '../scenario/sources/overpass'
 import {
   cachedDeps,
   decodePng,
@@ -164,6 +168,50 @@ async function runRegion(region: Region, sizes: MapSize[]) {
           report.push(`| ${town.name} | ${town.population} | ${town.city ? 'yes' : ''} |`)
         report.push('')
       }
+    }
+
+    // The scenario, with every feature on.
+    {
+      const request: GenerateRequest = {
+        ...base,
+        features: {
+          ...base.features,
+          roads: { includeSecondary: false },
+          water: {},
+          forests: {},
+        },
+      }
+      const t = performance.now()
+      const r = await generateScenario(request, {
+        elevation: createTerrariumSource({
+          deps: cachedDeps,
+          decodePng: async (blob) => decodePng(new Uint8Array(await blob.arrayBuffer())).rgba,
+        }),
+        coastline: createOverpassSource({ deps: cachedDeps }),
+        towns: createTownSource({ deps: cachedDeps }),
+        data: createScenarioSource({ deps: cachedDeps }),
+        confirmCoastline: async () => true,
+        chooseLarge: async (e) => {
+          report.push(
+            `Scenario: ${e.totalMegabytes.toFixed(0)} MB to download; downloading anyway.`,
+          )
+          return 'buildings'
+        },
+      })
+      const file = concatParts(r.parts)
+      readSavegame(file)
+      writeFileSync(`${out}${r.fileName}`, file)
+      const st = r.stats
+      report.push(
+        `Scenario: ${(file.length / 1024).toFixed(0)} KB in ${seconds(performance.now() - t)}; ` +
+          `${r.towns.length} towns, ${st.houses} houses; ${st.lakes} lakes, ${st.rivers} rivers; ` +
+          `${st.roadTiles} road tiles, ${st.bridges} bridges, ${st.tunnels} tunnels, ${st.detours} detours, ` +
+          `${st.unconnected} unconnected; ${st.treeTiles} tree tiles. Largest: ` +
+          r.towns
+            .slice(0, 5)
+            .map((x) => `${x.name} ${x.population}`)
+            .join(', '),
+      )
     }
 
     const s = await buildingStats(grid)

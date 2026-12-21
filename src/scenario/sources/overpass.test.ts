@@ -7,6 +7,7 @@ import {
   createScenarioSource,
   scenarioPieces,
   forestsQuery,
+  scenarioCountQuery,
   roadsQuery,
   streetsQuery,
   WATER_AREA_BATCH,
@@ -162,5 +163,65 @@ describe('forests', () => {
     await createScenarioSource({ deps }).fetchForests(scenarioPieces(grid), onAreas)
     expect(queries).toHaveLength(1)
     expect(onAreas).toHaveBeenCalledWith([area])
+  })
+})
+
+describe('counting', () => {
+  const pieces = [
+    { south: 52, west: 5, north: 52.3, east: 5.5 },
+    { south: 52, west: 5.5, north: 52.3, east: 6 },
+  ]
+  const count = (total: number) => ({ type: 'count', tags: { total: String(total) } })
+
+  it('counts only what is asked for, piece by piece', () => {
+    const q = scenarioCountQuery(pieces, { forests: true })
+    expect(q).toBe(
+      '[out:json][timeout:180];' +
+        '(wr["landuse"="forest"](52,5,52.3,5.5);wr["natural"="wood"](52,5,52.3,5.5););out count;' +
+        '(wr["landuse"="forest"](52,5.5,52.3,6);wr["natural"="wood"](52,5.5,52.3,6););out count;',
+    )
+    expect(scenarioCountQuery(pieces, { roads: { includeSecondary: true } })).toContain(
+      'motorway|trunk|primary|secondary',
+    )
+  })
+
+  it('adds the counts up, and asks nothing when nothing is to be counted', async () => {
+    const { deps, queries } = overpass(() =>
+      json({
+        elements: [
+          count(1),
+          count(2),
+          count(3),
+          count(4),
+          count(10),
+          count(20),
+          count(30),
+          count(40),
+        ],
+      }),
+    )
+    const source = createScenarioSource({ deps })
+    const kinds = { roads: { includeSecondary: false }, water: true, forests: true }
+    expect(await source.count(pieces, kinds)).toEqual({
+      roads: 11,
+      waterAreas: 22,
+      riverLines: 33,
+      forests: 44,
+    })
+    expect(queries).toHaveLength(1)
+    expect(await source.count(pieces, {})).toEqual({
+      roads: 0,
+      waterAreas: 0,
+      riverLines: 0,
+      forests: 0,
+    })
+    expect(queries).toHaveLength(1)
+  })
+
+  it('fails on an answer it can’t read', async () => {
+    const { deps } = overpass(() => json({ elements: [count(1)] }))
+    await expect(
+      createScenarioSource({ deps }).count(pieces, { forests: true }),
+    ).rejects.toMatchObject({ kind: 'invalid' })
   })
 })

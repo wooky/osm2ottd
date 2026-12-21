@@ -286,6 +286,17 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 **Done when** the tests pass, `npm run samples` writes scenarios that load in OpenTTD (headless) at 256, 1024 and 2048 tiles, and a 4096 × 4096 scenario builds in Node within the memory a browser tab has.
 
+**Status (December 2026):** done except the full sample run, which is deferred (see Deferred); loading in OpenTTD is deferred too.
+
+- `heightmap/pipeline.ts` `heightmapTerrain`: the heightmap pipeline up to its grey levels and Highest peak; `generateHeightmap` encodes the PNG from it. `towns/pipeline.ts` `findTowns` takes `askAlways`, so the scenario makes one size check with the town estimate in it.
+- `scenario/sources/overpass.ts` `count`/`scenarioCountQuery`: the roads, water areas, river lines and forests the request needs, counted per piece, `COUNT_BATCH` (40) pieces a request.
+- `scenario/size.ts`: bytes per element (roads 930; water boxes 160, large water areas 3.3 KB for `largeWaterShare` of them, 18% on 156 m tiles to 75% on 20 m; river lines 1.2 KB; forests 1.7 KB), measured on the samples' cached downloads and scaled for Overpass's pretty-printing; `scenarioEstimate`, `needsQuestion` (over 100 MB), `offersLighterTowns` (buildings over half).
+- `scenario/pipeline.ts` `generateScenario`: terrain (as for OpenTTD 16), the town survey and the size check (or the size check alone without towns or places), roads, water and forests into their collectors, the towns' land and streets (classes Major roads didn't download whole), the build (water, roads, centres and houses, trees, void edges), the write. Progress per stage, `AbortSignal` checks between stages. The result: the file's parts, towns with their built populations, counts, attribution. `requestSeed` seeds the file from the request.
+- `scenario/protocol.ts`, `worker.ts`: the worker, with the coastline question (`confirm`) and the size question (`ask`, answered with `size`); `generate/workerRun.ts` starts it for a `scenario` run, and `generation.svelte.ts` knows the run kind, its question and result (the file as a `Blob` of its parts). `GeneratePanel.svelte` has the new stages' labels; the rest of the panel is Phase 11's.
+- **Memory** (`src/dev/memory.sample.ts`): the whole pipeline at 4096 × 4096 with made-up data peaks at 689 MB of process memory (457 MB typed arrays) and takes 45 s, writing a 9 MB file. No row bands are needed and no size needs a warning.
+- Tests: `pipeline.test.ts` (every feature on with the file read back, every feature off, each feature alone, streets when Major roads is off, a box without places, the size question with lighter towns and with cancelling, cancelling during each stage, the same bytes for the same request), `size.test.ts`, the counts in `sources/overpass.test.ts`, a scenario run in `generation.test.ts`.
+- `npm run samples` writes a scenario with every feature on for each region and size, with its counts in the report. Utrecht's 256 and 1024 scenarios were written (97 KB, 1 MB); the run then failed with Overpass busy at 2048.
+
 ### 11. Panel and turning it on
 
 - **Generate scenario** is supported: it starts a scenario run, with no feature required.
@@ -310,6 +321,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 ## Deferred
 
 - **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
+- **The full sample run** (Phase 10): `npm run samples` for every region at 256, 1024 and 2048 with scenarios, stopped while Overpass was busy; what downloaded is cached, so the rerun resumes.
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**
@@ -318,4 +330,3 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 - **Headless load check:** the Steam build can't run headless from WSL (Phase 3). The official Linux builds can, once the user approves running them; otherwise every load check is done by hand in the game. Deferred for now.
 - **Wide rivers that fall** (spec): Phase 5 builds the simple case first (one level per stretch between straight steps) and leaves the rest to Phase 12.
-- **Very large maps** (spec): Phase 10 decides between writing in row bands and warning about 4096 × 4096.

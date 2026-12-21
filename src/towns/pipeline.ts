@@ -40,6 +40,11 @@ export interface TownDeps {
   chooseLarge: (estimate: TownEstimate) => Promise<TownSizing | null>
   onProgress?: (progress: TownProgress) => void
   signal?: AbortSignal
+  /**
+   * Ask `chooseLarge` whatever the size, so a caller with more downloads of its own (the
+   * scenario) can make one size check for everything.
+   */
+  askAlways?: boolean
 }
 
 export interface TownsResult {
@@ -117,7 +122,7 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   if (places.length === 0 || !estimate) return { towns: [], dropped: 0, sizing: 'places' }
 
   let sizing: TownSizing = 'buildings'
-  if (needsConfirmation(estimate)) {
+  if (deps.askAlways || needsConfirmation(estimate)) {
     const choice = await deps.chooseLarge(estimate)
     if (!choice) throw cancelled()
     sizing = choice

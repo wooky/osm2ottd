@@ -32,6 +32,16 @@
         return `Downloading land use: ${pieces(done, total)}`
       case 'towns':
         return 'Measuring towns…'
+      case 'roads':
+        return `Downloading roads: ${pieces(done, total)}`
+      case 'water':
+        return `Downloading water: ${pieces(done, total)}`
+      case 'forests':
+        return `Downloading forests: ${pieces(done, total)}`
+      case 'streets':
+        return `Downloading town streets: ${pieces(done, total)}`
+      case 'build':
+        return 'Building the map…'
       case 'write':
         return 'Writing the file…'
     }
@@ -68,7 +78,11 @@
     )
   }
 
-  const NAMES: Record<RunKind, string> = { heightmap: 'heightmap', towns: 'town file' }
+  const NAMES: Record<RunKind, string> = {
+    heightmap: 'heightmap',
+    towns: 'town file',
+    scenario: 'scenario',
+  }
 </script>
 
 <script lang="ts">

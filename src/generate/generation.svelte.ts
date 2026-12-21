@@ -1,5 +1,5 @@
 /**
- * The state of generation: at most one run at a time, a heightmap or a town file, each with the
+ * The state of generation: at most one run at a time, a heightmap, a town file or a scenario, each with the
  * request it started with. The run itself (normally a Web Worker, see `workerRun.ts`) is
  * injected, so this can be tested without one.
  */
@@ -9,10 +9,12 @@ import type { HeightmapResult, Progress } from '../heightmap/pipeline'
 import type { CoastlineEstimate } from '../heightmap/sources/overpass'
 import type { TownProgress, TownSizing, TownsResult } from '../towns/pipeline'
 import type { TownEstimate } from '../towns/sources/overpass'
+import type { ScenarioProgress, ScenarioResult } from '../scenario/pipeline'
+import type { ScenarioEstimate } from '../scenario/size'
 import type { GenerateRequest } from './request'
 
 /** What a run makes. */
-export type RunKind = 'heightmap' | 'towns'
+export type RunKind = 'heightmap' | 'towns' | 'scenario'
 
 export interface RetryNotice extends Omit<RetryInfo, 'error'> {
   message: string
@@ -21,16 +23,20 @@ export interface RetryNotice extends Omit<RetryInfo, 'error'> {
 
 export type ErrorKind = FetchErrorKind | 'internal'
 
-export type RunProgress = Progress | TownProgress
+export type RunProgress = Progress | TownProgress | ScenarioProgress
 
 /** A question the run asks before a large download. */
 export type Question =
-  { kind: 'coastline'; estimate: CoastlineEstimate } | { kind: 'towns'; estimate: TownEstimate }
+  | { kind: 'coastline'; estimate: CoastlineEstimate }
+  | { kind: 'towns'; estimate: TownEstimate }
+  | { kind: 'scenario'; estimate: ScenarioEstimate }
 
-/** The answer to a question: go on (coastlines), or the way to size towns. */
+/**
+ * The answer to a question: go on (coastlines, or a scenario as asked), or the way to size towns.
+ */
 export type Answer = 'continue' | TownSizing
 
-export type RunResult = HeightmapResult | TownsResult
+export type RunResult = HeightmapResult | TownsResult | ScenarioResult
 
 export interface RunHandlers {
   onProgress(progress: RunProgress): void
@@ -99,6 +105,9 @@ export function downloadUrl(url: string, fileName: string) {
 /** The result's file, or null when there is none. */
 function resultBlob(result: RunResult): Blob | null {
   if (result.kind === 'heightmap') return new Blob([result.png as BlobPart], { type: 'image/png' })
+  if (result.kind === 'scenario') {
+    return new Blob(result.parts as BlobPart[], { type: 'application/octet-stream' })
+  }
   if (result.towns.length === 0) return null
   return new Blob([result.json], { type: 'application/json' })
 }

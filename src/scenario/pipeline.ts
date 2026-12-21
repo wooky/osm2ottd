@@ -1,0 +1,315 @@
+/**
+ * The scenario pipeline: from a GenerateRequest to an OpenTTD scenario file
+ * (docs/scenario/spec.md, "Pipeline").
+ *
+ * Pure apart from the injected data sources, so it runs the same in a Web Worker, in tests and
+ * in the samples tool. The steps: the heightmap pipeline's terrain (as for OpenTTD 16, counter
+ * clockwise); the town survey and one size check for every download; the downloads, each into
+ * its collector; the towns and their streets; the build in the spec's order; the write.
+ */
+import { FetchError } from '../heightmap/fetch'
+import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
+import type { CoastlineEstimate, CoastlineSource } from '../heightmap/sources/overpass'
+import type { ElevationSource } from '../heightmap/sources/terrarium'
+import type { GenerateRequest } from '../generate/request'
+import { findTowns, type FoundTowns, type TownSizing, type TownStage } from '../towns/pipeline'
+import type { TownEstimate, TownSource } from '../towns/sources/overpass'
+import { scenarioChunks } from './chunks'
+import { buildRoadNetwork } from './crossings'
+import { ForestCollector, plantForests } from './forests'
+import { RoadCollector } from './roadInput'
+import { planRoads } from './roads'
+import { needsQuestion, scenarioEstimate, type ScenarioEstimate } from './size'
+import {
+  mainRoadClasses,
+  scenarioPieces,
+  type ScenarioCounts,
+  type ScenarioSource,
+} from './sources/overpass'
+import { seaAndShore, terrainMap } from './terrain'
+import { setVoidEdges } from './tiles'
+import {
+  buildHouses,
+  placeTownCentres,
+  streetBoxes,
+  streetClasses,
+  tileMetres,
+  townArea,
+  townInputs,
+} from './towns'
+import { STREET_BOX_BATCH } from './tuning'
+import { buildWater } from './water'
+import { WaterCollector } from './waterInput'
+import { writeSavegame } from './savegame/writer'
+
+export type ScenarioStage =
+  | Exclude<Stage, 'encode'>
+  | Exclude<TownStage, 'write'>
+  | 'roads'
+  | 'water'
+  | 'forests'
+  | 'streets'
+  | 'build'
+  | 'write'
+
+export interface ScenarioProgress {
+  stage: ScenarioStage
+  done: number
+  total: number
+}
+
+export interface ScenarioDeps {
+  elevation: ElevationSource
+  coastline: CoastlineSource
+  towns: TownSource
+  data: ScenarioSource
+  /** Asked when the coastline download will be large; resolves false to cancel. */
+  confirmCoastline: (estimate: CoastlineEstimate) => Promise<boolean>
+  /**
+   * Asked when the downloads come to over 100 MB: how to size the towns (`buildings` to go on
+   * as asked), or null to cancel.
+   */
+  chooseLarge: (estimate: ScenarioEstimate) => Promise<TownSizing | null>
+  onProgress?: (progress: ScenarioProgress) => void
+  signal?: AbortSignal
+}
+
+/** A town as built, for the result panel. */
+export interface ScenarioTown {
+  name: string
+  city: boolean
+  /** The population of its houses, which OpenTTD counts again on loading. */
+  population: number
+  houses: number
+}
+
+export interface ScenarioStats {
+  lakes: number
+  rivers: number
+  roadTiles: number
+  bridges: number
+  tunnels: number
+  detours: number
+  /** Roads that stop at a problem they couldn't get round. */
+  unconnected: number
+  houses: number
+  treeTiles: number
+}
+
+export interface ScenarioResult {
+  kind: 'scenario'
+  /** The file, in parts (header first), for a `Blob`. */
+  parts: Uint8Array[]
+  fileName: string
+  width: number
+  height: number
+  /** Largest first. Empty when the box has no towns: OpenTTD needs one before playing. */
+  towns: ScenarioTown[]
+  sizing: TownSizing | null
+  stats: ScenarioStats
+  attribution: string[]
+}
+
+/** `osm2ottd-<w>x<h>-<lat>_<lng>.scn`, named like the heightmap. */
+export function scenarioFileName(grid: Parameters<typeof heightmapFileName>[0]): string {
+  return heightmapFileName(grid).replace(/\.png$/, '.scn')
+}
+
+/** A 32-bit FNV-1a hash of the request, so the same request always gives the same file. */
+export function requestSeed(request: GenerateRequest): number {
+  let h = 0x811c9dc5
+  for (const c of JSON.stringify(request)) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193)
+  return h >>> 0
+}
+
+function cancelled(): FetchError {
+  return new FetchError('The run was cancelled.', 'aborted', '')
+}
+
+export async function generateScenario(
+  request: GenerateRequest,
+  deps: ScenarioDeps,
+): Promise<ScenarioResult> {
+  const { signal } = deps
+  const progress = (stage: ScenarioStage, done: number, total: number) =>
+    deps.onProgress?.({ stage, done, total })
+  const check = () => {
+    if (signal?.aborted) throw cancelled()
+  }
+  const pieceProgress = (stage: ScenarioStage) => ({
+    signal,
+    onPiece: (done: number, total: number) => progress(stage, done, total),
+  })
+  const { features } = request
+  const towns = features.towns
+  const roads = features.roads
+  const water = !!features.water
+  const forests = !!features.forests
+
+  // Terrain: as for OpenTTD 16, whose counter-clockwise import the scenario's tiles follow.
+  const terrain = await heightmapTerrain(
+    { ...request, openttd: 16 },
+    {
+      elevation: deps.elevation,
+      coastline: deps.coastline,
+      confirmLarge: deps.confirmCoastline,
+      onProgress: (p) => deps.onProgress?.(p as ScenarioProgress),
+      signal,
+    },
+  )
+  check()
+  const { grid } = terrain
+  const attribution = [...terrain.attribution]
+  const map = terrainMap(terrain.grey, grid.width, grid.height, terrain.highestPeak)
+  seaAndShore(map)
+  const pieces = scenarioPieces(grid)
+  const metres = tileMetres(grid)
+
+  // The survey and one size check for everything. The town pipeline hands its estimate over
+  // when it has one; otherwise the check runs without it.
+  let sizing: TownSizing | null = null
+  const sizeCheck = async (townEstimate: TownEstimate | null): Promise<TownSizing | null> => {
+    const counts: ScenarioCounts = await deps.data.count(
+      pieces,
+      {
+        roads: roads ? { includeSecondary: !!roads.includeSecondary } : undefined,
+        water,
+        forests,
+      },
+      pieceProgress('count'),
+    )
+    check()
+    const estimate = scenarioEstimate(counts, townEstimate, metres)
+    sizing = needsQuestion(estimate) ? await deps.chooseLarge(estimate) : 'buildings'
+    if (!sizing) throw cancelled()
+    return sizing
+  }
+  let found: FoundTowns = { towns: [], dropped: 0, sizing: 'places' }
+  if (towns) {
+    found = await findTowns(request, {
+      source: deps.towns,
+      chooseLarge: sizeCheck,
+      askAlways: true,
+      onProgress: (p) => deps.onProgress?.(p as ScenarioProgress),
+      signal,
+    })
+    check()
+    attribution.push(deps.towns.attribution)
+  }
+  if (!sizing) await sizeCheck(null)
+  const anyData = !!roads || water || forests || found.towns.length > 0
+  if (anyData && !attribution.includes(deps.data.attribution)) {
+    attribution.push(deps.data.attribution)
+  }
+
+  // Downloads, each into its collector.
+  const roadWays = new RoadCollector(grid)
+  if (roads) {
+    progress('roads', 0, pieces.length)
+    await deps.data.fetchRoads(
+      pieces,
+      !!roads.includeSecondary,
+      (w) => roadWays.addWays(w),
+      pieceProgress('roads'),
+    )
+    check()
+  }
+  const waterIn = new WaterCollector(grid)
+  if (water) {
+    progress('water', 0, pieces.length)
+    await deps.data.fetchWater(
+      grid,
+      pieces,
+      { areas: (e) => waterIn.addAreas(e), lines: (w) => waterIn.addLines(w) },
+      pieceProgress('water'),
+    )
+    check()
+  }
+  const forestIn = new ForestCollector(grid)
+  if (forests) {
+    progress('forests', 0, pieces.length)
+    await deps.data.fetchForests(pieces, (a) => forestIn.addAreas(a), pieceProgress('forests'))
+    check()
+  }
+
+  // Town streets: the classes the tile size allows, but not those already downloaded whole.
+  const area = townArea(map, grid, found)
+  if (found.towns.length) {
+    const whole = roads ? mainRoadClasses(!!roads.includeSecondary).split('|') : []
+    const classes = streetClasses(metres).filter((c) => !whole.includes(c))
+    const boxes = streetBoxes(map, grid, area)
+    if (classes.length && boxes.length) {
+      progress('streets', 0, Math.ceil(boxes.length / STREET_BOX_BATCH))
+      await deps.data.fetchStreets(
+        boxes,
+        classes,
+        (w) => roadWays.addWays(w, (t) => area.streets[t] > 0),
+        pieceProgress('streets'),
+      )
+      check()
+    }
+  }
+
+  // Build, each step seeing what the earlier ones placed.
+  const steps = 5
+  progress('build', 0, steps)
+  const waterStats = water ? buildWater(map, waterIn.input()) : null
+  progress('build', 1, steps)
+  const plan = planRoads(map, roadWays.lines())
+  const net = buildRoadNetwork(map, plan.lines, {
+    towns: area.centres.map((xy) => ({ xy })),
+    townTiles: area.streets,
+    startYear: request.startYear,
+  })
+  progress('build', 2, steps)
+  placeTownCentres(map, area)
+  const houses = buildHouses(map, area, request.startYear)
+  progress('build', 3, steps)
+  const trees = forests ? plantForests(map, forestIn.mask) : null
+  progress('build', 4, steps)
+  setVoidEdges(map)
+  progress('build', 5, steps)
+  check()
+
+  // Write.
+  progress('write', 0, 1)
+  const records = townInputs(found.towns, area, houses)
+  const parts = writeSavegame(
+    scenarioChunks(map, {
+      startYear: request.startYear,
+      towns: records,
+      seed: requestSeed(request),
+    }),
+  )
+  progress('write', 1, 1)
+
+  const builtTowns: ScenarioTown[] = found.towns
+    .map((t, k) => ({
+      name: t.name,
+      city: t.city,
+      population: houses[k].population,
+      houses: houses[k].houses,
+    }))
+    .sort((a, b) => b.population - a.population)
+  return {
+    kind: 'scenario',
+    parts,
+    fileName: scenarioFileName(grid),
+    width: grid.width,
+    height: grid.height,
+    towns: builtTowns,
+    sizing: towns ? sizing : null,
+    stats: {
+      lakes: waterStats?.lakes ?? 0,
+      rivers: waterStats?.rivers ?? 0,
+      roadTiles: net.stats.roadTiles,
+      bridges: net.stats.bridges,
+      tunnels: net.stats.tunnels,
+      detours: net.stats.detours,
+      unconnected: net.stats.unconnected,
+      houses: houses.reduce((n, h) => n + h.houses, 0),
+      treeTiles: trees?.treeTiles ?? 0,
+    },
+    attribution,
+  }
+}
