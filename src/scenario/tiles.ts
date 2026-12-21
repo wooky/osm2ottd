@@ -58,8 +58,8 @@ const WATER_TILE_COAST = 1
 
 const TRANSPORT_ROAD = 1
 const TREE_GROUND_GRASS = 0
-/** Temperate tree types are 0–11 (`TREE_TEMPERATE`, `TREE_COUNT_TEMPERATE`). */
-export const TEMPERATE_TREE_TYPES = 12
+/** Base-set tree types are 0–40, from `TREE_TEMPERATE` to the last toyland tree (`tree_map.h`). */
+export const TREE_TYPES = 41
 export const TREE_GROWN = 3
 /** `TOWN_HOUSE_COMPLETED`: m3 bit 7 set, and m5 holds the age. */
 const HOUSE_COMPLETED_BIT = 0x80
@@ -101,7 +101,9 @@ export function setTrees(
   i: number,
   tree: { type: number; count: number; stage?: number },
 ): void {
-  if (tree.type < 0 || tree.type >= TEMPERATE_TREE_TYPES) throw new RangeError('Tree type')
+  if (!Number.isInteger(tree.type) || tree.type < 0 || tree.type >= TREE_TYPES) {
+    throw new RangeError('Tree type')
+  }
   if (tree.count < 1 || tree.count > 4) throw new RangeError('Tree count')
   setAll(map, i, TileClass.trees, {
     m1: Owner.none | (WATER_CLASS_INVALID << 5),

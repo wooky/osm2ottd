@@ -9,7 +9,10 @@ import type { MapGrid } from '../heightmap/tiles'
 import { cellTile, innerCell } from './cells'
 import { Salt, tileHash } from './hash'
 import { ScenarioMap, TileClass } from './map'
-import { setTrees, TEMPERATE_TREE_TYPES } from './tiles'
+import type { Climate } from '../state/climate'
+import { treeRange } from './climate'
+import { setTrees } from './tiles'
+import { tropicZone } from './zones'
 import { FOREST_TREES_MAX, FOREST_TREES_MIN } from './tuning'
 
 export function isForest(tags: Record<string, string> | undefined): boolean {
@@ -54,14 +57,21 @@ export interface ForestStats {
   /** Tiles planted, and forest tiles left as they were because something else is there. */
   treeTiles: number
   taken: number
+  /** Sub-tropical forest tiles in the desert zone, left without trees. */
+  desert: number
 }
 
 /**
  * Trees on every forest tile that is still plain grass and not under a bridge: 2 to 4 fully
- * grown trees of one temperate type, both from the tile's hash.
+ * grown trees of one of the climate's types (in sub-tropical, of the tile's zone: none in the
+ * desert), both from the tile's hash. Zones must be written first.
  */
-export function plantForests(map: ScenarioMap, mask: Uint8Array): ForestStats {
-  const stats: ForestStats = { treeTiles: 0, taken: 0 }
+export function plantForests(
+  map: ScenarioMap,
+  mask: Uint8Array,
+  climate: Climate = 'temperate',
+): ForestStats {
+  const stats: ForestStats = { treeTiles: 0, taken: 0, desert: 0 }
   const counts = FOREST_TREES_MAX - FOREST_TREES_MIN + 1
   for (let i = 0; i < map.size; i++) {
     if (!mask[i]) continue
@@ -69,10 +79,15 @@ export function plantForests(map: ScenarioMap, mask: Uint8Array): ForestStats {
       stats.taken++
       continue
     }
+    const range = treeRange(climate, tropicZone(map, i))
+    if (!range) {
+      stats.desert++
+      continue
+    }
     const h = tileHash(i, Salt.trees)
     setTrees(map, i, {
-      type: h % TEMPERATE_TREE_TYPES,
-      count: FOREST_TREES_MIN + (Math.floor(h / TEMPERATE_TREE_TYPES) % counts),
+      type: range.first + (h % range.count),
+      count: FOREST_TREES_MIN + (Math.floor(h / range.count) % counts),
     })
     stats.treeTiles++
   }

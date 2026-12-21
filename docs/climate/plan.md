@@ -144,6 +144,13 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `scenario/climate.ts` `treeRange(climate, zone)`: the first type and count for each climate, and for sub-tropical by zone (rainforest 20–26, normal 28–31, none in the desert).
+- `forests.ts` `plantForests(map, mask, climate)`: the type is `first + hash % count` and the tree count comes from the rest of the hash, as before, so a temperate forest is unchanged. Forest tiles in the desert zone stay bare and are counted in the new `desert` stat.
+- `tiles.ts`: `TEMPERATE_TREE_TYPES` became `TREE_TYPES` (41); `setTrees` accepts types 0–40, and the climate's range is `plantForests`' job.
+- Tests: the types in temperate, sub-arctic and toyland; a sub-tropical map with a broad-leaved forest (rainforest types), a needle-leaved one (sub-tropical types) and a needle-leaved one on sand (no trees); a pipeline run per climate whose trees are all of its range and none in the desert zone; `setTrees` rejecting 41 and non-integers.
+
 ### 7. Panel and turning it on
 
 - Scenario settings: all four climates can be chosen; Snow coverage (0–100% by 10) shown only while Sub-arctic is chosen, with its hint.

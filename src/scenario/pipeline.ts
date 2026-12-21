@@ -304,7 +304,7 @@ export async function generateScenario(
   )
   progress('build', 3, steps)
   const zones = tropic ? writeZones(map, zoneIn.mask) : null
-  const trees = forests ? plantForests(map, forestIn.mask) : null
+  const trees = forests ? plantForests(map, forestIn.mask, request.climate) : null
   progress('build', 4, steps)
   setVoidEdges(map)
   const snowy = snow === null ? null : writeSnow(map, snow)

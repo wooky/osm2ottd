@@ -296,6 +296,27 @@ describe('climate', () => {
     expect(houseIds(all.parts).length).toBeGreaterThan(0)
   })
 
+  it('plants the climate’s trees, and none in the desert', async () => {
+    const types = async (climate: 'temperate' | 'arctic' | 'tropic' | 'toyland') => {
+      const r = await generateScenario({ ...everything, climate }, deps().deps)
+      const save = read(r.parts)
+      const type = chunk(save, 'MAPT', 'riff').data
+      const m3 = chunk(save, 'M3LO', 'riff').data
+      const out = new Set<number>()
+      for (let i = 0; i < type.length; i++) {
+        if (type[i] >> 4 !== TileClass.trees) continue
+        expect(type[i] & 0x03).not.toBe(1) // not in the desert zone
+        out.add(m3[i])
+      }
+      expect(out.size).toBeGreaterThan(0)
+      return [...out]
+    }
+    expect((await types('temperate')).every((t) => t <= 11)).toBe(true)
+    expect((await types('arctic')).every((t) => t >= 12 && t <= 19)).toBe(true)
+    expect((await types('tropic')).every((t) => t >= 20 && t <= 31 && t !== 27)).toBe(true)
+    expect((await types('toyland')).every((t) => t >= 32 && t <= 40)).toBe(true)
+  })
+
   it('gives the towns their climate’s growth goals', async () => {
     const goals = async (climate: 'temperate' | 'arctic' | 'tropic') =>
       chunk(

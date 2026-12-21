@@ -144,7 +144,9 @@ describe('tile kinds', () => {
   })
 
   it('rejects values OpenTTD has no room for', () => {
-    expect(() => setTrees(map, 0, { type: 12, count: 1 })).toThrow()
+    expect(() => setTrees(map, 0, { type: 41, count: 1 })).toThrow()
+    expect(() => setTrees(map, 0, { type: 1.5, count: 1 })).toThrow()
+    expect(() => setTrees(map, 0, { type: 40, count: 1 })).not.toThrow()
     expect(() => setTrees(map, 0, { type: 0, count: 5 })).toThrow()
     expect(() => setRoad(map, 0, { bits: 0, owner: Owner.none, town: 0 })).toThrow()
     expect(() => setRoadBridgeHead(map, 0, { owner: Owner.none, bridgeType: 13, dir: 0 })).toThrow()
