@@ -1,6 +1,6 @@
 /**
  * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water, main
- * roads and town streets.
+ * roads, town streets and forests.
  *
  * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
  * piece's river lines with their geometry and the bounding boxes of its water areas in one
@@ -32,6 +32,7 @@ const ROAD_SOURCE = 'Road data'
 /** Largest piece, in degrees on each side, as for the town data. */
 export const PIECE_DEGREES = 0.5
 const STREET_SOURCE = 'Street data'
+const FOREST_SOURCE = 'Forest data'
 
 /** Water areas whose geometry is asked for in one request. */
 export const WATER_AREA_BATCH = 500
@@ -60,6 +61,15 @@ export function mainRoadClasses(includeSecondary: boolean): string {
   return includeSecondary ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary'
 }
 
+/**
+ * A piece's forests: `landuse=forest` and `natural=wood` ways and multipolygons, with geometry
+ * (`body`, so relations keep their members).
+ */
+export function forestsQuery(piece: QueryBox): string {
+  const b = bbox(piece)
+  return `[out:json][timeout:180];(wr["landuse"="forest"]${b};wr["natural"="wood"]${b};);out body geom;`
+}
+
 /** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
 export function streetsQuery(boxes: readonly QueryBox[], classes: readonly string[]): string {
   const way = `way["highway"~"^(${classes.join('|')})(_link)?$"]`
@@ -72,13 +82,16 @@ export function roadsQuery(piece: QueryBox, includeSecondary: boolean): string {
   return `[out:json][timeout:180];way["highway"~"^(${classes})(_link)?$"]${bbox(piece)};out body geom;`
 }
 
-/** The geometry of the given ways and relations. */
+/**
+ * The geometry of the given ways and relations. `out body geom`, not `out tags geom`: `tags`
+ * leaves out a relation's members, and with them a multipolygon's whole geometry.
+ */
 export function waterAreasQuery(ids: readonly { type: string; id: number }[]): string {
   const of = (type: string, short: string) => {
     const list = ids.filter((e) => e.type === type).map((e) => e.id)
     return list.length ? `${short}(id:${list.join(',')});` : ''
   }
-  return `[out:json][timeout:180];(${of('way', 'way')}${of('relation', 'rel')});out tags geom;`
+  return `[out:json][timeout:180];(${of('way', 'way')}${of('relation', 'rel')});out body geom;`
 }
 
 interface Bounds {
@@ -132,6 +145,12 @@ export interface ScenarioSource {
     pieces: readonly QueryBox[],
     includeSecondary: boolean,
     onWays: (ways: OverpassRoadWay[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
+  /** The box's forest areas, piece by piece. */
+  fetchForests(
+    pieces: readonly QueryBox[],
+    onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
   /** Town streets of `classes` in the towns' boxes, `STREET_BOX_BATCH` boxes a request. */
@@ -202,6 +221,17 @@ export function createScenarioSource(
           request(ROAD_SOURCE, signal),
         )
         onWays(json.elements ?? [])
+        onPiece?.(p + 1, pieces.length)
+      }
+    },
+
+    async fetchForests(pieces, onAreas, { onPiece, signal } = {}) {
+      for (let p = 0; p < pieces.length; p++) {
+        const json = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
+          forestsQuery(pieces[p]),
+          request(FOREST_SOURCE, signal),
+        )
+        onAreas(json.elements ?? [])
         onPiece?.(p + 1, pieces.length)
       }
     },

@@ -265,6 +265,14 @@ In `scenario/forests.ts`, and `ScenarioSource.forests`:
 
 **Done when** the tests pass and the samples' forests load in OpenTTD.
 
+**Status (December 2026):** done; loading the samples in OpenTTD is deferred (see Deferred).
+
+- `scenario/forests.ts`: `isForest` (`landuse=forest`, `natural=wood`); `ForestCollector` fills each area into a per-tile mask as its piece arrives (a tile whose centre is inside, so forests smaller than a tile mostly disappear; each area once; multipolygon clearings cut out by the even-odd fill; inner tiles only); `plantForests` puts 2 to 4 (`FOREST_TREES_MIN`, `FOREST_TREES_MAX`) grown trees of one of the 12 temperate types, both from the tile's hash, on every forest tile still plain grass and not under a bridge. Forests come last, after houses.
+- `sources/overpass.ts` `fetchForests`/`forestsQuery`: per piece, `out body geom`.
+- **Fixed on the way (Phase 5):** the water areas' geometry was asked for with `out tags geom`, which leaves out a relation's members, so every multipolygon lake and wide river was lost. Both it and the forest query now use `out body geom`. Utrecht 1024 now has 7,089 lakes (15,185 tiles, up from 10,701) and 17,025 river tiles (up from 13,273); Innsbruck 1024 131 lakes (641 tiles, up from 489).
+- Tests: `forests.test.ts` (the tags; a forest's tiles, tree counts, growth and all 12 types; a road and a river across a forest; no trees under a bridge; a forest smaller than a tile; a multipolygon with a clearing filled once, a non-forest area ignored, the void ring kept), the forest query in `sources/overpass.test.ts`.
+- **Samples:** Innsbruck 1024: 4,362 forest areas, 418,893 tree tiles (40% of the map; 7% before the fix), wooded valley sides below open high ground in the preview. Utrecht 1024: 38,451 areas, 151,951 tree tiles (14.5%), 26,604 forest tiles taken by water, roads or houses. Planting takes under 1 s; downloading Utrecht's forests took about 100 s, and its water areas with full multipolygon geometry about 25 minutes when Overpass was busy.
+
 ### 10. Pipeline and worker
 
 In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
@@ -301,7 +309,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 ## Deferred
 
-- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game).
+- **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**

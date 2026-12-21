@@ -7,7 +7,7 @@
  * does (counter clockwise, so as for OpenTTD 16), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
  * (heights, sea and shore), lakes and rivers, towns with their streets and houses, main roads,
- * and the void edges. Downloads are cached in
+ * forests, and the void edges. Downloads are cached in
  * `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -37,6 +37,7 @@ import {
   townArea,
   townInputs,
 } from '../scenario/towns'
+import { ForestCollector, plantForests } from '../scenario/forests'
 import { findTowns } from '../towns/pipeline'
 import { createTownSource } from '../towns/sources/overpass'
 import { WaterCollector } from '../scenario/waterInput'
@@ -80,7 +81,9 @@ function preview(map: ScenarioMap): Uint8Array {
             ? 255
             : cls === TileClass.house
               ? 0
-              : 90 + Math.round((map.height[i] / top) * 110)
+              : cls === TileClass.trees
+                ? 60
+                : 90 + Math.round((map.height[i] / top) * 110)
     }
   }
   return encodeGreyscalePng(pixels, map.sizeX, map.sizeY)
@@ -192,6 +195,16 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       const houses = buildHouses(map, area, 1950)
       const towns = townInputs(found.towns, area, houses)
       const houseTime = performance.now() - th
+
+      const tf = performance.now()
+      const forests = new ForestCollector(grid)
+      await retry('forests', () =>
+        createScenarioSource({ deps: cachedDeps }).fetchForests(scenarioPieces(grid), (a) =>
+          forests.addAreas(a),
+        ),
+      )
+      const planted = plantForests(map, forests.mask)
+      const forestTime = performance.now() - tf
       let townTiles = 0
       let houseTiles = 0
       for (let i = 0; i < map.size; i++) {
@@ -246,6 +259,8 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           `${(townTime / 1000).toFixed(1)} s + houses ${(houseTime / 1000).toFixed(1)} s`,
         `  - streets: ${metres.toFixed(0)} m tiles, classes ${classes.join(', ')}; ${boxes.length} town boxes, ` +
           `${roads.size - mainWays} more ways`,
+        `  - forests: ${forests.size} areas; ${planted.treeTiles} tree tiles (${pct(planted.treeTiles, inner)}), ` +
+          `${planted.taken} forest tiles already taken; ${(forestTime / 1000).toFixed(1)} s`,
         `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
           `${crossings} crossings without a junction (${placed.roadBridges} bridged, ${placed.joinedCrossings} joined), ` +
           `${placed.bridges} bridges, ${placed.tunnels} tunnels, ${placed.detours} detours (${placed.detourTiles} net tiles), ${placed.endsCut} ends cut, ` +

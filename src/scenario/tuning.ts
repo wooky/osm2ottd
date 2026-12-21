@@ -55,3 +55,7 @@ export const TERTIARY_STREET_METRES = 100
 export const MINOR_STREET_METRES = 35
 /** Town boxes asked for in one street query. */
 export const STREET_BOX_BATCH = 25
+
+/** Fully grown trees on each forest tile: from the tile's hash, at least and at most. */
+export const FOREST_TREES_MIN = 2
+export const FOREST_TREES_MAX = 4

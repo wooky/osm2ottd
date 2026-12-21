@@ -6,6 +6,7 @@ import {
   atLeastATile,
   createScenarioSource,
   scenarioPieces,
+  forestsQuery,
   roadsQuery,
   streetsQuery,
   WATER_AREA_BATCH,
@@ -51,7 +52,7 @@ describe('water queries', () => {
         { type: 'relation', id: 2 },
         { type: 'way', id: 3 },
       ]),
-    ).toBe('[out:json][timeout:180];(way(id:1,3);rel(id:2););out tags geom;')
+    ).toBe('[out:json][timeout:180];(way(id:1,3);rel(id:2););out body geom;')
   })
 
   it('keeps areas at least a tile across', () => {
@@ -144,5 +145,22 @@ describe('streets', () => {
     await createScenarioSource({ deps }).fetchStreets(boxes, ['primary'], () => {}, { onPiece })
     expect(queries).toHaveLength(2) // 25 and 5
     expect(onPiece).toHaveBeenLastCalledWith(2, 2)
+  })
+})
+
+describe('forests', () => {
+  it('asks for forest and wood areas with their tags and geometry', () => {
+    expect(forestsQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })).toBe(
+      '[out:json][timeout:180];(wr["landuse"="forest"](52,5,52.3,5.5);wr["natural"="wood"](52,5,52.3,5.5););out body geom;',
+    )
+  })
+
+  it('hands over each piece’s areas', async () => {
+    const area = { type: 'way', id: 1, tags: { landuse: 'forest' } }
+    const { deps, queries } = overpass(() => json({ elements: [area] }))
+    const onAreas = vi.fn()
+    await createScenarioSource({ deps }).fetchForests(scenarioPieces(grid), onAreas)
+    expect(queries).toHaveLength(1)
+    expect(onAreas).toHaveBeenCalledWith([area])
   })
 })
