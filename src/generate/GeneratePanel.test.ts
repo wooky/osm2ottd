@@ -61,6 +61,9 @@ describe('labels', () => {
     expect(
       retryLabel({ ...base, kind: 'network', message: 'Coastline data: could not connect (x).' }),
     ).toBe('Coastline data: could not connect (x). Trying again in 2 s (attempt 2 of 3).')
+    expect(retryLabel({ ...base, delayMs: 0, kind: 'busy', message: '' })).toBe(
+      'Coastline data: the server is busy. Trying another server (attempt 2 of 3).',
+    )
   })
 
   it('describes a large download', () => {

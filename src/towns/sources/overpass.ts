@@ -7,13 +7,14 @@
  * to its tile counts and let it go before the next piece downloads.
  */
 import { fromMercator } from '../../geo/mercator'
-import { FetchError, type FetchDeps, type RetryInfo } from '../../heightmap/fetch'
+import { FetchError } from '../../heightmap/fetch'
 import {
   bbox,
   overpassJson,
-  overpassRequest,
+  overpassText,
   splitBounds,
   type OverpassRequestOptions,
+  type OverpassSourceOptions,
   type QueryBox,
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
@@ -179,9 +180,7 @@ interface CountResponse {
   elements?: { type: string; tags?: Record<string, string> }[]
 }
 
-export function createTownSource(
-  opts: { deps?: FetchDeps; url?: string; onRetry?: (info: RetryInfo) => void } = {},
-): TownSource {
+export function createTownSource(opts: OverpassSourceOptions = {}): TownSource {
   const request = (signal?: AbortSignal): OverpassRequestOptions => ({
     ...opts,
     source: SOURCE,
@@ -291,22 +290,17 @@ export function createTownSource(
     async fetchBuildings(pieces, onData, { onPiece, signal } = {}) {
       for (let i = 0; i < pieces.length; i++) {
         const piece = pieces[i]
-        const res = await overpassRequest(buildingsQuery(piece), request(signal))
-        let csv: string
-        try {
-          csv = await res.text()
-        } catch {
-          if (signal?.aborted) throw new FetchError('The run was cancelled.', 'aborted', SOURCE)
-          throw invalid("the server's answer could not be read.")
-        }
-        // CSV answers carry no remark, so a piece the server cut off shows only as missing lines.
-        const lines = countLines(csv)
-        const missing = piece.buildings - lines
-        if (missing > 10 && missing > INCOMPLETE_SHARE * piece.buildings) {
-          throw invalid(
-            `the server sent ${lines} of about ${piece.buildings} buildings in a piece; it may have given up on it.`,
-          )
-        }
+        // CSV answers carry no remark, so a piece the server cut off shows only as missing lines;
+        // such an answer is refused, and another server tried.
+        const csv = await overpassText(buildingsQuery(piece), request(signal), (text) => {
+          const lines = countLines(text)
+          const missing = piece.buildings - lines
+          if (missing > 10 && missing > INCOMPLETE_SHARE * piece.buildings) {
+            throw invalid(
+              `the server sent ${lines} of about ${piece.buildings} buildings in a piece; it may have given up on it.`,
+            )
+          }
+        })
         onData(csv, piece)
         onPiece?.(i + 1, pieces.length)
       }

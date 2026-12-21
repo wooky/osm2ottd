@@ -157,13 +157,19 @@ Requirements, from the intent:
 | Need | Candidate | Notes |
 |---|---|---|
 | Elevation | **Terrain Tiles** (Terrarium PNG), fetched directly from `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | Web Mercator 256 px tiles, zoom 0–15. Decode: `(R × 256 + G + B / 256) − 32768` metres. Land data comes from SRTM, national datasets and others; the sea from ETOPO1 bathymetry. |
-| Sea/land (accurate coastlines only) | **Overpass API**, `https://overpass-api.de/api/interpreter` | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
+| Sea/land (accurate coastlines only) | **Overpass API**, public instances in turn (see [Overpass servers](#overpass-servers)) | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
 
 **Coastline queries** (only with accurate coastlines on):
 - The query box is the selection padded by 2 tiles. A box across the antimeridian is split in two at 180°.
 - Large boxes are split into pieces of at most 2° × 2°. Queries run one at a time, and each piece is turned into crossings and dropped before the next one downloads.
 - **Size check:** before downloading, one cheap query (`out count;` over the same pieces) counts the coastline ways. Western Norway measured about 1.7 KB and 33 points per way. If the estimate passes 100 MB or 2 minutes, the app asks the player before going on (see [User interface](#user-interface)). Below that it doesn't ask. A whole fjord box of about 220 km (the measurement above) estimates to about 50–60 MB, so only larger boxes along very indented coasts ask. The estimate predicts data volume, not the server's queue: in Phase 9 a Netherlands box at 1024 tiles needed only 4.6 MB, yet took 5 minutes (68 s for the size check, 234 s for the pieces), with busy retries. Two attempts at the fjord box during Phase 9 both ended busy after three attempts.
-- **Busy server:** HTTP 429, 502 or 504 means Overpass is busy. Each query is attempted 3 times with exponential backoff (waiting 2 s, then 4 s). If the third attempt is busy too, the run stops and tells the player to try again in a moment. Other network failures get the same 3 attempts, then the run fails.
+- **Busy server:** HTTP 429, 502 or 504 means Overpass is busy. A busy answer, a network failure, an answer that can't be read (a busy server sometimes answers 200 with an HTML error page) or an error remark (a timeout or memory limit) moves straight on to the next server. Only when every server has failed does the query wait, 2 s and then 4 s, before going round the servers again: three rounds in all. If the last attempt is busy, the run stops and tells the player to try again in a moment; other failures end the run with their own message. A malformed query (HTTP 400) fails at once. All Overpass requests (coastlines, town data, scenario data) work this way.
+- <a id="overpass-servers"></a>**Overpass servers** (`OVERPASS_ENDPOINTS` in `src/heightmap/sources/overpass.ts`), all with world coverage, no key and CORS, tried in this order, starting from the one that answered last (checked December 2026, policies from the OSM wiki's list of instances):
+  1. VK Maps, `https://maps.vk.com/osm/tools/overpass/api/interpreter`: "feel free to use our services in any project", no request limits. About 10 s a query.
+  2. Private.coffee (formerly kumi.systems), `https://overpass.private.coffee/api/interpreter`: no rate limit, asks to be told in advance about large-scale use. Its database was down when checked (an HTML error page with status 200).
+  3. `https://overpass.openstreetmap.fr/api/interpreter`, now running overpass-rust: answers matched the main instance element for element, and a million-building CSV took 5 s. Its (older) wiki policy asks projects to stay under about 1,000 queries a day.
+  4. The main instance, `https://overpass-api.de/api/interpreter`, last: its policy says it is for the OSM community and "strongly discourages" use by websites and apps that only use OSM data.
+- **Cache:** answers are kept in the browser's IndexedDB by query (`src/heightmap/sources/overpassCache.ts`) for 7 days, up to 500 MB with the oldest dropped first, so a run that failed partway and is tried again doesn't download again what already arrived. A cached answer is checked like a downloaded one, and dropped if it fails. Without IndexedDB (Node, tests) nothing is cached; the sample scripts keep their own cache on disk.
 - Coordinates finer than a tile are wasted, but Overpass can't simplify. The data volume tracks the length of coastline, not the box's area.
 
 **Findings (December 2026):**
@@ -176,7 +182,7 @@ Requirements, from the intent:
   - A Dutch coastal tile (z10) is 97% below 0 m, sea and polders alike, which confirms that elevation alone can't separate them.
 - **Overpass API** (chosen for sea/land):
   - Sends `Access-Control-Allow-Origin: *`. Its error page says the public endpoint "is intended for browser-based and human-operated tools", which fits this app.
-  - The main instance sometimes answers 502 "at capacity" and asks for retries with exponential backoff. The alternative instance tried (`overpass.private.coffee`) was broken, so there's no fallback instance for now.
+  - The main instance sometimes answers 502 "at capacity" and asks for retries with exponential backoff. The alternative instance tried (`overpass.private.coffee`) was broken, so there was no fallback instance at first; since December 2026 queries go to several public instances in turn (see [Overpass servers](#overpass-servers)), with the main instance last.
   - It rejects curl's default `User-Agent` with 406. Browsers send their own, so this only affects scripts.
   - Under load, even tiny queries can wait in the server's queue: a 2-way download from the browser took 45 s. The size estimate predicts data volume, not server load.
   - Volume: western Norway (60–62°N, 4.5–7.5°E, about 220 × 220 km of fjords, the worst case) returned 1.0 million points: 71 MB of JSON, about 53 MB without tags, 15 MB gzipped. It took 38 s. A small Dutch coast box returned at once.
@@ -193,12 +199,12 @@ Requirements, from the intent:
 - **Accurate coastlines** is a checkbox in the top bar, off by default and kept in the URL like the other settings. Its tooltip says it uses OpenStreetMap coastlines to tell sea from land: slower, but right for low coasts, polders and land below sea level, while without it everything at or below 0 m becomes sea.
 - **Generate heightmap** (in the top bar's Generate menu) starts the pipeline and opens a panel over the map with:
   - the current stage and progress, for example "Downloading elevation: 37 of 120 tiles";
-  - while a download is being retried, why and when, for example "Coastline data: the server is busy. Trying again in 4 s (attempt 3 of 3).";
+  - while a download is being retried, why and when, for example "Coastline data: the server is busy. Trying another server (attempt 2 of 12)." or, after every server has failed, "… Trying again in 4 s (attempt 9 of 12).";
   - a **Cancel** button.
 - **On success,** the panel shows a preview of the heightmap, starts the download, and shows the import instructions.
 - **Large coastal box:** if the size check says the coastline download will be large, the panel says so before downloading it. For example: "This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes." It offers **Continue** and **Cancel**. Nothing large is downloaded until the player agrees.
 - **On failure,** the panel shows what went wrong and a **Try again** button. A failed run downloads nothing.
-- **Overpass busy** after three attempts: the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
+- **Overpass busy** after three rounds over every server: the message reads "The OpenStreetMap coastline server is busy right now. Try again in a moment."
 - **While generating,** the selection and settings can still be changed, but the run continues with the request it started with. Choosing Generate heightmap again asks whether to cancel the current run.
 
 ## Out of scope

@@ -9,13 +9,14 @@
  */
 import { fromMercator, latToY, lngToX } from '../../geo/mercator'
 import type { OverpassAreaElement } from '../../geo/raster'
-import { FetchError, type FetchDeps, type RetryInfo } from '../../heightmap/fetch'
+import { FetchError } from '../../heightmap/fetch'
 import { COUNT_BATCH } from '../../towns/sources/overpass'
 import {
   bbox,
   overpassJson,
   splitBounds,
   type OverpassRequestOptions,
+  type OverpassSourceOptions,
   type QueryBox,
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
@@ -211,9 +212,7 @@ export interface ScenarioSource {
   ): Promise<void>
 }
 
-export function createScenarioSource(
-  opts: { deps?: FetchDeps; url?: string; onRetry?: (info: RetryInfo) => void } = {},
-): ScenarioSource {
+export function createScenarioSource(opts: OverpassSourceOptions = {}): ScenarioSource {
   const request = (source: string, signal?: AbortSignal): OverpassRequestOptions => ({
     ...opts,
     source,

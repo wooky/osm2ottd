@@ -194,7 +194,7 @@ No buildings and no land use: the towns come from the places query alone (1.3 MB
 
 ## Data sources
 
-Everything comes from the **Overpass API** (`https://overpass-api.de/api/interpreter`), with the same retries, busy handling and messages as coastlines (3 attempts, waiting 2 s and 4 s; "busy" after three busy answers). OSM data is ODbL.
+Everything comes from the **Overpass API**, with the same servers, retries, cache, busy handling and messages as coastlines (see the heightmap spec's "Overpass servers": a failure moves on to the next public instance, and only after all have failed does it wait 2 s, then 4 s). A building piece whose CSV is cut short (see below) is downloaded again from the next server. OSM data is ODbL.
 
 | Query | Form | Size |
 |---|---|---|

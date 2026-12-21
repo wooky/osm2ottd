@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { FetchDeps } from '../../heightmap/fetch'
 import {
   OVERPASS_RETRY_DELAYS_MS,
-  OVERPASS_URL,
+  OVERPASS_ENDPOINTS,
   type QueryBox,
 } from '../../heightmap/sources/overpass'
 import { mapGrid } from '../../heightmap/tiles'
@@ -32,7 +32,7 @@ function overpass(answer: (query: string) => Response | Promise<Response>) {
   const queries: string[] = []
   let inFlight = 0
   const fetch = vi.fn<FetchDeps['fetch']>(async (url, init) => {
-    expect(url).toBe(OVERPASS_URL)
+    expect(OVERPASS_ENDPOINTS).toContain(url)
     expect(init?.method).toBe('POST')
     expect(++inFlight).toBe(1)
     const query = new URLSearchParams(String(init?.body)).get('data')!
@@ -273,6 +273,18 @@ describe('createTownSource', () => {
     await createTownSource({ deps: ok.deps }).fetchBuildings([piece({ buildings: 1000 })], () => {})
   })
 
+  it('downloads a piece from the next server when one cuts it short', async () => {
+    const answers = [900, 1000]
+    const o = overpass(() => new Response('52.1\t5.1\thouse\t\t\n'.repeat(answers.shift() ?? 0)))
+    const lines: number[] = []
+    await createTownSource({ deps: o.deps }).fetchBuildings([piece({ buildings: 1000 })], (csv) =>
+      lines.push(csv.split('\n').filter(Boolean).length),
+    )
+    expect(lines).toEqual([1000])
+    expect(o.fetch).toHaveBeenCalledTimes(2)
+    expect(o.sleep).not.toHaveBeenCalled()
+  })
+
   it('downloads land-use pieces one at a time and hands over each answer', async () => {
     const area = { type: 'way', id: 1, tags: { landuse: 'residential' }, geometry: [] }
     const o = overpass(() => json({ elements: [area] }))
@@ -304,7 +316,7 @@ describe('createTownSource', () => {
       kind: 'busy',
       message: TOWN_BUSY_MESSAGE,
     })
-    expect(o.fetch).toHaveBeenCalledTimes(3)
+    expect(o.fetch).toHaveBeenCalledTimes(3 * OVERPASS_ENDPOINTS.length)
     expect(o.sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
   })
 

@@ -50,7 +50,8 @@
 
   export function retryLabel(r: RetryNotice): string {
     const seconds = Math.round(r.delayMs / 1000)
-    const when = `Trying again in ${seconds} s (attempt ${r.attempt + 1} of ${r.attempts}).`
+    const next = r.delayMs > 0 ? `Trying again in ${seconds} s` : 'Trying another server'
+    const when = `${next} (attempt ${r.attempt + 1} of ${r.attempts}).`
     return r.kind === 'busy' ? `${r.source}: the server is busy. ${when}` : `${r.message} ${when}`
   }
 

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { unzlibSync } from 'fflate'
 import { fromMercator, latToY, lngToX } from '../geo/mercator'
 import { defaultFetchDeps, type FetchDeps } from '../heightmap/fetch'
+import { OVERPASS_ENDPOINTS } from '../heightmap/sources/overpass'
 import type { MapSize } from '../state/mapSize'
 
 export interface Region {
@@ -36,6 +37,7 @@ export const SIZES: MapSize[] = [256, 1024, 2048]
 
 export const ROOT = new URL('../../.samples/', import.meta.url).pathname
 const CACHE = `${ROOT}cache/`
+const OVERPASS_MAIN = 'https://overpass-api.de/api/interpreter'
 /** Overpass rejects Node's default User-Agent. */
 const USER_AGENT = 'osm2ottd-samples/0.1 (development tool)'
 
@@ -44,8 +46,10 @@ export const cachedDeps: FetchDeps = {
   ...defaultFetchDeps,
   fetch: async (input, init) => {
     const url = String(input)
+    // Every Overpass server gives the same answer, so they share entries (under the main server's
+    // address, which the older entries were saved with).
     const key = createHash('sha1')
-      .update(url)
+      .update((OVERPASS_ENDPOINTS as readonly string[]).includes(url) ? OVERPASS_MAIN : url)
       .update(String(init?.body ?? ''))
       .digest('hex')
     const file = `${CACHE}${key}`

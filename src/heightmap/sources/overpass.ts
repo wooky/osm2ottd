@@ -6,16 +6,35 @@
  * them before the next piece downloads.
  */
 import { fromMercator, type Bounds, type LatLng } from '../../geo/mercator'
-import { FetchError, fetchWithRetry, type FetchDeps, type RetryInfo } from '../fetch'
+import {
+  defaultFetchDeps,
+  FetchError,
+  fetchWithRetry,
+  type FetchDeps,
+  type RetryInfo,
+} from '../fetch'
 import type { MapGrid } from '../tiles'
+import { defaultOverpassCache, type OverpassCache } from './overpassCache'
 
-export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
+/**
+ * Public Overpass servers with world coverage, no key and answers for browsers (CORS), tried in
+ * this order (checked December 2026, policies from the OSM wiki's list of instances). VK Maps and
+ * Private.coffee welcome use by any project. overpass.openstreetmap.fr (overpass-rust) is fast but
+ * asks projects to stay under about 1,000 queries a day. overpass-api.de, the main instance, asks
+ * websites and apps not to rely on it, so it comes last.
+ */
+export const OVERPASS_ENDPOINTS = [
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
+] as const
 export const OVERPASS_ATTRIBUTION =
   'Coastline data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright), via the Overpass API.'
 export const OVERPASS_BUSY_STATUSES = [429, 502, 504] as const
 export const OVERPASS_BUSY_MESSAGE =
   'The OpenStreetMap coastline server is busy right now. Try again in a moment.'
-/** Three attempts in all, with exponential backoff, for busy answers and other failures alike. */
+/** Waits between rounds over every server: three rounds in all, with exponential backoff. */
 export const OVERPASS_RETRY_DELAYS_MS = [2000, 4000] as const
 const SOURCE = 'Coastline data'
 
@@ -160,62 +179,150 @@ export interface OverpassRequestOptions {
   source: string
   busyMessage: string
   deps?: FetchDeps
-  url?: string
+  /** Servers to try, in order of preference; `OVERPASS_ENDPOINTS` by default. */
+  endpoints?: readonly string[]
+  /** Where answers are kept; the IndexedDB cache by default, none with null. */
+  cache?: OverpassCache | null
   onRetry?: (info: RetryInfo) => void
   signal?: AbortSignal
 }
 
-/** POST `query` to Overpass with retries and busy handling; the successful response. */
-export function overpassRequest(query: string, opts: OverpassRequestOptions): Promise<Response> {
-  return fetchWithRetry(
-    opts.url ?? OVERPASS_URL,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ data: query }).toString(),
-    },
-    {
-      source: opts.source,
-      retryDelaysMs: OVERPASS_RETRY_DELAYS_MS,
-      busyStatuses: OVERPASS_BUSY_STATUSES,
-      busyMessage: opts.busyMessage,
-      onRetry: opts.onRetry,
-      signal: opts.signal,
-      deps: opts.deps,
-    },
-  )
+/** The server that answered last, tried first next time. */
+let lastGood: string | undefined
+
+/** `endpoints`, starting from the one that answered last. */
+function endpointOrder(endpoints: readonly string[]): string[] {
+  const at = lastGood === undefined ? -1 : endpoints.indexOf(lastGood)
+  return at <= 0 ? [...endpoints] : [...endpoints.slice(at), ...endpoints.slice(0, at)]
+}
+
+/** A failure another server could do better: busy, down, unreadable or cut short. */
+function worthAnotherServer(e: FetchError): boolean {
+  // 400 is a malformed query, which every server rejects.
+  return e.kind !== 'aborted' && !(e.kind === 'http' && e.status === 400)
 }
 
 /**
- * `overpassRequest` for a JSON query, parsed. Overpass reports timeouts and memory limits as a
- * remark on an otherwise normal answer; those are thrown as errors.
+ * POST `query` to Overpass and return the answer's text once `check` accepts it (it throws a
+ * FetchError otherwise). An answer cached from an earlier run is used if `check` accepts it.
+ *
+ * The public servers are often busy or down, so a failure moves straight on to the next server in
+ * `endpoints`, starting with the one that answered last. Only after every server has failed does
+ * it wait, `OVERPASS_RETRY_DELAYS_MS` in turn, before going round again. The player is told about
+ * each failure through `onRetry`, with a delay of 0 when the next server is tried at once.
+ */
+export async function overpassText(
+  query: string,
+  opts: OverpassRequestOptions,
+  check: (text: string) => void = () => {},
+): Promise<string> {
+  const { source, signal } = opts
+  const deps = opts.deps ?? defaultFetchDeps
+  const cache = opts.cache === undefined ? defaultOverpassCache() : opts.cache
+  const cancelled = () => new FetchError('The run was cancelled.', 'aborted', source)
+
+  const cached = await cache?.get(query)
+  if (cached !== undefined) {
+    try {
+      check(cached)
+      return cached
+    } catch {
+      await cache?.delete(query)
+    }
+  }
+
+  const order = endpointOrder(opts.endpoints ?? OVERPASS_ENDPOINTS)
+  const rounds = OVERPASS_RETRY_DELAYS_MS.length + 1
+  const attempts = rounds * order.length
+  let attempt = 0
+  for (let round = 0; ; round++) {
+    let failure: FetchError | undefined
+    for (let i = 0; i < order.length; i++) {
+      attempt++
+      try {
+        const res = await fetchWithRetry(
+          order[i],
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ data: query }).toString(),
+          },
+          {
+            source,
+            retryDelaysMs: [],
+            busyStatuses: OVERPASS_BUSY_STATUSES,
+            busyMessage: opts.busyMessage,
+            signal,
+            deps,
+          },
+        )
+        let text: string
+        try {
+          text = await res.text()
+        } catch {
+          if (signal?.aborted) throw cancelled()
+          throw new FetchError(`${source}: the answer was cut off.`, 'network', source)
+        }
+        check(text)
+        lastGood = order[i]
+        await cache?.put(query, text)
+        return text
+      } catch (e) {
+        if (signal?.aborted) throw cancelled()
+        if (!(e instanceof FetchError)) throw e
+        if (!worthAnotherServer(e)) throw e
+        failure = e
+      }
+      const last = i === order.length - 1
+      if (last && round === rounds - 1) throw failure
+      const delayMs = last ? OVERPASS_RETRY_DELAYS_MS[round] : 0
+      opts.onRetry?.({ source, attempt, attempts, delayMs, error: failure })
+      if (delayMs) {
+        try {
+          await deps.sleep(delayMs, signal)
+        } catch {
+          throw cancelled()
+        }
+      }
+    }
+  }
+}
+
+/**
+ * `overpassText` for a JSON query, parsed. Overpass reports timeouts and memory limits as a
+ * remark on an otherwise normal answer; those count as failures, and another server is tried.
  */
 export async function overpassJson<T extends { remark?: string }>(
   query: string,
   opts: OverpassRequestOptions,
 ): Promise<T> {
-  const { source, signal } = opts
-  const res = await overpassRequest(query, opts)
-  let json: T
-  try {
-    json = (await res.json()) as T
-  } catch {
-    if (signal?.aborted) throw new FetchError('The run was cancelled.', 'aborted', source)
-    throw new FetchError(`${source}: the server's answer could not be read.`, 'invalid', source)
-  }
-  if (json.remark && /error/i.test(json.remark)) {
-    throw new FetchError(
-      `${source}: the query was too large for the server (${json.remark.trim()}).`,
-      'invalid',
-      source,
-    )
-  }
-  return json
+  const { source } = opts
+  let json: T | undefined
+  await overpassText(query, opts, (text) => {
+    try {
+      json = JSON.parse(text) as T
+    } catch {
+      // A busy server sometimes answers 200 with an HTML error page.
+      throw new FetchError(`${source}: the server's answer could not be read.`, 'invalid', source)
+    }
+    if (json.remark && /error/i.test(json.remark)) {
+      throw new FetchError(
+        `${source}: the query was too large for the server (${json.remark.trim()}).`,
+        'invalid',
+        source,
+      )
+    }
+  })
+  return json!
 }
 
-export function createOverpassSource(
-  opts: { deps?: FetchDeps; url?: string; onRetry?: (info: RetryInfo) => void } = {},
-): CoastlineSource {
+/** What a source passes on to every request it makes. */
+export type OverpassSourceOptions = Pick<
+  OverpassRequestOptions,
+  'deps' | 'endpoints' | 'cache' | 'onRetry'
+>
+
+export function createOverpassSource(opts: OverpassSourceOptions = {}): CoastlineSource {
   const query = (q: string, signal?: AbortSignal) =>
     overpassJson<OverpassResponse>(q, {
       ...opts,

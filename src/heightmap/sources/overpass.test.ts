@@ -12,7 +12,7 @@ import {
   needsConfirmation,
   OVERPASS_BUSY_MESSAGE,
   OVERPASS_RETRY_DELAYS_MS,
-  OVERPASS_URL,
+  OVERPASS_ENDPOINTS,
   type QueryBox,
 } from './overpass'
 
@@ -23,7 +23,7 @@ const json = (body: unknown, status = 200) =>
 function overpass(answer: (query: string) => Response) {
   const queries: string[] = []
   const fetch = vi.fn<FetchDeps['fetch']>(async (url, init) => {
-    expect(url).toBe(OVERPASS_URL)
+    expect(OVERPASS_ENDPOINTS).toContain(url)
     expect(init?.method).toBe('POST')
     const query = new URLSearchParams(String(init?.body)).get('data')!
     queries.push(query)
@@ -190,7 +190,7 @@ describe('createOverpassSource', () => {
       await expect(
         createOverpassSource({ deps: o.deps }).fetchPieces(pieces, () => {}),
       ).rejects.toMatchObject({ kind: 'busy', message: OVERPASS_BUSY_MESSAGE })
-      expect(o.fetch).toHaveBeenCalledTimes(3)
+      expect(o.fetch).toHaveBeenCalledTimes(3 * OVERPASS_ENDPOINTS.length)
       expect(o.sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
       expect(OVERPASS_RETRY_DELAYS_MS).toEqual([2000, 4000])
     }
