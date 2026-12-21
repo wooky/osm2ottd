@@ -3,6 +3,8 @@
  * Field names and types are OpenTTD 15.3's at savegame version 362 (`saveload/map_sl.cpp`,
  * `misc_sl.cpp`, `settings_sl.cpp`, `town_sl.cpp`, `game_sl.cpp`, `newgrf_sl.cpp`).
  */
+import type { Climate } from '../state/climate'
+import { DEFAULT_SNOW_LINE_HEIGHT, LANDSCAPE } from './climate'
 import { ScenarioMap } from './map'
 import type { Chunk } from './savegame/writer'
 import type { Field, TableRecord } from './savegame/table'
@@ -23,6 +25,7 @@ export interface TownInput {
 
 export interface ScenarioOptions {
   startYear: number
+  climate: Climate
   towns: readonly TownInput[]
   /** Seeds the game's random state, so the same request gives the same file. */
   seed: number
@@ -205,6 +208,7 @@ function settingsChunk(map: ScenarioMap, options: ScenarioOptions): Chunk {
     kind: 'table',
     fields: [
       { name: 'game_creation.landscape', type: 'u8' },
+      { name: 'game_creation.snow_line_height', type: 'u8' },
       { name: 'game_creation.starting_year', type: 'i32' },
       { name: 'construction.map_height_limit', type: 'u8' },
       { name: 'construction.freeform_edges', type: 'bool' },
@@ -212,7 +216,8 @@ function settingsChunk(map: ScenarioMap, options: ScenarioOptions): Chunk {
     ],
     records: [
       {
-        'game_creation.landscape': 0, // temperate
+        'game_creation.landscape': LANDSCAPE[options.climate],
+        'game_creation.snow_line_height': DEFAULT_SNOW_LINE_HEIGHT,
         'game_creation.starting_year': options.startYear,
         'construction.map_height_limit': heightLimit(map.maxHeight()),
         'construction.freeform_edges': true,

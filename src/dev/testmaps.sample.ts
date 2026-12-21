@@ -49,7 +49,9 @@ function hash(i: number): number {
 function save(name: string, map: ScenarioMap, towns: TownInput[]): void {
   expect(map.heightsValid(), `${name}: heights`).toBe(true)
   const file = concatParts(
-    writeSavegame(scenarioChunks(map, { startYear: START_YEAR, towns, seed: SEED })),
+    writeSavegame(
+      scenarioChunks(map, { startYear: START_YEAR, climate: 'temperate', towns, seed: SEED }),
+    ),
   )
   readSavegame(file) // reads back without errors
   mkdirSync(OUT, { recursive: true })

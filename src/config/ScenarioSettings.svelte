@@ -1,14 +1,5 @@
-<script lang="ts" module>
-  /** OpenTTD's climates. Only temperate can be built so far (docs/scenario/intent.md). */
-  export const CLIMATES = [
-    { id: 'temperate', label: 'Temperate', supported: true },
-    { id: 'arctic', label: 'Sub-arctic', supported: false },
-    { id: 'tropic', label: 'Sub-tropical', supported: false },
-    { id: 'toyland', label: 'Toyland', supported: false },
-  ] as const
-</script>
-
 <script lang="ts">
+  import { CLIMATE_LABELS, CLIMATES, isAvailableClimate, isClimate } from '../state/climate'
   import { isStartYear, MAX_START_YEAR, MIN_START_YEAR } from '../state/startYear'
   import { FEATURES, type FeatureDef, type FeatureId } from '../state/features'
   import { getSelection } from '../state/selection.svelte'
@@ -80,10 +71,17 @@
 
       <label class="row">
         Climate
-        <select value="temperate">
-          {#each CLIMATES as climate (climate.id)}
-            <option value={climate.id} disabled={!climate.supported}>
-              {climate.label}{climate.supported ? '' : ' (coming soon)'}
+        <select
+          value={selection.climate}
+          onchange={(e) => {
+            const value = e.currentTarget.value
+            if (isClimate(value)) selection.setClimate(value)
+          }}
+        >
+          {#each CLIMATES as climate (climate)}
+            {@const available = isAvailableClimate(climate)}
+            <option value={climate} disabled={!available}>
+              {CLIMATE_LABELS[climate]}{available ? '' : ' (coming soon)'}
             </option>
           {/each}
         </select>

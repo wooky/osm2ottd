@@ -1,4 +1,11 @@
 import { DEFAULT_START_YEAR, isStartYear } from './startYear'
+import {
+  DEFAULT_CLIMATE,
+  DEFAULT_SNOW_COVERAGE,
+  isAvailableClimate,
+  isSnowCoverage,
+  type Climate,
+} from './climate'
 import { DEFAULT_ORIENTATION, rotated, type Orientation } from '../geo/orientation'
 import { createContext } from 'svelte'
 import { realWorldSize } from '../geo/measure'
@@ -36,6 +43,10 @@ export class Selection {
   startYear = $state(DEFAULT_START_YEAR)
   /** How the box lies on OpenTTD's axes: quarter turns (see `geo/orientation.ts`). */
   orientation = $state<Orientation>(DEFAULT_ORIENTATION)
+  /** The scenario's climate. */
+  climate = $state<Climate>(DEFAULT_CLIMATE)
+  /** Sub-arctic snow coverage in percent, kept whatever the climate. */
+  snowCoverage = $state(DEFAULT_SNOW_COVERAGE)
 
   /** Box width / height, equal to tiles wide / tiles high. */
   aspect = $derived(this.width / this.height)
@@ -51,6 +62,8 @@ export class Selection {
       accurateCoastlines: this.accurateCoastlines,
       startYear: this.startYear,
       orientation: this.orientation,
+      climate: this.climate,
+      snowCoverage: this.snowCoverage,
     })
   }
 
@@ -67,6 +80,8 @@ export class Selection {
     if (r.accurateCoastlines !== undefined) this.accurateCoastlines = r.accurateCoastlines
     if (r.startYear !== undefined) this.startYear = r.startYear
     if (r.orientation !== undefined) this.orientation = r.orientation
+    if (r.climate !== undefined) this.setClimate(r.climate)
+    if (r.snowCoverage !== undefined) this.setSnowCoverage(r.snowCoverage)
     if (r.bounds) this.bounds = setDimensions(r.bounds, this.width, this.height)
   }
 
@@ -113,6 +128,16 @@ export class Selection {
   /** Years outside OpenTTD's range are ignored. */
   setStartYear(year: number): void {
     if (isStartYear(year)) this.startYear = year
+  }
+
+  /** Climates the scenario can't build yet are ignored. */
+  setClimate(climate: Climate): void {
+    if (isAvailableClimate(climate)) this.climate = climate
+  }
+
+  /** Values other than 0 to 100 in steps of 10 are ignored. */
+  setSnowCoverage(percent: number): void {
+    if (isSnowCoverage(percent)) this.snowCoverage = percent
   }
 
   setAccurateCoastlines(on: boolean): void {

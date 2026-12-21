@@ -7,6 +7,7 @@
  * as OpenTTD does); the town survey and one size check for every download; the downloads, each into
  * its collector; the towns and their streets; the build in the spec's order; the write.
  */
+import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
 import type { CoastlineEstimate, CoastlineSource } from '../heightmap/sources/overpass'
@@ -111,8 +112,13 @@ export interface ScenarioResult {
 }
 
 /** `osm2ottd-<w>x<h>-<lat>_<lng>.scn`, named like the heightmap. */
-export function scenarioFileName(grid: Parameters<typeof heightmapFileName>[0]): string {
-  return heightmapFileName(grid).replace(/\.png$/, '.scn')
+/** The heightmap's name with `.scn`, and the climate unless it is temperate. */
+export function scenarioFileName(
+  grid: Parameters<typeof heightmapFileName>[0],
+  climate: Climate = DEFAULT_CLIMATE,
+): string {
+  const suffix = climate === DEFAULT_CLIMATE ? '' : `-${climate}`
+  return heightmapFileName(grid).replace(/\.png$/, `${suffix}.scn`)
 }
 
 /** A 32-bit FNV-1a hash of the request, so the same request always gives the same file. */
@@ -276,6 +282,7 @@ export async function generateScenario(
   const parts = writeSavegame(
     scenarioChunks(map, {
       startYear: request.startYear,
+      climate: request.climate,
       towns: records,
       seed: requestSeed(request),
     }),
@@ -293,7 +300,7 @@ export async function generateScenario(
   return {
     kind: 'scenario',
     parts,
-    fileName: scenarioFileName(grid),
+    fileName: scenarioFileName(grid, request.climate),
     width: map.sizeX,
     height: map.sizeY,
     towns: builtTowns,

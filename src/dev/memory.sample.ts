@@ -31,6 +31,8 @@ const request: GenerateRequest = {
   accurateCoastlines: false,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
 }
 
 /** Hills up to 1,500 m, in Mercator coordinates. */

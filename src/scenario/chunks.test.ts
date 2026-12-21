@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CLIMATES, type Climate } from '../state/climate'
 import {
   dateAtStartOfYear,
   heightLimit,
@@ -83,7 +84,11 @@ describe('scenarioChunks', () => {
     },
   ]
   const write = () =>
-    concatParts(writeSavegame(scenarioChunks(map, { startYear: 1950, towns, seed: 42 })))
+    concatParts(
+      writeSavegame(
+        scenarioChunks(map, { startYear: 1950, climate: 'temperate', towns, seed: 42 }),
+      ),
+    )
   const save = readSavegame(write())
 
   it('writes the chunks in OpenTTD order', () => {
@@ -136,12 +141,27 @@ describe('scenarioChunks', () => {
     expect(chunk(save, 'PATS', 'table').records).toEqual([
       {
         'game_creation.landscape': 0,
+        'game_creation.snow_line_height': 10,
         'game_creation.starting_year': 1950,
         'construction.map_height_limit': 30,
         'construction.freeform_edges': 1,
         'economy.timekeeping_units': 0,
       },
     ])
+  })
+
+  it('writes the climate as OpenTTD numbers it', () => {
+    const landscape = (climate: Climate) =>
+      chunk(
+        readSavegame(
+          concatParts(
+            writeSavegame(scenarioChunks(map, { startYear: 1950, climate, towns, seed: 42 })),
+          ),
+        ),
+        'PATS',
+        'table',
+      ).records[0]['game_creation.landscape']
+    expect(CLIMATES.map(landscape)).toEqual([0, 1, 2, 3])
   })
 
   it('writes town records as founding sets them', () => {

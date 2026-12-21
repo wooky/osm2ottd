@@ -109,6 +109,8 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         accurateCoastlines: false,
         startYear: 1950,
         orientation: 0,
+        climate: 'temperate',
+        snowCoverage: 40,
       }
       const t = performance.now()
       const hm = await generateHeightmap(request, {
@@ -230,7 +232,9 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       }
 
       const file = concatParts(
-        writeSavegame(scenarioChunks(map, { startYear: 1950, towns, seed: 1 })),
+        writeSavegame(
+          scenarioChunks(map, { startYear: 1950, climate: 'temperate', towns, seed: 1 }),
+        ),
       )
       readSavegame(file)
       const name = `${size}.scn`

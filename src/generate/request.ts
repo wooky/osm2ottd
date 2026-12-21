@@ -5,6 +5,7 @@
 import type { Orientation } from '../geo/orientation'
 import { normalizeLongitudes, type Bounds } from '../geo/mercator'
 import { FEATURES, type FeatureId } from '../state/features'
+import type { Climate } from '../state/climate'
 import type { MapSize } from '../state/mapSize'
 import type { SelectionSnapshot } from '../state/url'
 
@@ -36,6 +37,10 @@ export interface GenerateRequest {
    * output follows it.
    */
   orientation: Orientation
+  /** The scenario's climate (docs/climate/spec.md). Only the scenario uses it. */
+  climate: Climate
+  /** Sub-arctic snow coverage in percent. Only the scenario uses it, and only in sub-arctic. */
+  snowCoverage: number
 }
 
 /** Why a request can't be made yet, or null if it can. */
@@ -64,5 +69,7 @@ export function buildGenerateRequest(s: SelectionSnapshot): GenerateRequest {
     accurateCoastlines: s.accurateCoastlines,
     startYear: s.startYear,
     orientation: s.orientation,
+    climate: s.climate,
+    snowCoverage: s.snowCoverage,
   }
 }

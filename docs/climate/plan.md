@@ -49,6 +49,16 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `state/climate.ts`: `CLIMATES`, `CLIMATE_LABELS`, `DEFAULT_CLIMATE`, `isClimate`, and `isAvailableClimate`, which only accepts temperate until Phase 7; `SNOW_COVERAGES`, `DEFAULT_SNOW_COVERAGE`, `isSnowCoverage`.
+- The selection's `climate` and `snowCoverage`, with `setClimate` (ignores climates not yet available, from the menu or a URL) and `setSnowCoverage`; both in the snapshot, restore, URL and request.
+- **URL:** `climate=` and `snow=` are left out at their defaults. `turn=` is now also left out at 0, as the frontend spec already said, and `turn`, `climate` and `snow` are removed with the app's other parameters when the URL is rewritten (`turn` wasn't before).
+- `scenario/climate.ts`: `LANDSCAPE` and `DEFAULT_SNOW_LINE_HEIGHT` (10). `ScenarioOptions.climate`; the settings chunk writes `game_creation.landscape` from it and `game_creation.snow_line_height` as 10.
+- `scenarioFileName(grid, climate)`: `-arctic`, `-tropic`, `-toyland` after the orientation.
+- The Climate list in Scenario settings is bound to the selection, its options from `state/climate.ts`, only Temperate enabled.
+- Tests: URL defaults left out, round trip, invalid values, old parameters removed; the selection's climate guard and coverage steps; the landscape number for every climate in the settings chunk; the file names; an arctic run whose map arrays equal the temperate run's, with only the settings and file name changed.
+
 ### 2. House table for every climate
 
 - `houses.ts`: all 110 base-set houses, each with its climate flags (temperate, sub-arctic below and above the snow line, sub-tropical, toyland), keeping each house's id, years, population, size, zones and church and stadium flags. Multi-tile houses keep their following ids.

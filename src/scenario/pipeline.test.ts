@@ -4,12 +4,13 @@ import { FetchError } from '../heightmap/fetch'
 import type { CoastlineSource } from '../heightmap/sources/overpass'
 import type { ElevationSource } from '../heightmap/sources/terrarium'
 import { UNITS_PER_METRE } from '../heightmap/resample'
-import { SOURCE_TILE_SIZE } from '../heightmap/tiles'
+import { mapGrid, SOURCE_TILE_SIZE } from '../heightmap/tiles'
 import type { OverpassPlaceElement } from '../towns/places'
 import type { CountedPiece, TownSource } from '../towns/sources/overpass'
 import {
   generateScenario,
   requestSeed,
+  scenarioFileName,
   type ScenarioDeps,
   type ScenarioProgress,
   type ScenarioStage,
@@ -32,6 +33,8 @@ const everything: GenerateRequest = {
   accurateCoastlines: false,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
 }
 const withFeatures = (features: GenerateRequest['features']): GenerateRequest => ({
   ...everything,
@@ -211,6 +214,36 @@ const tileClasses = (parts: Uint8Array[]) => {
   for (const v of t) counts.set(v >> 4, (counts.get(v >> 4) ?? 0) + 1)
   return counts
 }
+
+describe('climate', () => {
+  it('writes the climate into the settings and the file name, and nothing else changes', async () => {
+    const temperate = await generateScenario(everything, deps().deps)
+    const arctic = await generateScenario({ ...everything, climate: 'arctic' }, deps().deps)
+    expect(arctic.fileName).toBe('osm2ottd-64x64-52.003_5.500-arctic.scn')
+    const settings = (parts: Uint8Array[]) => chunk(read(parts), 'PATS', 'table').records[0]
+    expect(settings(temperate.parts)['game_creation.landscape']).toBe(0)
+    expect(settings(arctic.parts)['game_creation.landscape']).toBe(1)
+    expect(settings(arctic.parts)['game_creation.snow_line_height']).toBe(10)
+    for (const tag of ['MAPT', 'MAPH', 'MAP5', 'M3LO', 'MAP8']) {
+      expect(chunk(read(arctic.parts), tag, 'riff').data).toEqual(
+        chunk(read(temperate.parts), tag, 'riff').data,
+      )
+    }
+  })
+})
+
+describe('scenarioFileName', () => {
+  const grid = mapGrid(everything)
+  it('adds the climate unless it is temperate', () => {
+    expect(scenarioFileName(grid)).toBe('osm2ottd-64x64-52.003_5.500.scn')
+    expect(scenarioFileName(grid, 'temperate')).toBe('osm2ottd-64x64-52.003_5.500.scn')
+    expect(scenarioFileName(grid, 'arctic')).toBe('osm2ottd-64x64-52.003_5.500-arctic.scn')
+    expect(scenarioFileName(grid, 'tropic')).toBe('osm2ottd-64x64-52.003_5.500-tropic.scn')
+    expect(scenarioFileName(mapGrid({ ...everything, orientation: 1 }), 'toyland')).toBe(
+      'osm2ottd-64x64-52.003_5.500-turn1-toyland.scn',
+    )
+  })
+})
 
 describe('generateScenario', () => {
   it('builds every feature into one file', async () => {

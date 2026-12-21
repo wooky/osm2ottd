@@ -8,7 +8,10 @@
  *   detail=towns.includeVillages  sub-options that are on (empty value = none)
  *   coastlines=accurate         OSM coastlines for sea and land (`fast`: elevation only)
  *   year=1950                   the year a scenario starts in
- *   turn=0                      the map's orientation: quarter turns of OpenTTD's axes (0–3)
+ *   turn=1                      the map's orientation: quarter turns of OpenTTD's axes (1–3;
+ *                               left out at 0)
+ *   climate=arctic              the scenario's climate (left out for temperate)
+ *   snow=40                     sub-arctic snow coverage in percent (left out at 40)
  *
  * Decoding is forgiving: each parameter that is missing or invalid is simply left out, and
  * the app falls back to its defaults for that part.
@@ -18,6 +21,13 @@ import { defaultFeatures, featureDef, FEATURES, type FeatureSettings } from './f
 import { isMapSize, type MapSize } from './mapSize'
 import { isStartYear } from './startYear'
 import { isOrientation, type Orientation } from '../geo/orientation'
+import {
+  DEFAULT_CLIMATE,
+  DEFAULT_SNOW_COVERAGE,
+  isClimate,
+  isSnowCoverage,
+  type Climate,
+} from './climate'
 
 export interface SelectionSnapshot {
   bounds: Bounds | null
@@ -30,18 +40,40 @@ export interface SelectionSnapshot {
   startYear: number
   /** How the box lies on OpenTTD's axes (see `geo/orientation.ts`). */
   orientation: Orientation
+  /** The scenario's climate. */
+  climate: Climate
+  /** Sub-arctic snow coverage in percent. */
+  snowCoverage: number
 }
 
 export type RestoredSelection = Partial<
   Pick<
     SelectionSnapshot,
-    'width' | 'height' | 'features' | 'accurateCoastlines' | 'startYear' | 'orientation'
+    | 'width'
+    | 'height'
+    | 'features'
+    | 'accurateCoastlines'
+    | 'startYear'
+    | 'orientation'
+    | 'climate'
+    | 'snowCoverage'
   >
 > & {
   bounds?: Bounds
 }
 
-const PARAMS = ['box', 'size', 'features', 'detail', 'coastlines', 'ottd', 'year'] as const
+const PARAMS = [
+  'box',
+  'size',
+  'features',
+  'detail',
+  'coastlines',
+  'ottd',
+  'year',
+  'turn',
+  'climate',
+  'snow',
+] as const
 const DECIMALS = 5
 
 const round = (n: number) => Number(n.toFixed(DECIMALS))
@@ -65,8 +97,20 @@ export function encodeSelection(s: SelectionSnapshot, params = new URLSearchPara
   params.set('detail', detail.join(','))
   params.set('coastlines', s.accurateCoastlines ? 'accurate' : 'fast')
   params.set('year', String(s.startYear))
-  params.set('turn', String(s.orientation))
+  if (s.orientation !== 0) params.set('turn', String(s.orientation))
+  if (s.climate !== DEFAULT_CLIMATE) params.set('climate', s.climate)
+  if (s.snowCoverage !== DEFAULT_SNOW_COVERAGE) params.set('snow', String(s.snowCoverage))
   return params
+}
+
+export function decodeClimate(value: string | null): Climate | undefined {
+  return isClimate(value) ? value : undefined
+}
+
+export function decodeSnowCoverage(value: string | null): number | undefined {
+  if (value === null || !/^\d+$/.test(value)) return undefined
+  const n = Number(value)
+  return isSnowCoverage(n) ? n : undefined
 }
 
 export function decodeOrientation(value: string | null): Orientation | undefined {
@@ -150,5 +194,9 @@ export function decodeSelection(params: URLSearchParams): RestoredSelection {
   if (startYear !== undefined) restored.startYear = startYear
   const orientation = decodeOrientation(params.get('turn'))
   if (orientation !== undefined) restored.orientation = orientation
+  const climate = decodeClimate(params.get('climate'))
+  if (climate !== undefined) restored.climate = climate
+  const snowCoverage = decodeSnowCoverage(params.get('snow'))
+  if (snowCoverage !== undefined) restored.snowCoverage = snowCoverage
   return restored
 }

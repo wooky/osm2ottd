@@ -118,6 +118,8 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       accurateCoastlines: false,
       startYear: 1950,
       orientation: 0,
+      climate: 'temperate',
+      snowCoverage: 40,
     }
     const grid = mapGrid(base)
     report.push(`## ${size} × ${size} (${Math.round((region.km * 1000) / size)} m per tile)`, '')

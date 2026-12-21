@@ -14,6 +14,8 @@ const request = (width: 64 | 128 = 64): GenerateRequest => ({
   accurateCoastlines: false,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
 })
 
 const result: HeightmapResult = {

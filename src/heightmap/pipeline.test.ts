@@ -19,6 +19,8 @@ const request: GenerateRequest = {
   accurateCoastlines: true,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
 }
 const grid = mapGrid(request)
 

@@ -20,6 +20,8 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   accurateCoastlines: false,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
   ...overrides,
 })
 
@@ -65,6 +67,37 @@ describe('encodeSelection', () => {
       snapshot({ bounds: { north: 10, south: -10, east: 550, west: 530 } }),
     )
     expect(params.get('box')).toBe('170,-10,190,10')
+  })
+})
+
+describe('climate and snow coverage', () => {
+  it('leaves out the defaults', () => {
+    const params = encodeSelection(snapshot())
+    for (const p of ['turn', 'climate', 'snow']) expect(params.has(p)).toBe(false)
+  })
+
+  it('round-trips the climate and snow coverage', () => {
+    const params = encodeSelection(snapshot({ climate: 'arctic', snowCoverage: 70 }))
+    expect(params.get('climate')).toBe('arctic')
+    expect(params.get('snow')).toBe('70')
+    const restored = decodeSelection(params)
+    expect([restored.climate, restored.snowCoverage]).toEqual(['arctic', 70])
+  })
+
+  it('ignores unknown climates and coverages that are not 0 to 100 in steps of 10', () => {
+    for (const v of ['arctic2', 'Arctic', '', 'temperate ']) {
+      expect(decodeSelection(new URLSearchParams(`climate=${v}`)).climate).toBeUndefined()
+    }
+    for (const v of ['45', '110', '-10', '40.0', 'x', '']) {
+      expect(decodeSelection(new URLSearchParams(`snow=${v}`)).snowCoverage).toBeUndefined()
+    }
+    expect(decodeSelection(new URLSearchParams('snow=0')).snowCoverage).toBe(0)
+  })
+
+  it('removes its own old parameters', () => {
+    const old = new URLSearchParams('climate=tropic&snow=80&turn=3')
+    const params = encodeSelection(snapshot(), old)
+    for (const p of ['turn', 'climate', 'snow']) expect(params.has(p)).toBe(false)
   })
 })
 

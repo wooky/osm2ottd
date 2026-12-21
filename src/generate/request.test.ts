@@ -11,6 +11,8 @@ const snapshot = (overrides: Partial<SelectionSnapshot> = {}): SelectionSnapshot
   accurateCoastlines: false,
   startYear: 1950,
   orientation: 0,
+  climate: 'temperate',
+  snowCoverage: 40,
   ...overrides,
 })
 
@@ -29,6 +31,8 @@ describe('buildGenerateRequest', () => {
       accurateCoastlines: false,
       startYear: 1950,
       orientation: 0,
+      climate: 'temperate',
+      snowCoverage: 40,
     })
   })
 
