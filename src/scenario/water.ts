@@ -12,7 +12,7 @@ import { tileHash, Salt } from './hash'
 import { ScenarioMap, Slope, TileClass } from './map'
 import { seaAndShore } from './terrain'
 import { setRiver, setSea } from './tiles'
-import { MIN_RIVER_TILES } from './tuning'
+import { LAKE_MAX_CUT, MIN_RIVER_TILES } from './tuning'
 
 export interface WaterInput {
   /** Per tile (map index), non-zero where a lake covers the tile's centre. */
@@ -30,6 +30,11 @@ export interface WaterStats {
   /** Lakes built, counting those that came out as sea. */
   lakes: number
   lakeTiles: number
+  /**
+   * Lakes that lost tiles to land: banks too high above them, or a shore too far below them (a
+   * dam, a pond on a slope), counted whether or not anything was left of them.
+   */
+  lakesTrimmed: number
   /** River lines kept, and those left out for being short. */
   rivers: number
   shortRivers: number
@@ -70,6 +75,7 @@ export function buildWater(map: ScenarioMap, input: WaterInput): WaterStats {
   const stats: WaterStats = {
     lakes: 0,
     lakeTiles: 0,
+    lakesTrimmed: 0,
     rivers: kept.length,
     shortRivers: short,
     riverTiles: 0,
@@ -186,9 +192,17 @@ function tileCorners(map: ScenarioMap, i: number): number[] {
 }
 
 /**
- * Each connected group of lake tiles becomes flat at the lowest height on its shore (the corners
- * it shares with other tiles). The shore and the land around are lowered to it; corners inside
- * the lake are set to it, which raises any where the elevation data dips. A lake at 0 is sea.
+ * Each connected group of lake tiles becomes flat at one level, the one that keeps the most of its
+ * tiles as water (the higher of equals), where at a level:
+ * - a tile with a corner more than `LAKE_MAX_CUT` above it is land: a bank or island the outline
+ *   takes in, which would otherwise be cut deep into the land;
+ * - so is every tile at a shore corner below it, outward until the shore is high enough: a
+ *   reservoir stops short of its dam instead of being cut down to the valley below it, and a pond
+ *   on a slope shrinks or goes.
+ *
+ * In a bowl that is the lowest height on the shore, as before; in a reservoir, about its surface.
+ * The shore and the land around are lowered to the level; corners inside the lake are set to it,
+ * which raises any where the elevation data dips. A lake at 0 is sea.
  */
 function buildLakes(map: ScenarioMap, kind: Uint8Array, stats: WaterStats): void {
   const seen = new Uint8Array(map.size)
@@ -204,23 +218,72 @@ function buildLakes(map: ScenarioMap, kind: Uint8Array, stats: WaterStats): void
         }
       }
     }
-    const inGroup = new Set(group)
-    const shore: number[] = []
-    const inside: number[] = []
-    const corners = new Set<number>()
-    for (const i of group) for (const c of tileCorners(map, i)) corners.add(c)
-    for (const c of corners) {
-      if (tilesAroundCorner(map, c).every((t) => inGroup.has(t))) inside.push(c)
-      else shore.push(c)
+    let low = 255
+    let high = 0
+    for (const i of group) {
+      for (const c of tileCorners(map, i)) {
+        low = Math.min(low, map.height[c])
+        high = Math.max(high, map.height[c])
+      }
     }
-    let level = 255
-    for (const c of shore) level = Math.min(level, map.height[c])
+    let level = low
+    let kept = new Set<number>()
+    for (let l = high; l >= low; l--) {
+      const k = lakeAtLevel(map, group, l)
+      if (k.size > kept.size) [level, kept] = [l, k]
+    }
+    if (kept.size < group.length) {
+      stats.lakesTrimmed++
+      for (const i of group) if (!kept.has(i)) kind[i] = NONE
+      if (!kept.size) continue
+    }
+    const { shore, inside } = lakeCorners(map, [...kept])
     map.lowerCorners(shore, level)
     for (const c of inside) map.height[c] = level
     stats.lakes++
-    stats.lakeTiles += group.length
-    if (level === 0) for (const i of group) kind[i] = LAKE_SEA
+    stats.lakeTiles += kept.size
+    if (level === 0) for (const i of kept) kind[i] = LAKE_SEA
   }
+}
+
+/** The tiles of `group` that stay water if the lake is at `level` (see `buildLakes`). */
+function lakeAtLevel(map: ScenarioMap, group: readonly number[], level: number): Set<number> {
+  const kept = new Set(
+    group.filter((i) => tileCorners(map, i).every((c) => map.height[c] <= level + LAKE_MAX_CUT)),
+  )
+  // Outward from shore corners below the level: each tile at such a corner goes, which makes its
+  // other low corners shore too.
+  const queue: number[] = []
+  for (const i of kept) {
+    for (const c of tileCorners(map, i)) {
+      if (map.height[c] < level && tilesAroundCorner(map, c).some((t) => !kept.has(t))) {
+        queue.push(i)
+        break
+      }
+    }
+  }
+  while (queue.length) {
+    const i = queue.pop()!
+    if (!kept.delete(i)) continue
+    for (const c of tileCorners(map, i)) {
+      if (map.height[c] < level) for (const t of tilesAroundCorner(map, c)) queue.push(t)
+    }
+  }
+  return kept
+}
+
+/** A lake's corners: on its shore (shared with other tiles) and inside it. */
+function lakeCorners(map: ScenarioMap, tiles: readonly number[]) {
+  const inGroup = new Set(tiles)
+  const corners = new Set<number>()
+  for (const i of tiles) for (const c of tileCorners(map, i)) corners.add(c)
+  const shore: number[] = []
+  const inside: number[] = []
+  for (const c of corners) {
+    if (tilesAroundCorner(map, c).every((t) => inGroup.has(t))) inside.push(c)
+    else shore.push(c)
+  }
+  return { shore, inside }
 }
 
 /** The stretches of `path` whose tiles pass `ok`, in order. */

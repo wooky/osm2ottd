@@ -207,9 +207,11 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       const forestTime = performance.now() - tf
       let townTiles = 0
       let houseTiles = 0
+      let townRoads = 0
       for (let i = 0; i < map.size; i++) {
         if (area.town[i]) townTiles++
         if (map.tileClass(i) === TileClass.house) houseTiles++
+        if (area.town[i] && map.tileClass(i) === TileClass.road) townRoads++
       }
       const sum = (f: (h: (typeof houses)[number]) => number) =>
         houses.reduce((a, h) => a + f(h), 0)
@@ -248,11 +250,12 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           `height limit ${heightLimit(map.maxHeight())}; sea ${pct(sea, inner)}, shore ${shore} tiles; ` +
           `${(file.length / 1024).toFixed(0)} KB; ${((performance.now() - t) / 1000).toFixed(1)} s`,
         `  - water: ${counts.areas} areas, ${counts.largeAreas} downloaded, ${counts.lines} river ways; ` +
-          `${water.lakes} lakes (${water.lakeTiles} tiles), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
+          `${water.lakes} lakes (${water.lakeTiles} tiles, ${water.lakesTrimmed} trimmed), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
         `  - towns: ${found.towns.length} (${found.dropped} places dropped, sized from ${found.sizing}); ` +
-          `${townTiles} town tiles, ${houseTiles} house tiles, ${sum((h) => h.houses)} houses, ` +
+          `${townTiles} town tiles (${pct(townRoads, townTiles)} road, ${pct(houseTiles, townTiles)} house), ` +
+          `${sum((h) => h.houses)} houses, ` +
           `population ${sum((h) => h.population)}; ${towns.filter((t) => t.hasChurch).length} churches, ` +
           `${towns.filter((t) => t.hasStadium).length} stadiums; centres moved ${centres.moved}, ` +
           `roads added ${centres.roadsAdded}; largest: ${biggest}; ` +

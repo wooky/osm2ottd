@@ -139,3 +139,8 @@ export function defaultOverpassCache(): OverpassCache | null {
   if (shared === undefined) shared = createIndexedDbCache()
   return shared
 }
+
+/** Replace the default cache (the sample scripts keep theirs on disk). */
+export function setDefaultOverpassCache(cache: OverpassCache | null): void {
+  shared = cache
+}

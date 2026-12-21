@@ -10,6 +10,11 @@ export const NOT_LAKE_WATER = ['river', 'canal', 'lagoon', 'moat'] as const
  * touches a longer river, a lake or a wide river.
  */
 export const MIN_RIVER_TILES = 8
+/**
+ * Lake tiles with a corner more than this above the lake's level are land (banks, islands), so a
+ * lake never cuts deeper into the land around it.
+ */
+export const LAKE_MAX_CUT = 4
 
 /** A one-way road is half of a dual carriageway if its other half is within this many tiles... */
 export const DUAL_CARRIAGEWAY_TILES = 2
@@ -50,7 +55,7 @@ export const STREET_MARGIN = 2
  * Each street class is used from this tile side down, in metres at the box's middle row; main
  * roads are always used (docs/scenario/spec.md, "Town streets").
  */
-export const SECONDARY_STREET_METRES = 150
+export const SECONDARY_STREET_METRES = 160
 export const TERTIARY_STREET_METRES = 100
 export const MINOR_STREET_METRES = 35
 /** Town boxes asked for in one street query. */

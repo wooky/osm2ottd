@@ -95,7 +95,11 @@ Ways and multipolygon relations, with geometry. Streams, ditches and drains are 
 ### Lakes
 
 - **Tiles:** a tile is water if its centre lies inside a lake (even-odd rule over all of an area's member ways, as land use is in the town JSON step). Lakes smaller than a tile disappear, and so do arms narrower than a tile.
-- **Level:** each connected group of lake tiles is flat at one height: the **lowest corner height on its shore** (the corners shared with other tiles), so water never stands above its shore. The shore corners are lowered to it, and the land around them where it would stand more than 1 above; the corners inside the lake are set to it, which raises the odd one where the elevation data dips below.
+- **Level:** each connected group of lake tiles is flat at one height, so water never stands above its shore. Of the heights between the group's lowest and highest corner, it takes the one that keeps the most of its tiles as water (the higher of equals), where at a given level:
+  - a tile with a corner more than 4 levels above it (tuning, `LAKE_MAX_CUT`) is land: a bank or island the outline takes in, which would otherwise be cut deep into the land around;
+  - so is every tile at a shore corner below the level (the corners shared with other tiles), outward until the shore is high enough: a reservoir stops short of its dam instead of being cut down to the valley below it, and a pond on a slope shrinks or goes.
+
+  In a bowl that is the lowest corner height on the shore; in a reservoir, about its surface. The shore corners are lowered to it, and the land around them where it would stand more than 1 above; the corners inside the lake are set to it, which raises the odd one where the elevation data dips below. Phase 12 found the need: with the level at the lowest shore corner, Hong Kong's reservoirs (Shing Mun's outline at full level, with ponds by its dam) were cut up to 24 levels, about 180 m, into the hills at 2048 tiles; now no lake cuts more than 4 levels, keeping 82% of the lake tiles.
 - A lake whose level comes out at 0 (its shore touches the sea or land at 0) is sea, not river water.
 - A wide river area that no river line runs through is a lake.
 
@@ -132,7 +136,7 @@ With Major roads off and towns on, the towns still get their main roads inside t
 
 - **Lines:** each way becomes a 4-connected line of tiles along its course, like a river, cut at the void ring, with the tile of each of its OSM nodes. Each tile gets the road pieces (`ROAD_NW`, `SW`, `SE`, `NE`) towards the tiles before and after it on the line, ORed with those of every other line through it.
 - **Junctions:** two ways join only where they share an OSM node, or where one ends on the other's tile. Roads that only touch, or that cross without a shared node, aren't joined: one goes over the other on a bridge where one fits (see [Bridges and tunnels](#bridges-and-tunnels)); otherwise they are joined after all, since a junction is always playable.
-- **Dual carriageways:** one-way ways (not slip roads) with the same `ref` (or `name`, when there is no `ref`) that join end to start at a node form a carriageway, known by its lowest way id. A one-way line is half of a dual carriageway when most of its tiles (80%, tuning) have, within 2 tiles (tuning), a tile of another carriageway with the same `ref` running the other way. Of the two, the carriageway with the lower id stays and the other is dropped. A road whose end met the dropped half (a shared node, or its end on the dropped half's tiles) is extended along the shortest path, up to 4 tiles (tuning), to the half that stays. Slip roads (`_link`) with an end that then touches no other road are dropped, repeatedly; an end cut off at the map's edge counts as touching.
+- **Dual carriageways:** one-way ways (not slip roads) with the same `ref` (or `name`, when there is no `ref`) that join end to start at a node form a carriageway, known by its lowest way id. A one-way line is half of a dual carriageway when most of its tiles (80%, tuning) have, within 2 tiles (tuning), a tile of another carriageway with the same `ref`, running either way: a motorway with local lanes beside its main ones (common in the Netherlands) has four carriageways, two each way. Of the halves, the carriageway with the lowest id stays and the others are dropped (Phase 12; before, only opposite directions were paired, which kept both carriageways of one direction). A road whose end met the dropped half (a shared node, or its end on the dropped half's tiles) is extended along the shortest path, up to 4 tiles (tuning), to the half that stays. Slip roads (`_link`) with an end that then touches no other road are dropped, repeatedly; an end cut off at the map's edge counts as touching.
 - **Parallel roads:** two roads running side by side on neighbouring tiles without joining look like a two-tile-wide road. Where a road runs straight beside another, along the same axis and without sharing a node with it, for 3 or more tiles (tuning), the less important one (by class, town streets below main roads, then the shorter line, then the higher way id) moves that stretch one tile further out, keeping its two end tiles and stepping out and back at them. Where the tiles further out aren't free (water, another road, the edge), the stretch is dropped instead, and the road joins the other one at both ends of it.
 - **Ownership:** a road tile on a town's tiles belongs to that town (`OWNER_TOWN`, the town's index in m2), so the town treats it as its own when it grows. Roads outside towns belong to nobody (`OWNER_NONE`), with m2 holding the nearest town by Manhattan distance, ties going to the lower town index (OpenTTD doesn't recompute it on load), or no town (`0xFFFF`) when there are none. Roads keep a grass verge outside towns and pavement inside; the game changes verges itself as towns grow.
 
@@ -175,9 +179,11 @@ On a coarse map a tile is bigger than a town's blocks, so only its main streets 
 | Streets | Used when a tile is at most |
 |---|---|
 | Main roads (`primary`, `trunk`, `motorway`, links) | always |
-| `secondary` | 150 m |
+| `secondary` | 160 m |
 | `tertiary` | 100 m |
 | `residential`, `unclassified`, `living_street` | 35 m |
+
+Tuned in Phase 12 on the samples, against OpenTTD's own towns, whose roads are about 30–45% of their tiles. With these limits a town's tiles are 15–21% road at 156 m (secondary roads added, from 5–12% with main roads only), 10–15% at 39 m, 41–45% at 29 m and 22–37% at 15–20 m. Residential streets at 39 m were tried and rejected: a street takes a whole tile however large, so Utrecht's tiles became 60% road and its population fell from 2.3 to 0.8 million.
 
 - Only the parts on the town's own tiles, and up to 2 tiles beyond, are built; each town's streets are downloaded in its area's bounding box, up to 25 towns a request. A tile in the 2-tile margin belongs to the nearest town's area. Main roads between towns are the Major roads feature's; a main road also downloaded by that feature is built whole, not cut at the town's area.
 - Every road in a town's area, street or main road, is the town's (owner town, paved verge).
@@ -328,7 +334,5 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 
 - **Minimal savegame:** the chunk list above comes from reading `saveload/`; the first test files loaded in OpenTTD 15.3 and 16 confirm it or add to it.
 - **Road side:** the file leaves `vehicle.road_side` to the player. Setting it from the region (left in the UK, Japan or Hong Kong) would be a small addition.
-- **Wide rivers that fall:** a step that doesn't fit across the whole width moves upstream, lowering the river and its banks there; whether that digs too deep in valleys like the Inn's, and whether to narrow the river at steps instead.
-- **Street tile sizes:** the 150 / 100 / 35 m limits are guesses from typical street spacing; to be tuned on the sample regions.
 - **Detour costs:** how far from the real route a detour may wander before it looks wrong, even without a hard limit.
 - **Still to confirm in-game:** everything above that comes from reading OpenTTD's source: that the file loads in 15.3 and in 16 without warnings, that towns grow, that road vehicles can use the roads and bridges, and that nothing floods.

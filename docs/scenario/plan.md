@@ -326,11 +326,22 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 **Done when** the samples pass these checks, and the spec's open questions that this phase can answer are answered.
 
+**Status (December 2026):** the tuning is done; the checks in OpenTTD and the timings in Chrome and Firefox are deferred (see Deferred).
+
+- The full sample run: `npm run scenarios` for all four regions at 256, 1024 and 2048 tiles. The Overpass requests now go to four public servers in turn and are cached in the browser (see the heightmap spec's "Overpass servers"); the sample scripts' own cache keeps only answers that passed their checks, after a server's HTML error page (sent with status 200) had been cached and served for every server. With everything cached, the twelve scenarios build in under 2 minutes (2048 tiles: 11–31 s each).
+- The report has each town's road and house share, and how many lakes lost tiles. `.samples/tools/crop.mjs` (not in the repository) crops and colours a preview for a closer look.
+- **Street classes:** `secondary` from 160 m (was 150 m), so 156 m tiles get secondary roads: towns 15–21% road, from 5–12%. Residential streets at 39 m (40 m limit) were tried and rejected (60% road in Utrecht); the 35 m limit stays. See the spec's "Town streets".
+- **Lakes:** a lake's level is the one that keeps the most of its tiles water, with tiles more than `LAKE_MAX_CUT` (4) below their corners, and tiles at a shore below the level, given up to land. Before, Hong Kong's reservoirs were cut up to 24 levels into the hills at 2048 tiles; now no lake cuts more than 4 levels anywhere in the samples. The deepest remaining cuts, 8–9 levels in Cluj and Hong Kong, are river channels.
+- **Dual carriageways:** one-way lines with the same `ref` pair whichever way they run, so a motorway with local lanes beside its main ones keeps one line, not two of one direction. Road tiles change by less than 1%. Long slip roads beside a motorway (the A27 and A28 at Utrecht) stay separate roads, as they are.
+- Left as they were, with nothing in the samples against them: the river length filter (8 tiles), the parallel-road rule, detour costs (detours change the road tiles by under 1%; at most 11 roads per map couldn't be connected), tree counts (2–4 a tile), the dual-carriageway distance and share.
+- Built populations against the town JSON's: within about −30% to +45% where buildings are typed, lower in Hong Kong (high-rise beyond what OpenTTD's temperate houses hold, a quarter to a third of the JSON's population at 1024 and 2048) and where streets take many tiles (2048).
+
 ## Deferred
 
 - **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
 - **The scenario in a browser and in OpenTTD** (Phase 11): generate a scenario for each sample region under `npm run dev` and open it in the Scenario Editor.
-- **The full sample run** (Phase 10): `npm run samples` for every region at 256, 1024 and 2048 with scenarios, stopped while Overpass was busy; what downloaded is cached, so the rerun resumes.
+- **The full sample run** (Phase 10): done in Phase 12 with `npm run scenarios`; `npm run samples` (heightmaps, town files and scenarios with every feature on) still to rerun in full.
+- **Phase 12's checks:** in OpenTTD 15 and 16, on each sample: towns look like the real ones and grow, road vehicles drive between neighbouring towns, rivers and lakes are right and nothing floods, the scenario runs for a few game years without errors. Time and memory in Chrome and Firefox at 1024, 2048 and 4096 tiles.
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.
 - **Climates other than temperate.**
@@ -338,4 +349,4 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 ## Open questions that affect this plan
 
 - **Headless load check:** the Steam build can't run headless from WSL (Phase 3). The official Linux builds can, once the user approves running them; otherwise every load check is done by hand in the game. Deferred for now.
-- **Wide rivers that fall** (spec): Phase 5 builds the simple case first (one level per stretch between straight steps) and leaves the rest to Phase 12.
+- **Wide rivers that fall** (spec): answered in Phase 12: the Inn's valley is cut at most 3 levels at any size, so the simple case stays.

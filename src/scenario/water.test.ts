@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ScenarioMap, Slope, TileClass } from './map'
 import { seaAndShore } from './terrain'
 import { setVoidEdges } from './tiles'
-import { MIN_RIVER_TILES } from './tuning'
+import { LAKE_MAX_CUT, MIN_RIVER_TILES } from './tuning'
 import { buildWater, riverLevels, waterSlope, type WaterInput } from './water'
 
 const SIZE = 64
@@ -92,6 +92,43 @@ describe('lakes', () => {
     expect(map.height[map.index(30, 30)]).toBe(5)
     for (let i = 0; i < map.size; i++)
       if (lake[i]) expect(slopeAt(map, i)).toEqual({ slope: 0, z: 5 })
+  })
+
+  it('stops a reservoir short of its dam instead of cutting it down to the valley', () => {
+    // A flat reservoir at 20 above y = 40, then the valley falls away below the dam to 5. The
+    // lake's outline runs a few tiles past the dam's crest, onto the slope below.
+    const map = terrain((x, y) => (y <= 40 ? 20 : Math.max(5, 20 - (y - 40))))
+    const lake = mask(map, (x, y) => x >= 20 && x <= 40 && y >= 20 && y <= 45)
+    const stats = buildWater(map, input(map, { lake }))
+    // At 20 - LAKE_MAX_CUT = 16 the most tiles stay water: rows down to 43, whose lowest corners
+    // are at 16.
+    expect(LAKE_MAX_CUT).toBe(4)
+    expect(stats).toMatchObject({ lakes: 1, lakesTrimmed: 1, lakeTiles: 21 * 24 })
+    expectValid(map)
+    for (let y = 20; y <= 45; y++) {
+      const i = map.index(30, y)
+      if (y <= 43) expect(slopeAt(map, i)).toEqual({ slope: Slope.flat, z: 16 })
+      else expect(map.tileClass(i)).toBe(TileClass.clear)
+    }
+    // The valley below the dam is untouched.
+    expect(map.height[map.index(30, 50)]).toBe(10)
+  })
+
+  it('leaves the banks its outline takes in as land, never cutting deeper than a few levels', () => {
+    // A basin at 10 for x < 30, then a hillside rising a level a tile up to 25.
+    const height = (x: number) => (x < 30 ? 10 : Math.min(25, 10 + (x - 29)))
+    const map = terrain((x) => height(x))
+    const before = map.height.slice()
+    const lake = mask(map, (x, y) => x >= 15 && x <= 40 && y >= 20 && y <= 30)
+    const stats = buildWater(map, input(map, { lake }))
+    expectValid(map)
+    // Tiles up to x = 32 have every corner within LAKE_MAX_CUT (4) of the level, 10.
+    expect(stats).toMatchObject({ lakes: 1, lakesTrimmed: 1, lakeTiles: 18 * 11 })
+    expect(slopeAt(map, map.index(32, 25))).toEqual({ slope: Slope.flat, z: 10 })
+    expect(map.tileClass(map.index(35, 25))).toBe(TileClass.clear)
+    let deepest = 0
+    for (let i = 0; i < map.size; i++) deepest = Math.max(deepest, before[i] - map.height[i])
+    expect(deepest).toBe(LAKE_MAX_CUT)
   })
 
   it('makes a lake that comes out at 0 sea', () => {

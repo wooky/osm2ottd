@@ -201,8 +201,9 @@ export function planRoads(map: ScenarioMap, input: readonly RoadLine[]): RoadPla
  * The halves of dual carriageways: one-way lines with the same `key`, joined end to start at a
  * node, are one carriageway, named by its lowest way id. A one-way line is a half if most of its
  * tiles (`DUAL_CARRIAGEWAY_SHARE`) have, within `DUAL_CARRIAGEWAY_TILES`, a tile of another
- * carriageway with the same key running the other way. Of two halves, the carriageway with the
- * lower id stays. The dropped half's junctions are moved onto the half that stays.
+ * carriageway with the same key, running either way: a motorway with local lanes beside its main
+ * ones has four carriageways, two each way. Of the halves, the carriageway with the lowest id
+ * stays. The dropped halves' junctions are moved onto the half that stays.
  */
 function dropDualHalves(map: ScenarioMap, lines: RoadLine[], stats: RoadPlanStats): RoadLine[] {
   const candidates = lines.filter((l) => l.oneway && !l.link && l.key)
@@ -238,28 +239,21 @@ function dropDualHalves(map: ScenarioMap, lines: RoadLine[], stats: RoadPlanStat
   }
   const carriageway = (l: RoadLine) => find(l).way
 
-  // Each candidate tile's direction of travel, and which candidates pass it.
+  // Which candidates pass each tile.
   const W = map.sizeX
-  const along = new Map<number, { line: RoadLine; dx: number; dy: number }[]>()
+  const along = new Map<number, { line: RoadLine }[]>()
   for (const l of candidates) {
-    for (let k = 0; k < l.tiles.length; k++) {
-      const a = l.tiles[Math.max(0, k - 1)]
-      const b = l.tiles[Math.min(l.tiles.length - 1, k + 1)]
-      const entry = { line: l, dx: (b % W) - (a % W), dy: Math.floor(b / W) - Math.floor(a / W) }
-      along.set(l.tiles[k], [...(along.get(l.tiles[k]) ?? []), entry])
-    }
+    for (const t of l.tiles) along.set(t, [...(along.get(t) ?? []), { line: l }])
   }
 
   const R = DUAL_CARRIAGEWAY_TILES
   const dropped = new Set<RoadLine>()
-  const partners = new Map<RoadLine, Set<number>>()
   for (const l of candidates) {
     const own = carriageway(l)
     let paired = 0
-    let lowerOpposite = Infinity
+    let lowerOther = Infinity
     for (let k = 0; k < l.tiles.length; k++) {
       const t = l.tiles[k]
-      const here = along.get(t)!.find((e) => e.line === l)!
       const x = t % W
       const y = Math.floor(t / W)
       let found = false
@@ -270,17 +264,15 @@ function dropDualHalves(map: ScenarioMap, lines: RoadLine[], stats: RoadPlanStat
           if (nx < 0 || ny < 0 || nx > map.maxX || ny > map.maxY) continue
           for (const e of along.get(ny * W + nx) ?? []) {
             if (e.line.key !== l.key || carriageway(e.line) === own) continue
-            if (e.dx * here.dx + e.dy * here.dy >= 0) continue
             found = true
-            lowerOpposite = Math.min(lowerOpposite, carriageway(e.line))
+            lowerOther = Math.min(lowerOther, carriageway(e.line))
           }
         }
       }
       if (found) paired++
     }
-    if (paired >= DUAL_CARRIAGEWAY_SHARE * l.tiles.length && lowerOpposite < own) {
+    if (paired >= DUAL_CARRIAGEWAY_SHARE * l.tiles.length && lowerOther < own) {
       dropped.add(l)
-      partners.set(l, new Set([lowerOpposite]))
     }
   }
   if (!dropped.size) return lines

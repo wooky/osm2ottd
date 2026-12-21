@@ -92,8 +92,10 @@ function expectValidHouses(map: ScenarioMap) {
 const tileAt = (col: number, row: number) => cellTile(SIZE, col, row)
 
 describe('street classes', () => {
-  it('uses only main roads on 156 m tiles, secondary and tertiary on 39 m, all on 20 m', () => {
-    expect(streetClasses(156)).toEqual(['motorway', 'trunk', 'primary'])
+  it('uses main roads on 200 m tiles, secondary from 160 m, tertiary from 100 m, all from 35 m', () => {
+    expect(streetClasses(200)).toEqual(['motorway', 'trunk', 'primary'])
+    expect(streetClasses(156)).toEqual(['motorway', 'trunk', 'primary', 'secondary'])
+    expect(streetClasses(60)).toEqual(['motorway', 'trunk', 'primary', 'secondary', 'tertiary'])
     expect(streetClasses(39)).toEqual(['motorway', 'trunk', 'primary', 'secondary', 'tertiary'])
     expect(streetClasses(20)).toEqual([
       'motorway',

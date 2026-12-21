@@ -5,11 +5,12 @@
  * decoder. Not part of the app.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { unzlibSync } from 'fflate'
 import { fromMercator, latToY, lngToX } from '../geo/mercator'
 import { defaultFetchDeps, type FetchDeps } from '../heightmap/fetch'
 import { OVERPASS_ENDPOINTS } from '../heightmap/sources/overpass'
+import { setDefaultOverpassCache, type OverpassCache } from '../heightmap/sources/overpassCache'
 import type { MapSize } from '../state/mapSize'
 
 export interface Region {
@@ -41,24 +42,47 @@ const OVERPASS_MAIN = 'https://overpass-api.de/api/interpreter'
 /** Overpass rejects Node's default User-Agent. */
 const USER_AGENT = 'osm2ottd-samples/0.1 (development tool)'
 
-/** Fetch that answers from the cache, or fetches and stores successful answers. */
+const cacheFile = (url: string, body: string) =>
+  `${CACHE}${createHash('sha1').update(url).update(body).digest('hex')}`
+
+/**
+ * Overpass answers on disk. Kept through the `OverpassCache` interface, which only stores answers
+ * the request has checked, so a server's error page is never kept. Every server gives the same
+ * answer, so entries are keyed by the main server's address, as older entries were.
+ */
+const overpassDiskCache: OverpassCache = {
+  async get(query) {
+    const file = cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString())
+    return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+  },
+  async put(query, text) {
+    mkdirSync(CACHE, { recursive: true })
+    writeFileSync(cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString()), text)
+  },
+  async delete(query) {
+    rmSync(cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString()), {
+      force: true,
+    })
+  },
+}
+setDefaultOverpassCache(overpassDiskCache)
+
+/**
+ * Fetch that answers from the cache, or fetches and stores successful answers. Overpass requests
+ * pass straight through: they are cached by `overpassDiskCache`.
+ */
 export const cachedDeps: FetchDeps = {
   ...defaultFetchDeps,
   fetch: async (input, init) => {
     const url = String(input)
-    // Every Overpass server gives the same answer, so they share entries (under the main server's
-    // address, which the older entries were saved with).
-    const key = createHash('sha1')
-      .update((OVERPASS_ENDPOINTS as readonly string[]).includes(url) ? OVERPASS_MAIN : url)
-      .update(String(init?.body ?? ''))
-      .digest('hex')
-    const file = `${CACHE}${key}`
-    if (existsSync(file)) return new Response(readFileSync(file))
+    const overpass = (OVERPASS_ENDPOINTS as readonly string[]).includes(url)
+    const file = cacheFile(url, String(init?.body ?? ''))
+    if (!overpass && existsSync(file)) return new Response(readFileSync(file))
     const res = await fetch(url, {
       ...init,
       headers: { ...(init?.headers as Record<string, string>), 'User-Agent': USER_AGENT },
     })
-    if (!res.ok) return res
+    if (!res.ok || overpass) return res
     const bytes = new Uint8Array(await res.arrayBuffer())
     mkdirSync(CACHE, { recursive: true })
     writeFileSync(file, bytes)

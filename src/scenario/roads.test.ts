@@ -146,6 +146,20 @@ describe('dual carriageways', () => {
     expect(roadAt(map, 30, 20)).toBe(X | SE)
   })
 
+  it('keeps one of four carriageways: main and local lanes each way', () => {
+    const map = flatMap()
+    const motorway = { oneway: true, key: 'A27', rank: 20 }
+    const ways = [
+      line(path(map, [5, 20], [50, 20]), { ...motorway, way: 101 }), // main, eastbound
+      line(path(map, [5, 21], [50, 21]), { ...motorway, way: 102 }), // local, eastbound
+      line(path(map, [50, 23], [5, 23]), { ...motorway, way: 103 }), // main, westbound
+      line(path(map, [50, 24], [5, 24]), { ...motorway, way: 104 }), // local, westbound
+    ]
+    const { lines, stats } = planRoads(map, ways)
+    expect(stats.dualHalves).toBe(3)
+    expect(lines.map((l) => l.way)).toEqual([101])
+  })
+
   it('keeps both halves of one-way roads with different refs', () => {
     const map = flatMap()
     const a = line(path(map, [5, 20], [50, 20]), { oneway: true, key: 'A1' })
