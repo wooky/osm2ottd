@@ -306,6 +306,14 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 
 **Done when** check, lint and tests pass, and a scenario generated in the browser (`npm run dev`) for each sample region opens in OpenTTD's Scenario Editor.
 
+**Status (December 2026):** done except the check in a browser and in OpenTTD, which is deferred (see Deferred).
+
+- `config/GenerateButton.svelte`: **Generate scenario** is supported and starts a scenario run; it needs no feature.
+- `generate/GeneratePanel.svelte`: `stageLabel` takes the run kind ("Counting downloads…" for a scenario); the scenario's size question (`largeScenarioLabel`, `scenarioDownloads`: each feature's size, largest first) with **Continue**, or the three town choices with their totals when `offersLighterTowns`; the busy note for scenario runs.
+- `generate/ScenarioResult.svelte`: the counts for the features that are on, the ten largest towns with their houses' population, the file with **Download again**, how to open it, the no-towns warning, the places-only and font notes, the attribution.
+- Tests: `GenerateButton.test.ts` (the scenario enabled with every feature off; "coming soon" for an unbuilt output), `GeneratePanel.test.ts` (the scenario stages, the downloads list, progress, both forms of the question, the result, no towns, places only, a failure).
+- The production build bundles the scenario worker (98 KB).
+
 ### 12. Tune and check end to end
 
 - Tune the constants in `tuning.ts` on the sample regions at 256, 1024 and 2048 tiles: the street class limits, the river length filter, the dual-carriageway rule, the parallel-road rule, detour costs, tree counts.
@@ -321,6 +329,7 @@ In `scenario/pipeline.ts`, `protocol.ts` and `worker.ts`:
 ## Deferred
 
 - **Checks in OpenTTD.** Loading generated files in OpenTTD is deferred: Phase 3's headless load check and in-game checks of the test maps, and the "loads in OpenTTD" half of each later phase's **Done when**. Until then a phase is done when its tests pass, and its OpenTTD check is listed here to run later. Waiting so far: Phase 3 (the three test maps, in 15.3 and 16); Phase 4 (the terrain sample scenarios from `npm run scenarios` load and look like their heightmaps); Phase 5 (the samples' lakes and rivers look right: the Dutch rivers and lakes, the Inn valley, nothing floods); Phase 6 (the samples' main roads load, look right on slopes, and road vehicles can drive them); Phase 7 (the samples' bridges and tunnels build without errors, road vehicles cross them, and detours look reasonable); Phase 8 (the samples' towns load with their names, look like their real towns at each map size, and grow in a game); Phase 9 (the samples' forests load and look like their real forests).
+- **The scenario in a browser and in OpenTTD** (Phase 11): generate a scenario for each sample region under `npm run dev` and open it in the Scenario Editor.
 - **The full sample run** (Phase 10): `npm run samples` for every region at 256, 1024 and 2048 with scenarios, stopped while Overpass was busy; what downloaded is cached, so the rerun resumes.
 - **Industries,** once the frontend spec's open question about them is settled.
 - **Road side from the region** (left in the UK, Japan, Hong Kong), from the spec's open questions.

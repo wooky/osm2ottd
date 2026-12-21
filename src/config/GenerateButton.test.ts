@@ -37,7 +37,7 @@ describe('GenerateButton', () => {
     expect(toggle()).not.toHaveAttribute('title')
   })
 
-  it('opens a menu with the three outputs, the unbuilt one disabled', async () => {
+  it('opens a menu with the three outputs', async () => {
     setup(placed())
     expect(screen.queryByRole('menu')).toBeNull()
     expect(toggle()).toHaveAttribute('aria-expanded', 'false')
@@ -48,11 +48,11 @@ describe('GenerateButton', () => {
     expect(items.map((i) => i.querySelector('.label')?.textContent?.trim())).toEqual([
       'Generate heightmap',
       'Generate town JSON',
-      'Generate scenario coming soon',
+      'Generate scenario',
     ])
     expect(item(/^Generate heightmap/)).toBeEnabled()
     expect(item(/^Generate town JSON/)).toBeEnabled()
-    expect(item(/^Generate scenario/)).toBeDisabled()
+    expect(item(/^Generate scenario/)).toBeEnabled()
     expect(item(/^Generate heightmap/)).toHaveFocus()
   })
 
@@ -73,12 +73,22 @@ describe('GenerateButton', () => {
     expect(toggle()).toHaveFocus()
   })
 
-  it('passes the kind of a supported item', async () => {
-    const options = GENERATE_OPTIONS.map((o) => ({ ...o, supported: true }))
-    const onGenerate = setup(placed(), { options })
+  it('starts a scenario, which needs no feature', async () => {
+    const selection = placed()
+    for (const id of ['towns', 'roads', 'water'] as const) selection.toggleFeature(id)
+    const onGenerate = setup(selection)
     await fireEvent.click(toggle())
     await fireEvent.click(item(/^Generate scenario/))
     expect(onGenerate.mock.calls[0][0]).toBe('scenario')
+    expect(onGenerate.mock.calls[0][1].features).toEqual({})
+  })
+
+  it('shows an output not built yet as coming soon', async () => {
+    const options = GENERATE_OPTIONS.map((o) => ({ ...o, supported: o.kind !== 'scenario' }))
+    setup(placed(), { options })
+    await fireEvent.click(toggle())
+    expect(item(/^Generate scenario/)).toBeDisabled()
+    expect(item(/^Generate scenario/)).toHaveTextContent(/coming soon/)
   })
 
   it('moves between enabled items with the arrow keys and closes on Escape', async () => {

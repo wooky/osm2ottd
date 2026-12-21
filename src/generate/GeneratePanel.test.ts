@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
+import type { ScenarioResult } from '../scenario/pipeline'
+import type { ScenarioEstimate } from '../scenario/size'
 import type { TownsResult } from '../towns/pipeline'
 import GeneratePanel, {
   aboutCount,
   largeDownloadLabel,
+  scenarioDownloads,
   largeTownsLabel,
   retryLabel,
   stageLabel,
@@ -314,5 +317,169 @@ describe('GeneratePanel for towns', () => {
     generation.start('towns', townRequest)
     handlers().onError('busy', 'busy')
     expect(await screen.findByText("Couldn't generate the town file")).toBeInTheDocument()
+  })
+})
+
+const scenarioRequest: GenerateRequest = {
+  ...request,
+  map: { width: 1024, height: 1024 },
+  features: { towns: {}, roads: {}, water: {}, forests: {} },
+  startYear: 1930,
+}
+
+function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
+  return {
+    kind: 'scenario',
+    parts: [Uint8Array.of(1)],
+    fileName: 'osm2ottd-1024x1024-52.250_4.500.scn',
+    width: 1024,
+    height: 1024,
+    towns: Array.from({ length: 12 }, (_, i) => ({
+      name: `Town ${i + 1}`,
+      city: i === 0,
+      population: 30_000 - i * 1000,
+      houses: 900 - i * 10,
+    })),
+    sizing: 'buildings',
+    stats: {
+      lakes: 7,
+      rivers: 3,
+      roadTiles: 16_944,
+      bridges: 45,
+      tunnels: 1,
+      detours: 287,
+      unconnected: 5,
+      houses: 84_613,
+      treeTiles: 151_951,
+    },
+    attribution: ['Elevation: test', 'Map data © OpenStreetMap contributors'],
+    ...patch,
+  }
+}
+
+const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstimate => ({
+  towns: null,
+  roadsMegabytes: 12,
+  waterMegabytes: 40,
+  forestsMegabytes: 90,
+  totalMegabytes: 142,
+  ...patch,
+})
+
+describe('GeneratePanel for scenarios', () => {
+  it('labels the scenario stages', () => {
+    expect(stageLabel({ stage: 'count', done: 0, total: 1 }, 'scenario')).toBe(
+      'Counting downloads…',
+    )
+    expect(stageLabel({ stage: 'count', done: 0, total: 1 }, 'towns')).toBe('Counting buildings…')
+    expect(stageLabel({ stage: 'roads', done: 1, total: 4 })).toBe(
+      'Downloading roads: 1 of 4 pieces',
+    )
+    expect(stageLabel({ stage: 'streets', done: 2, total: 2 })).toBe(
+      'Downloading town streets: 2 of 2 pieces',
+    )
+    expect(stageLabel({ stage: 'build', done: 1, total: 5 })).toBe('Building the map…')
+  })
+
+  it('lists each download, the largest first, without the empty ones', () => {
+    expect(scenarioDownloads(scenarioEstimate({ roadsMegabytes: 0.2 }))).toEqual([
+      { label: 'Forests', megabytes: 90 },
+      { label: 'Water', megabytes: 40 },
+    ])
+  })
+
+  it('shows progress with the busy note', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onProgress({ stage: 'water', done: 1, total: 3 })
+    expect(await screen.findByRole('region', { name: 'Scenario generation' })).toBeInTheDocument()
+    expect(screen.getByText('Generating scenario')).toBeInTheDocument()
+    expect(screen.getByText('Downloading water: 1 of 3 pieces')).toBeInTheDocument()
+    expect(screen.getByText(/can take a few minutes/)).toBeInTheDocument()
+  })
+
+  it('asks before a large download, with each feature’s size', async () => {
+    const { generation, run, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onQuestion({ kind: 'scenario', estimate: scenarioEstimate() })
+    expect(await screen.findByText(/needs about 142 MB/)).toBeInTheDocument()
+    expect(screen.getByText('Forests').textContent).toMatch(/about 90 MB/)
+    expect(screen.queryByRole('button', { name: /Places only/ })).toBeNull()
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(run.answer).toHaveBeenCalledWith('continue')
+  })
+
+  it('offers lighter towns when the buildings are most of it', async () => {
+    const { generation, run, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    const towns = {
+      buildingPieces: [],
+      landUsePieces: [],
+      buildings: 8e6,
+      landUseAreas: 100_000,
+      buildingMegabytes: 240,
+      landUseMegabytes: 160,
+    }
+    handlers().onQuestion({
+      kind: 'scenario',
+      estimate: scenarioEstimate({ towns, totalMegabytes: 382 }),
+    })
+    expect(
+      await screen.findByRole('button', { name: /Download everything \(about 382 MB\)/ }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Places only for the towns \(about 142 MB\)/ }),
+    ).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole('button', { name: /Use land use for the towns \(about 302 MB\)/ }),
+    )
+    expect(run.answer).toHaveBeenCalledWith('land-use')
+  })
+
+  it('shows the towns, the counts, the file and how to open it', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onDone(scenarioResult())
+    expect(await screen.findByText('Scenario ready')).toBeInTheDocument()
+    expect(screen.getByText(/1024 × 1024 tiles, starting in 1930/)).toBeInTheDocument()
+    expect(screen.getByText(/12 towns, 84,613 houses/)).toBeInTheDocument()
+    expect(screen.getByText(/16,944 road tiles, 45 bridges,\s+1 tunnel/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/287 roads took a detour; 5 roads couldn't connect/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/7 lakes, 3 rivers/)).toBeInTheDocument()
+    expect(screen.getByText(/151,951 tiles of forest/)).toBeInTheDocument()
+    expect(screen.getByText(/The 10 largest towns/)).toBeInTheDocument()
+    expect(screen.getByText('30,000')).toBeInTheDocument()
+    expect(screen.queryByText('Town 11', { exact: false })).toBeNull()
+    expect(screen.getByText('osm2ottd-1024x1024-52.250_4.500.scn')).toBeInTheDocument()
+    expect(screen.getByText(/Documents\\OpenTTD\\scenario/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Play Scenario/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/no towns/)).toBeNull()
+    expect(screen.getByText('Map data © OpenStreetMap contributors')).toBeInTheDocument()
+  })
+
+  it('says a scenario without towns needs one before playing', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', { ...scenarioRequest, features: { water: {} } })
+    handlers().onDone(scenarioResult({ towns: [], sizing: null }))
+    expect(await screen.findByText(/won't start a game without one/)).toBeInTheDocument()
+    expect(screen.getByText(/turn on/)).toBeInTheDocument()
+    expect(screen.queryByText(/road tiles/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Download again' })).toBeInTheDocument()
+  })
+
+  it('explains towns made from places only', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onDone(scenarioResult({ sizing: 'places' }))
+    expect(await screen.findByText(/a road at its centre with no houses/)).toBeInTheDocument()
+  })
+
+  it('names the scenario when a run fails', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onError('busy', 'busy')
+    expect(await screen.findByText("Couldn't generate the scenario")).toBeInTheDocument()
   })
 })

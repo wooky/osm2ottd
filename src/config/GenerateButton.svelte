@@ -30,8 +30,8 @@
     {
       kind: 'scenario',
       label: 'Generate scenario',
-      description: 'Terrain with towns, roads and the other features',
-      supported: false,
+      description: 'Terrain with towns, roads and the other features, for Play Scenario',
+      supported: true,
     },
   ]
 </script>
@@ -100,7 +100,7 @@
     close(true)
     const request = buildGenerateRequest(selection.snapshot)
     if (onGenerate) onGenerate(kind, request)
-    else if (kind !== 'scenario') generation?.start(kind, request)
+    else generation?.start(kind, request)
   }
 
   function onMenuKey(e: KeyboardEvent) {

@@ -1,12 +1,13 @@
 <script lang="ts" module>
   import type { CoastlineEstimate } from '../heightmap/sources/overpass'
   import type { TownEstimate } from '../towns/sources/overpass'
+  import type { ScenarioEstimate } from '../scenario/size'
   import type { RetryNotice, RunKind, RunProgress } from './generation.svelte'
 
   const pieces = (done: number, total: number) =>
     `${done} of ${total} ${total === 1 ? 'piece' : 'pieces'}`
 
-  export function stageLabel(progress: RunProgress | null): string {
+  export function stageLabel(progress: RunProgress | null, output?: RunKind): string {
     if (!progress) return 'Starting…'
     const { stage, done, total } = progress
     switch (stage) {
@@ -25,7 +26,7 @@
       case 'places':
         return 'Finding towns…'
       case 'count':
-        return 'Counting buildings…'
+        return output === 'scenario' ? 'Counting downloads…' : 'Counting buildings…'
       case 'buildings':
         return `Downloading buildings: ${pieces(done, total)}`
       case 'land-use':
@@ -78,6 +79,25 @@
     )
   }
 
+  /** Each download of a scenario with its size, the largest first, leaving out the empty ones. */
+  export function scenarioDownloads(e: ScenarioEstimate): { label: string; megabytes: number }[] {
+    return [
+      { label: 'Buildings', megabytes: e.towns?.buildingMegabytes ?? 0 },
+      { label: 'Roads', megabytes: e.roadsMegabytes },
+      { label: 'Water', megabytes: e.waterMegabytes },
+      { label: 'Forests', megabytes: e.forestsMegabytes },
+    ]
+      .filter((d) => d.megabytes >= 0.5)
+      .sort((a, b) => b.megabytes - a.megabytes)
+  }
+
+  export function largeScenarioLabel(e: ScenarioEstimate): string {
+    return (
+      `This scenario needs about ${Math.round(e.totalMegabytes)} MB from OpenStreetMap and may ` +
+      'take a long time. Turning features off makes it smaller.'
+    )
+  }
+
   const NAMES: Record<RunKind, string> = {
     heightmap: 'heightmap',
     towns: 'town file',
@@ -89,19 +109,23 @@
   import { heightmapRotation, rotationLabel } from '../state/openttd'
   import { mapDimensions } from '../heightmap/heights'
   import type { Generation } from './generation.svelte'
+  import { offersLighterTowns } from '../scenario/size'
+  import ScenarioResult from './ScenarioResult.svelte'
   import TownsResult from './TownsResult.svelte'
 
   let { generation }: { generation: Generation } = $props()
 
   const view = $derived(generation.state)
+  const LABELS: Record<RunKind, string> = {
+    heightmap: 'Heightmap generation',
+    towns: 'Town file generation',
+    scenario: 'Scenario generation',
+  }
 </script>
 
 {#if view.status !== 'idle'}
   {@const name = NAMES[view.output]}
-  <section
-    class="panel"
-    aria-label={view.output === 'heightmap' ? 'Heightmap generation' : 'Town file generation'}
-  >
+  <section class="panel" aria-label={LABELS[view.output]}>
     {#if view.status === 'running'}
       <h2>Generating {name}</h2>
       {#if view.question?.kind === 'coastline'}
@@ -128,8 +152,43 @@
           </button>
           <button type="button" onclick={() => generation.answer(null)}>Cancel</button>
         </div>
+      {:else if view.question?.kind === 'scenario'}
+        {@const e = view.question.estimate}
+        <p>{largeScenarioLabel(e)}</p>
+        <ul class="downloads">
+          {#each scenarioDownloads(e) as d (d.label)}
+            <li>{d.label}<span>about {Math.round(d.megabytes)} MB</span></li>
+          {/each}
+        </ul>
+        {#if e.towns && offersLighterTowns(e)}
+          <p>Most of it is the buildings, which size the towns. Instead:</p>
+          <div class="choices">
+            <button type="button" onclick={() => generation.answer('buildings')}>
+              Download everything (about {Math.round(e.totalMegabytes)} MB)
+              <small>Towns sized from their buildings, as for smaller areas.</small>
+            </button>
+            <button type="button" onclick={() => generation.answer('land-use')}>
+              Use land use for the towns (about {Math.round(
+                e.totalMegabytes - e.towns.buildingMegabytes + e.towns.landUseMegabytes,
+              )} MB)
+              <small>Towns sized from land-use areas: coarser, with no town centres.</small>
+            </button>
+            <button type="button" onclick={() => generation.answer('places')}>
+              Places only for the towns (about {Math.round(
+                e.totalMegabytes - e.towns.buildingMegabytes,
+              )} MB)
+              <small>Each town a road at its real centre, with no houses yet.</small>
+            </button>
+            <button type="button" onclick={() => generation.answer(null)}>Cancel</button>
+          </div>
+        {:else}
+          <div class="actions">
+            <button type="button" onclick={() => generation.answer('continue')}>Continue</button>
+            <button type="button" onclick={() => generation.answer(null)}>Cancel</button>
+          </div>
+        {/if}
       {:else}
-        <p aria-live="polite">{stageLabel(view.progress)}</p>
+        <p aria-live="polite">{stageLabel(view.progress, view.output)}</p>
         {#if view.progress && view.progress.total > 1}
           <progress value={view.progress.done} max={view.progress.total}></progress>
         {/if}
@@ -137,7 +196,7 @@
           <p class="note" role="status">{retryLabel(view.retry)}</p>
         {:else if view.progress?.stage === 'coastline' || view.progress?.stage === 'coastline-check'}
           <p class="note">The OpenStreetMap coastline server can take a while when it's busy.</p>
-        {:else if view.output === 'towns'}
+        {:else if view.output === 'towns' || view.output === 'scenario'}
           <p class="note">
             The OpenStreetMap server can take a few minutes when it's busy, even for a small area.
           </p>
@@ -156,6 +215,8 @@
           </div>
         {/if}
       {/if}
+    {:else if view.status === 'done' && view.result.kind === 'scenario'}
+      <ScenarioResult {generation} request={view.request} result={view.result} />
     {:else if view.status === 'done' && view.result.kind === 'towns'}
       <TownsResult {generation} request={view.request} result={view.result} />
     {:else if view.status === 'done' && view.result.kind === 'heightmap'}
@@ -267,6 +328,16 @@
   .choices button {
     text-align: left;
     padding: 0.4rem 0.6rem;
+  }
+
+  .downloads {
+    margin: 0.25rem 0;
+    padding-left: 1.25rem;
+  }
+
+  .downloads li span {
+    float: right;
+    font-variant-numeric: tabular-nums;
   }
 
   .choices small {
