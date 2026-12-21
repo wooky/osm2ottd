@@ -3,7 +3,7 @@ import { mapGrid } from '../heightmap/tiles'
 import type { Town } from '../towns/choose'
 import { CENTRE, FLATS, HOUSES } from '../towns/tiles'
 import { cellTile } from './cells'
-import { HOUSE_TYPES } from './houses'
+import { HOUSE_TYPES, houseSetAt } from './houses'
 import { ScenarioMap, TileClass } from './map'
 import { Owner, RoadBits, setRiver, setRoad } from './tiles'
 import {
@@ -278,6 +278,44 @@ describe('buildHouses', () => {
         expect([3, 6, 20, 21, 22, 23, 24]).toContain(map.m8[i] & 0xfff)
       }
     }
+  })
+
+  it('builds sub-arctic houses above the snow line from the above-snow set', () => {
+    // A ramp rising one level every two rows: 9 at row 15, 17 from row 31.
+    const map = terrain((_, y) => 2 + Math.floor(Math.min(y, 31) / 2))
+    const area = townArea(
+      map,
+      grid,
+      land(
+        [town('A', 30, 30)],
+        [
+          [0, 12, 15, 30, 45],
+          [0, 22, 25, 30, 35, CENTRE],
+        ],
+      ),
+    )
+    const line = 13
+    buildHouses(map, area, 1990, (maxZ) => houseSetAt('arctic', maxZ, line))
+    const types = new Map(HOUSE_TYPES.map((h) => [h.id, h]))
+    const maxZ = (i: number) =>
+      Math.max(...map.corners(map.x(i), map.y(i)).map((c) => map.height[c]))
+    let [above, below] = [0, 0]
+    for (let i = 0; i < map.size; i++) {
+      if (map.tileClass(i) !== TileClass.house) continue
+      const id = map.m8[i] & 0xfff
+      const own =
+        types.get(id) ?? [1, 2, 3].map((d) => types.get(id - d)).find((h) => h && h.size !== '1x1')!
+      if (maxZ(i) > line) {
+        expect(own.sets).toContain('arcticAbove')
+        above++
+      } else {
+        expect(own.sets).toContain('arcticBelow')
+        below++
+      }
+    }
+    expect(above).toBeGreaterThan(10)
+    expect(below).toBeGreaterThan(10)
+    expectValidHouses(map)
   })
 
   it('builds from the climate’s own houses', () => {

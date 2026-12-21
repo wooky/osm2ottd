@@ -62,7 +62,7 @@ The snow line is OpenTTD's own for a map it generates, on the scenario's finishe
 3. From the highest possible height (255) down to 1, add up the tiles at that height or above, and keep the height whose total is closest to the goal. A tie keeps the higher height.
 4. The snow line is that height, but at least 2 ("we do not have snow sprites on coastal tiles"), and at most 253, the setting's own limit (`snow_line_height`, `MAX_TILE_HEIGHT − 2`; OpenTTD's generator would store 255 for 0%, which the setting's range doesn't allow).
 
-So 0% gives a snow line of 253 (no snow unless the land reaches height 252), 100% gives 2, and 40% leaves about 40% of the land at or above the line.
+So 0% gives a snow line of 253 (no snow unless the land reaches height 252), 100% gives 2, and 40% leaves about 40% of the land at or above the line. The scan starts at 255 with no tiles, so where the land is all at one height, coverages up to 50% give no snow: none is as close to the goal as all of it, and the tie keeps the higher height.
 
 - **Saved, not recalculated.** `snow_line_height` is in the settings chunk for every savegame version. When a scenario is loaded, in the Scenario Editor or with Play Scenario, OpenTTD first resets every setting to its default and then reads the file's, and nothing recalculates the snow line afterwards (`ResetSettings`, `saveload.cpp`; `settings_sl.cpp`; `openttd.cpp`). A file without it would get the default, 10. The same holds for `landscape`: a file without it loads as temperate.
 - **No variable snow line:** without a NewGRF, `GetSnowLine()` is the setting all year.

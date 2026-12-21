@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { CENTRE, FLATS, HOUSES } from '../towns/tiles'
 import {
-  climateHouseSet,
   DENSITY_ZONE,
   HOUSE_SETS,
   HOUSE_TYPES,
   houseCandidates,
+  houseSetAt,
   MAX_YEAR,
   type HouseSet,
 } from './houses'
@@ -74,11 +74,12 @@ describe('the house table', () => {
     expect(HOUSE_SETS.map(stadiums)).toEqual([[20, 32], [32], [], [32], []])
   })
 
-  it('takes sub-arctic houses from below the snow line until the snow line is known', () => {
-    expect(climateHouseSet('temperate')).toBe('temperate')
-    expect(climateHouseSet('arctic')).toBe('arcticBelow')
-    expect(climateHouseSet('tropic')).toBe('tropic')
-    expect(climateHouseSet('toyland')).toBe('toyland')
+  it('takes sub-arctic houses from above the snow line only where the highest corner is above it', () => {
+    expect(houseSetAt('temperate', 20, 5)).toBe('temperate')
+    expect(houseSetAt('tropic', 20, 5)).toBe('tropic')
+    expect(houseSetAt('toyland', 20, 5)).toBe('toyland')
+    expect(houseSetAt('arctic', 5, 5)).toBe('arcticBelow')
+    expect(houseSetAt('arctic', 6, 5)).toBe('arcticAbove')
   })
 
   it('stands each density for the zone in the spec', () => {

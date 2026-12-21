@@ -26,6 +26,8 @@ export interface TownInput {
 export interface ScenarioOptions {
   startYear: number
   climate: Climate
+  /** The sub-arctic snow line; other climates write OpenTTD's default. */
+  snowLine?: number
   towns: readonly TownInput[]
   /** Seeds the game's random state, so the same request gives the same file. */
   seed: number
@@ -217,7 +219,7 @@ function settingsChunk(map: ScenarioMap, options: ScenarioOptions): Chunk {
     records: [
       {
         'game_creation.landscape': LANDSCAPE[options.climate],
-        'game_creation.snow_line_height': DEFAULT_SNOW_LINE_HEIGHT,
+        'game_creation.snow_line_height': options.snowLine ?? DEFAULT_SNOW_LINE_HEIGHT,
         'game_creation.starting_year': options.startYear,
         'construction.map_height_limit': heightLimit(map.maxHeight()),
         'construction.freeform_edges': true,
@@ -230,6 +232,12 @@ function settingsChunk(map: ScenarioMap, options: ScenarioOptions): Chunk {
 /** `MAX_COMPANIES`, `NUM_TAE`. */
 const MAX_COMPANIES = 15
 const NUM_TAE = 6
+/** `TownAcceptanceEffect`: `TAE_WATER`, `TAE_FOOD`. */
+const TAE_WATER = 4
+const TAE_FOOD = 5
+/** `TOWN_GROWTH_WINTER`, `TOWN_GROWTH_DESERT` (`town.h`): any amount, above the snow line or in the desert. */
+const TOWN_GROWTH_WINTER = 0xfffffffe
+const TOWN_GROWTH_DESERT = 0xffffffff
 const RATING_INITIAL = 500
 /** `SPECSTR_TOWNNAME_START`: the English town name generator, with no NewGRF. */
 const TOWNNAME_ENGLISH = 0x20c0
@@ -316,7 +324,22 @@ export function initialGrowCounter(index: number, growthRate: number): number {
   return counter === 0 ? 0 : Math.floor((counter * (growthRate + 1) + Math.floor(b / 2)) / b)
 }
 
-export function townRecord(town: TownInput, index: number): TableRecord {
+/**
+ * The growth goals `DoCreateTown` sets for a town founded in `climate`, by town effect: food in
+ * winter for sub-arctic, food and water in the desert for sub-tropical.
+ */
+export function townGoals(climate: Climate): number[] {
+  const goal = new Array(NUM_TAE).fill(0)
+  if (climate === 'arctic') goal[TAE_FOOD] = TOWN_GROWTH_WINTER
+  if (climate === 'tropic') goal[TAE_FOOD] = goal[TAE_WATER] = TOWN_GROWTH_DESERT
+  return goal
+}
+
+export function townRecord(
+  town: TownInput,
+  index: number,
+  climate: Climate = 'temperate',
+): TableRecord {
   const growthRate = initialGrowthRate(town.houses, town.city)
   return {
     xy: town.xy,
@@ -329,7 +352,7 @@ export function townRecord(town: TownInput, index: number): TableRecord {
     have_ratings: 0,
     ratings: new Array(MAX_COMPANIES).fill(RATING_INITIAL),
     unwanted: new Array(MAX_COMPANIES).fill(0),
-    goal: new Array(NUM_TAE).fill(0),
+    goal: townGoals(climate),
     text: '',
     time_until_rebuild: 10,
     grow_counter: initialGrowCounter(index, growthRate),
@@ -359,7 +382,12 @@ export function scenarioChunks(map: ScenarioMap, options: ScenarioOptions): Chun
     dateChunk(options),
     viewChunk(map),
     settingsChunk(map, options),
-    { tag: 'CITY', kind: 'table', fields: TOWN_FIELDS, records: options.towns.map(townRecord) },
+    {
+      tag: 'CITY',
+      kind: 'table',
+      fields: TOWN_FIELDS,
+      records: options.towns.map((t, k) => townRecord(t, k, options.climate)),
+    },
     // No records: no GameScript, rather than the player's configured one.
     {
       tag: 'GSDT',

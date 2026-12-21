@@ -7,6 +7,7 @@ import {
   initialGrowthRate,
   scenarioChunks,
   type TownInput,
+  townGoals,
 } from './chunks'
 import { ScenarioMap } from './map'
 import { chunk, readSavegame } from './savegame/reader'
@@ -162,6 +163,28 @@ describe('scenarioChunks', () => {
         'table',
       ).records[0]['game_creation.landscape']
     expect(CLIMATES.map(landscape)).toEqual([0, 1, 2, 3])
+  })
+
+  it('writes the snow line it is given, and the default otherwise', () => {
+    const pats = (options: { climate: Climate; snowLine?: number }) =>
+      chunk(
+        readSavegame(
+          concatParts(
+            writeSavegame(scenarioChunks(map, { startYear: 1950, towns, seed: 42, ...options })),
+          ),
+        ),
+        'PATS',
+        'table',
+      ).records[0]['game_creation.snow_line_height']
+    expect(pats({ climate: 'arctic', snowLine: 7 })).toBe(7)
+    expect(pats({ climate: 'temperate' })).toBe(10)
+  })
+
+  it('sets the growth goals DoCreateTown sets for each climate', () => {
+    expect(townGoals('temperate')).toEqual([0, 0, 0, 0, 0, 0])
+    expect(townGoals('toyland')).toEqual([0, 0, 0, 0, 0, 0])
+    expect(townGoals('arctic')).toEqual([0, 0, 0, 0, 0, 0xfffffffe])
+    expect(townGoals('tropic')).toEqual([0, 0, 0, 0, 0xffffffff, 0xffffffff])
   })
 
   it('writes town records as founding sets them', () => {

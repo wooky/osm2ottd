@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { climateHouseSet, HOUSE_TYPES } from './houses'
+import { HOUSE_TYPES, type HouseSet } from './houses'
 import { TileClass } from './map'
 import type { GenerateRequest } from '../generate/request'
 import { FetchError } from '../heightmap/fetch'
@@ -225,10 +225,57 @@ describe('climate', () => {
     const settings = (parts: Uint8Array[]) => chunk(read(parts), 'PATS', 'table').records[0]
     expect(settings(temperate.parts)['game_creation.landscape']).toBe(0)
     expect(settings(arctic.parts)['game_creation.landscape']).toBe(1)
-    expect(settings(arctic.parts)['game_creation.snow_line_height']).toBe(10)
+    expect(settings(temperate.parts)['game_creation.snow_line_height']).toBe(10)
+    expect(temperate.stats.snowLine).toBeNull()
+    expect(arctic.stats.snowLine).toEqual(expect.any(Number))
+    expect(settings(arctic.parts)['game_creation.snow_line_height']).toBe(arctic.stats.snowLine)
     expect(chunk(read(arctic.parts), 'MAPH', 'riff').data).toEqual(
       chunk(read(temperate.parts), 'MAPH', 'riff').data,
     )
+  })
+
+  it('puts the snow line where the snow coverage asks, with the houses to match', async () => {
+    const ids = (set: HouseSet) =>
+      new Set(HOUSE_TYPES.filter((h) => h.sets.includes(set)).map((h) => h.id))
+    const above = ids('arcticAbove')
+    const below = ids('arcticBelow')
+    const houseIds = (parts: Uint8Array[]) => {
+      const save = read(parts)
+      const type = chunk(save, 'MAPT', 'riff').data
+      const m8 = chunk(save, 'MAP8', 'riff').data
+      const out: number[] = []
+      for (let i = 0; i < type.length; i++) {
+        if (type[i] >> 4 === TileClass.house) out.push(((m8[2 * i] << 8) | m8[2 * i + 1]) & 0xfff)
+      }
+      return out
+    }
+    const none = await generateScenario(
+      { ...everything, climate: 'arctic', snowCoverage: 0 },
+      deps().deps,
+    )
+    expect(none.stats.snowLine).toBe(253)
+    expect(houseIds(none.parts).some((id) => above.has(id))).toBe(false)
+    expect(houseIds(none.parts).some((id) => below.has(id))).toBe(true)
+
+    const all = await generateScenario(
+      { ...everything, climate: 'arctic', snowCoverage: 100 },
+      deps().deps,
+    )
+    expect(all.stats.snowLine).toBe(2)
+    // Every house stands on land at height 1 or more, so its highest corner is above 2 or not.
+    expect(houseIds(all.parts).length).toBeGreaterThan(0)
+  })
+
+  it('gives the towns their climate’s growth goals', async () => {
+    const goals = async (climate: 'temperate' | 'arctic' | 'tropic') =>
+      chunk(
+        read((await generateScenario({ ...everything, climate }, deps().deps)).parts),
+        'CITY',
+        'table',
+      ).records[0].goal
+    expect(await goals('temperate')).toEqual([0, 0, 0, 0, 0, 0])
+    expect(await goals('arctic')).toEqual([0, 0, 0, 0, 0, 0xfffffffe])
+    expect(await goals('tropic')).toEqual([0, 0, 0, 0, 0xffffffff, 0xffffffff])
   })
 
   it('builds towns from the climate’s houses', async () => {
@@ -244,7 +291,13 @@ describe('climate', () => {
         const id = ((m8[2 * i] << 8) | m8[2 * i + 1]) & 0xfff
         // The other tiles of a large house aren't in the table; their base is a few ids back.
         const own = [0, 1, 2, 3].map((d) => sets.get(id - d)).find(Boolean)!
-        expect(own).toContain(climateHouseSet(climate))
+        const allowed: Record<typeof climate, HouseSet[]> = {
+          temperate: ['temperate'],
+          arctic: ['arcticBelow', 'arcticAbove'],
+          tropic: ['tropic'],
+          toyland: ['toyland'],
+        }
+        expect(own.some((s) => allowed[climate].includes(s))).toBe(true)
         houses++
       }
       expect(houses).toBeGreaterThan(0)
@@ -344,6 +397,7 @@ describe('generateScenario', () => {
       unconnected: 0,
       houses: 0,
       treeTiles: 0,
+      snowLine: null,
     })
     expect(r.attribution).toEqual(['Elevation: test'])
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {

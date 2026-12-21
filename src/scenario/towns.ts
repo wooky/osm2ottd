@@ -297,8 +297,9 @@ function northTiles(size: HouseSize, x: number, y: number): [number, number][] {
 
 /**
  * A house on every free town tile (grass or trees, not under a bridge, not steep), chosen among
- * the houses of `set` OpenTTD would build in the zone its density stands for in `startYear`, with equal
- * chances by the tile's hash. A church and a stadium at most once per town; a multi-tile house only
+ * the houses of `set` OpenTTD would build in the zone its density stands for in `startYear`, with
+ * equal chances by the tile's hash. `set` may depend on the tile's highest corner (sub-arctic's
+ * snow line). A church and a stadium at most once per town; a multi-tile house only
  * where all its tiles are free tiles of the same town and density with the same highest corner
  * (`CheckBuildHouseSameZ`). Houses are finished and new.
  */
@@ -306,7 +307,7 @@ export function buildHouses(
   map: ScenarioMap,
   area: TownArea,
   startYear: number,
-  set: HouseSet = 'temperate',
+  set: HouseSet | ((maxZ: number) => HouseSet) = 'temperate',
 ): TownHouses[] {
   const out: TownHouses[] = area.centres.map(() => ({
     houses: 0,
@@ -314,9 +315,13 @@ export function buildHouses(
     hasChurch: false,
     hasStadium: false,
   }))
-  const candidates = new Map<number, HouseType[]>()
-  for (const zone of Object.values(DENSITY_ZONE)) {
-    candidates.set(zone, houseCandidates(zone, startYear, set))
+  const setAt = typeof set === 'function' ? set : () => set
+  const candidates = new Map<string, HouseType[]>()
+  const candidatesFor = (zone: number, houseSet: HouseSet) => {
+    const key = `${houseSet}/${zone}`
+    let list = candidates.get(key)
+    if (!list) candidates.set(key, (list = houseCandidates(zone, startYear, houseSet)))
+    return list
   }
   const maxZ = (x: number, y: number) => Math.max(...map.corners(x, y).map((c) => map.height[c]))
   const free = (x: number, y: number, town: number, density: number) => {
@@ -343,7 +348,9 @@ export function buildHouses(
           ),
         )
       const result = out[town - 1]
-      const pool = [...candidates.get(DENSITY_ZONE[density as 1 | 2 | 3])!]
+      // A multi-tile house only fits where its tiles share this highest corner, so the set
+      // chosen by this tile's highest corner holds for the whole house.
+      const pool = [...candidatesFor(DENSITY_ZONE[density as 1 | 2 | 3], setAt(z))]
       let h = tileHash(i, Salt.houses)
       while (pool.length) {
         const house = pool.splice(h % pool.length, 1)[0]

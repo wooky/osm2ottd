@@ -7,7 +7,9 @@
  * as OpenTTD does); the town survey and one size check for every download; the downloads, each into
  * its collector; the towns and their streets; the build in the spec's order; the write.
  */
-import { climateHouseSet } from './houses'
+import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
+import { houseSetAt } from './houses'
+import { snowLine } from './snowLine'
 import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
@@ -96,6 +98,8 @@ export interface ScenarioStats {
   unconnected: number
   houses: number
   treeTiles: number
+  /** The sub-arctic snow line height, or null in other climates. */
+  snowLine: number | null
 }
 
 export interface ScenarioResult {
@@ -269,7 +273,11 @@ export async function generateScenario(
   })
   progress('build', 2, steps)
   placeTownCentres(map, area)
-  const houses = buildHouses(map, area, request.startYear, climateHouseSet(request.climate))
+  // Nothing after the roads and town centres changes a height.
+  const snow = request.climate === 'arctic' ? snowLine(map, request.snowCoverage) : null
+  const houses = buildHouses(map, area, request.startYear, (maxZ) =>
+    houseSetAt(request.climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
+  )
   progress('build', 3, steps)
   const trees = forests ? plantForests(map, forestIn.mask) : null
   progress('build', 4, steps)
@@ -284,6 +292,7 @@ export async function generateScenario(
     scenarioChunks(map, {
       startYear: request.startYear,
       climate: request.climate,
+      snowLine: snow ?? undefined,
       towns: records,
       seed: requestSeed(request),
     }),
@@ -316,6 +325,7 @@ export async function generateScenario(
       unconnected: net.stats.unconnected,
       houses: houses.reduce((n, h) => n + h.houses, 0),
       treeTiles: trees?.treeTiles ?? 0,
+      snowLine: snow,
     },
     attribution,
   }

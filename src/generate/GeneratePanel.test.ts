@@ -336,6 +336,7 @@ function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
       unconnected: 5,
       houses: 84_613,
       treeTiles: 151_951,
+      snowLine: null,
     },
     attribution: ['Elevation: test', 'Map data © OpenStreetMap contributors'],
     ...patch,

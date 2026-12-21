@@ -22,9 +22,13 @@ import type { HouseSize } from './tiles'
 export const HOUSE_SETS = ['temperate', 'arcticBelow', 'arcticAbove', 'tropic', 'toyland'] as const
 export type HouseSet = (typeof HOUSE_SETS)[number]
 
-/** The set a climate's houses come from, below the snow line for sub-arctic. */
-export function climateHouseSet(climate: Climate): HouseSet {
-  return climate === 'arctic' ? 'arcticBelow' : climate
+/**
+ * The set a house comes from: the climate's own, and in sub-arctic the above-snow set when the
+ * house's highest corner is above the snow line (`maxz > HighestSnowLine()`, `town_cmd.cpp`).
+ */
+export function houseSetAt(climate: Climate, maxZ: number, snowLine: number): HouseSet {
+  if (climate !== 'arctic') return climate
+  return maxZ > snowLine ? 'arcticAbove' : 'arcticBelow'
 }
 
 /** `CalendarTime::MAX_YEAR`. */

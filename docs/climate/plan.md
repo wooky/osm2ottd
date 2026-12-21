@@ -87,7 +87,14 @@ src/
 
 **Done when** the tests pass.
 
-### 4. Snow on the ground
+**Status (December 2026):** done.
+
+- `scenario/snowLine.ts` `snowLine(map, coverage)`: OpenTTD's `CalculateCoverageLine` with no edge term on every tile's height (`TileHeight`, void edges included), clamped to `MIN_SNOW_LINE` 2 and `MAX_SNOW_LINE` 253. As in OpenTTD, a tie keeps the higher height, including the 255 it starts from: a map whose land all sits at one height gets no snow at 50% (the goal is as far from none as from all), only at more.
+- The pipeline computes it for sub-arctic after the roads and town centres, the last steps that change heights, and before the houses; `ScenarioOptions.snowLine` writes it, other climates keep 10; `stats.snowLine` reports it (null outside sub-arctic).
+- `houses.ts` `houseSetAt(climate, maxZ, snowLine)` replaces Phase 2's `climateHouseSet`; `buildHouses` takes a set or a function of the tile's highest corner, and keeps candidates per set and zone. A multi-tile house only fits where its tiles share that corner, so one set holds for the whole house.
+- `chunks.ts` `townGoals(climate)`: `TOWN_GROWTH_WINTER` for food (`TAE_FOOD`, 5) in sub-arctic, `TOWN_GROWTH_DESERT` for food and water (`TAE_WATER`, 4) in sub-tropical, none otherwise; `townRecord` takes the climate.
+- Tests: `snowLine.test.ts` (40% and 30% on a stepped map, 0% and 100%, a tie, a map of sea, the void ring counted); above- and below-snow houses on a ramp; the snow line and goals read back from the file; a pipeline run at 0% (no above-snow houses, line 253) and 100% (line 2), and the goals per climate.
+
 
 - `ground.ts` `writeSnow(map, snowLine)`: the spec's sub-arctic table, after the void edges:
   - clear land: the snow bit (m3 bit 4) and density `min(k, 3)` where `k ≥ 0`;
