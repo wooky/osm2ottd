@@ -49,6 +49,13 @@ src/
 
 **Done when** the tests and `npm run industries` pass.
 
+**Status (December 2026):** done.
+
+- `scenario/industryTypes.ts`: `INDUSTRY_TYPES`, the 37 types in OpenTTD's order (`id` is the `IndustryType`), each with `climates`, `check` (`CHECK_*` in lower case), `behaviours` (the `IndustryBehaviour` names), `produced` (cargo and rate), `accepted` and `layouts` as `[x, y, gfx]` tiles; `WATER_CHECK_GFX` (255, the oil rig's water checks, the only entries with negative offsets); `refusedSlopes(gfx)` for the 175 tile graphics, steep for all but the bank tiles 58, 59, 89 and 90; `climateIndustries`, `industryType(name)`. A mixed cargo type (`MCT_…`) is kept as its labels in order of preference.
+- `scenario/cargo.ts`: `CLIMATE_CARGO` (each climate's 12 slots, `null` for a void slot), `cargoSlot(climate, cargo)` resolving mixed types as `GetActiveCargoLabel` does, `INVALID_CARGO`.
+- `src/dev/industries.sample.ts`, `npm run industries`: parses `build_industry.h` (the specs, the layouts and the tile specs' refused slopes), `cargo_const.h` (`_default_climate_cargo`, with numbered slots looked up in `_default_cargo`) and `cargo_type.h` (the labels), and compares them with the tables: they match. The table was written from the same source with a one-off script in `.samples/tools/`.
+- Tests: the ids and a few names; each climate's count (temperate 12, sub-arctic 11, sub-tropical 13, toyland 11) and a few climates; checks and town behaviours; every layout's tiles distinct and non-negative, with water checks only in the oil rig; a cargo slot for every produced and accepted cargo in each of the type's climates; only the bank tiles accepting slopes; cargo slots and mixed types.
+
 ### 2. Industries in the file
 
 - `tiles.ts`: `setIndustryTile(map, i, id, gfx, water)`: class 8, tropic zone kept, m1 counter 3 and stage 2 (not completed), water class, m2 the id, m3 random bits from the tile's hash, m5 and m6 bit 2 the graphics, the rest 0. `setField(map, i, farm, fieldType, fences)` for Phase 5.
