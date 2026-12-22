@@ -33,6 +33,13 @@ export const REGIONS: Region[] = [
   { id: 'cluj', name: 'Cluj-Napoca (mostly untyped buildings)', lat: 46.77, lon: 23.6, km: 30 },
   { id: 'alps', name: 'Innsbruck (towns in an Alpine valley)', lat: 47.27, lon: 11.4, km: 40 },
   { id: 'hk', name: 'Hong Kong (high-rise)', lat: 22.33, lon: 114.17, km: 30 },
+  {
+    id: 'vegas',
+    name: 'Las Vegas (desert mapped as sand and rock, for sub-tropical)',
+    lat: 36.15,
+    lon: -115.15,
+    km: 40,
+  },
 ]
 export const SIZES: MapSize[] = [256, 1024, 2048]
 

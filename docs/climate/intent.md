@@ -78,6 +78,8 @@ This was the starting point; the [plan](plan.md) has since built all four climat
 
 ## Open questions
 
+All answered by the spec and the plan's Phase 8; kept here as they were asked.
+
 - **Which OSM tags make desert and rainforest.** Candidates for desert: `natural=sand`, `natural=bare_rock`, `natural=scree`, `natural=desert`, `landcover=sand`; for rainforest: forests (`natural=wood`, `landuse=forest`) with `leaf_type=broadleaved` and `leaf_cycle=evergreen`, `wood=rainforest`, and mangroves (`wetland=mangrove`). How much of a tile has to be covered, and whether small patches are dropped at coarse scales, as for forests.
 - **How each climate's houses reach the town step's densities.** The other sets have different populations, sizes and years, and toyland's are quite different; some densities may need the closest the set can do.
 - **Snow on every kind of tile.** Clear and tree tiles have snowy ground in the savegame; houses, roads and other tiles draw snow from their height alone. To confirm from the source which tiles need anything written.

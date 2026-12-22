@@ -178,6 +178,34 @@ src/
 
 **Done when** the report is in this plan and the open questions are answered.
 
+**Status (December 2026):** done. The run in OpenTTD waits with the other checks (see [Deferred](#deferred)).
+
+- `src/dev/scenarios.sample.ts`: `CLIMATES=` (all four by default). The terrain, water, towns and roads are built once per region and size, then each climate builds its houses, zones, trees, snow and desert on a copy, and writes `<size>.scn` (temperate) or `<size>-<climate>.scn`, with a colour preview: water blue, roads red, houses black, forest green (darker in the rainforest, pale on snow), snow white, desert yellow, other land grey by height. Desert and rainforest come from the forests' and the zones' downloads, each area also counted under its source (sand, rock, broadleaved, mixed or untyped forest, wetland).
+- `src/dev/sampleData.ts`: **Las Vegas** (40 km around 36.15° N, 115.15° W), chosen because its sand and rock are mapped around the city (about 3,900 areas in the box; Phoenix had about 2,700).
+- The run: 5 regions × 3 sizes × 4 climates in about 5 minutes from the cache (the zone downloads were new and needed no retry). Every map passes the height and river-slope checks and reads back.
+
+The report (start year 1950, snow coverage 40%):
+
+| Region, size | Snow line | Land at or above it | Desert | Rainforest | Town centres at or above the snow line / in the desert |
+|---|---|---|---|---|---|
+| Utrecht, 256 / 1024 / 2048 | 2 / 2 / 2 | 47% / 46% / 46% | 0.2% (sand drifts) | 17% | 10 / 8 / 14 (of 26) · 0 |
+| Cluj, 256 / 1024 / 2048 | 9 / 32 / 65 | 38% / 40% / 40% | 0% | 16% | 0 · 0 |
+| Innsbruck, 256 / 1024 / 2048 | 12 / 35 / 63 | 43% / 41% / 40% | 12.3% (all rock) | 37% | 0 · 0 |
+| Hong Kong, 256 / 1024 / 2048 | 3 / 8 / 15 | 43% / 41% / 39% | 0.1% | 25% | 1 / 0 / 0 · 0 |
+| Las Vegas, 256 / 1024 / 2048 | 9 / 31 / 62 | 35% / 41% / 39% | 28.7% (74% sand, 26% rock) | 0% | 1 / 2 / 1 · 1 / 0 / 0 |
+
+- **Snow:** the line keeps close to 40% of the land at every size; it is coarsest at 256 (Las Vegas 35%), where few heights share the land. Utrecht is flat (heights 0 to 16), so its line is OpenTTD's lowest, 2, with almost half its land, and most towns on the sand ridges, above it. That is what OpenTTD would do with the same heights.
+- **House population against temperate**, same house tiles: sub-arctic 70–90%, sub-tropical 46–83%, toyland 83–94%. Sub-tropical is lowest where towns are dense (Hong Kong 46–55%, Innsbruck 54–56%), as the spec's table predicts for 1950: the set's large buildings come later. No climate builds a stadium in 1950 except temperate: the only other one (sub-arctic below the snow and sub-tropical) comes in 1958, and toyland has none.
+- **Rainforest sources:** forests without a `leaf_type` are most of it: 89% of the rainforest tiles in Utrecht, 99% in Innsbruck and Hong Kong, 20% in Cluj (where broadleaved forests are 70%). Mangroves and swamps add under 1%.
+- **Desert sources:** Las Vegas's desert is 74% sand and 26% bare rock and scree (Red Rock, Frenchman Mountain); Innsbruck's is all rock, the bare peaks above the forests; Utrecht's the sand drifts of the Veluwe and the Utrechtse Heuvelrug. Undeveloped land in the valley that isn't mapped as sand or rock stays normal.
+
+The open questions, answered on the samples:
+
+- **Bare rock and scree stay desert.** They are a quarter of a real desert's mapping (Las Vegas), and dropping them would lose it. On a sub-tropical Alps they make the bare peaks desert, which in OpenTTD only draws them as sand and decides where industries can go (a water supply needs the desert, farms and plantations can't be in it); nothing the player builds on high peaks is lost.
+- **Every forest that isn't needle-leaved stays rainforest.** `leaf_type` is missing on most forests, so keeping only broad-leaved ones would leave Hong Kong, which is really sub-tropical, with 0.1% rainforest and so almost nowhere for a lumber mill (which needs the rainforest). The cost is that Innsbruck's untagged forests, mostly conifers, become rainforest; the player chose a sub-tropical Alps.
+- **Town centres in the desert are kept.** A town is built-up land, which OSM doesn't map as sand, so centres almost never fall in the desert: once in all the runs (Sunrise Manor in Las Vegas at 256, where a tile is 156 m). Such a town needs food and water past 60 people, as an OpenTTD desert town does.
+- **A sub-tropical region:** Las Vegas, as above.
+
 ## Deferred
 
 - **Checks in OpenTTD,** as for the scenario: each climate's samples load in OpenTTD 16 in the Scenario Editor and with Play Scenario, show the right climate, snow and desert, keep them unchanged after a few game months (the tile loop agrees with what was written), and their towns grow when given food and water.
@@ -187,5 +215,5 @@ src/
 
 ## Open questions that affect this plan
 
-- **The desert and rainforest tags** (spec): settled in Phase 8 on the samples; changing them is a change to `zones.ts` and the query only.
-- **A sub-tropical sample region:** which region best shows mapped desert next to towns and rainforest. To choose in Phase 8.
+- **The desert and rainforest tags** (spec): settled in Phase 8 on the samples, as they were; changing them is a change to `zones.ts` and the query only.
+- **A sub-tropical sample region:** Las Vegas (Phase 8).

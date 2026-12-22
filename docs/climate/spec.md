@@ -197,5 +197,7 @@ OpenTTD then applies them during growth: a sub-arctic town whose centre is at or
 
 ## Open questions
 
-- **The desert and rainforest tags.** Whether bare rock and scree should be desert (they make high mountains desert in a sub-tropical Alps), and whether all non-needle-leaved forests should be rainforest, or only those in regions that are really tropical. To be judged on the samples.
-- **Desert-zone towns and water.** A sub-tropical town whose centre is in the desert stops growing past 60 people until it gets water and food. With desert from the map, a town on sand (a desert oasis town, or a coastal resort on mapped dunes) is such a town. Whether that is what the player wants, or whether town centres should be kept out of the desert zone, is to be seen on the samples.
+Both were settled on the samples (plan, Phase 8):
+
+- **The desert and rainforest tags** stay as in [Sources](#sources). Bare rock and scree are a quarter of Las Vegas's mapped desert, and on a sub-tropical Alps they only make the bare peaks desert. Most forests have no `leaf_type`, so only broad-leaved ones as rainforest would leave Hong Kong almost none.
+- **Desert-zone towns** are kept as they fall. Built-up land is rarely mapped as sand, so a town centre landed in the desert once in all the sample runs; such a town needs food and water past 60 people, as OpenTTD's own desert towns do.

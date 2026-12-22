@@ -1,14 +1,16 @@
 /// <reference types="node" />
 /**
  * Sample scenarios (docs/scenario/plan.md, from Phase 4). Not part of the app or of `npm test`:
- * run with `npm run scenarios` (optionally `SAMPLES=nl,alps` and `SIZES=256,1024`).
+ * run with `npm run scenarios` (optionally `SAMPLES=nl,alps`, `SIZES=256,1024` and
+ * `CLIMATES=temperate,arctic`, all four by default).
  *
  * For each sample region and map size it runs the heightmap pipeline from Node, as the scenario
  * does (counter clockwise, as OpenTTD imports it), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
  * (heights, sea and shore), lakes and rivers, towns with their streets and houses, main roads,
- * forests, and the void edges. Downloads are cached in
- * `.samples/cache/`.
+ * forests, and the void edges, once for each climate (`<size>-<climate>.scn`, nothing added
+ * for temperate), with each climate's snow, desert, rainforest, houses and trees. Downloads are
+ * cached in `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -18,7 +20,6 @@ import { createOverpassSource } from '../heightmap/sources/overpass'
 import { createTerrariumSource } from '../heightmap/sources/terrarium'
 import { heightLimit, scenarioChunks } from '../scenario/chunks'
 import { ScenarioMap, TileClass } from '../scenario/map'
-import { encodeGreyscalePng } from '../heightmap/png'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
 import { createScenarioSource, scenarioPieces } from '../scenario/sources/overpass'
@@ -42,6 +43,15 @@ import { findTowns } from '../towns/pipeline'
 import { createTownSource } from '../towns/sources/overpass'
 import { WaterCollector } from '../scenario/waterInput'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
+import type { OverpassAreaElement } from '../geo/raster'
+import { DEFAULT_SNOW_LINE_HEIGHT } from '../scenario/climate'
+import { writeDesert, writeSnow } from '../scenario/ground'
+import { houseSetAt } from '../scenario/houses'
+import { snowLine } from '../scenario/snowLine'
+import { TropicZone, tropicZone, writeZones, ZoneCollector } from '../scenario/zones'
+import { isForest } from '../scenario/forests'
+import { CLIMATE_LABELS, CLIMATES, isClimate, type Climate } from '../state/climate'
+import { zlibSync } from 'fflate'
 import { unproject } from '../geo/mercator'
 import type { MapSize } from '../state/mapSize'
 import { cachedDeps, decodePng, REGIONS, regionBounds, ROOT, SIZES } from './sampleData'
@@ -64,35 +74,122 @@ async function retry<T>(what: string, run: () => Promise<T>): Promise<T> {
   }
 }
 /**
- * A greyscale picture of the map, north up as on the world map (pixel (c, r) is tile
- * (W − 1 − c, r)): water dark, roads white, land shaded by height.
+ * A picture of the map, north up as on the world map (pixel (c, r) is tile (W − 1 − c, r)): water
+ * blue, roads red, houses black, forest green (darker in the rainforest), snow white, desert
+ * yellow, other land grey by height.
  */
 function preview(map: ScenarioMap): Uint8Array {
   const top = Math.max(1, map.maxHeight())
-  const pixels = new Uint8Array(map.size)
+  const rgb = new Uint8Array(map.size * 3)
   for (let r = 0; r < map.sizeY; r++) {
     for (let c = 0; c < map.sizeX; c++) {
       const i = map.index(map.sizeX - 1 - c, r)
       const cls = map.tileClass(i)
-      pixels[r * map.sizeX + c] =
+      const grey = 90 + Math.round((map.height[i] / top) * 110)
+      const treeGround = (map.m2[i] >> 6) & 7
+      const colour =
         cls === TileClass.water
-          ? 30
+          ? [40, 60, 110]
           : cls === TileClass.road || cls === TileClass.tunnelBridge
-            ? 255
+            ? [200, 40, 40]
             : cls === TileClass.house
-              ? 0
+              ? [0, 0, 0]
               : cls === TileClass.trees
-                ? 60
-                : 90 + Math.round((map.height[i] / top) * 110)
+                ? treeGround === 2 || treeGround === 4
+                  ? [170, 200, 170]
+                  : tropicZone(map, i) === TropicZone.rainforest
+                    ? [20, 70, 30]
+                    : [50, 110, 50]
+                : cls === TileClass.clear && map.m3[i] & 0x10
+                  ? [245, 245, 255]
+                  : cls === TileClass.clear && ((map.m5[i] >> 2) & 7) === 5
+                    ? [230, 200, 110]
+                    : [grey, grey, grey]
+      rgb.set(colour, (r * map.sizeX + c) * 3)
     }
   }
-  return encodeGreyscalePng(pixels, map.sizeX, map.sizeY)
+  return encodeRgbPng(rgb, map.sizeX, map.sizeY)
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+  return c >>> 0
+})
+
+/** An 8-bit RGB PNG, unfiltered: only for the previews. */
+function encodeRgbPng(rgb: Uint8Array, width: number, height: number): Uint8Array {
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length)
+    const view = new DataView(out.buffer)
+    view.setUint32(0, data.length)
+    for (let k = 0; k < 4; k++) out[4 + k] = type.charCodeAt(k)
+    out.set(data, 8)
+    let crc = 0xffffffff
+    for (let k = 4; k < 8 + data.length; k++) crc = CRC_TABLE[(crc ^ out[k]) & 0xff] ^ (crc >>> 8)
+    view.setUint32(8 + data.length, (crc ^ 0xffffffff) >>> 0)
+    return out
+  }
+  const ihdr = new Uint8Array(13)
+  new DataView(ihdr.buffer).setUint32(0, width)
+  new DataView(ihdr.buffer).setUint32(4, height)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 2 // RGB
+  const raw = new Uint8Array(height * (width * 3 + 1))
+  for (let y = 0; y < height; y++) {
+    raw.set(rgb.subarray(y * width * 3, (y + 1) * width * 3), y * (width * 3 + 1) + 1)
+  }
+  const parts = [
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlibSync(raw)),
+    chunk('IEND', new Uint8Array(0)),
+  ]
+  return concatParts(parts)
+}
+
+/** OpenTTD's default snow coverage, which the samples use. */
+const SNOW_COVERAGE = 40
+
+/** Where a tropic zone comes from, for the report. */
+const ZONE_SOURCES = [
+  'sand',
+  'rock',
+  'broadleaved forest',
+  'mixed forest',
+  'untyped forest',
+  'wetland',
+] as const
+type ZoneSource = (typeof ZONE_SOURCES)[number]
+
+function zoneSource(tags: Record<string, string> | undefined): ZoneSource | undefined {
+  if (!tags) return undefined
+  if (isForest(tags)) {
+    if (tags.leaf_type === 'broadleaved') return 'broadleaved forest'
+    if (tags.leaf_type === 'mixed') return 'mixed forest'
+    if (tags.leaf_type === undefined) return 'untyped forest'
+    return undefined // needle-leaved and others stay normal
+  }
+  if (tags.wetland === 'mangrove' || tags.wetland === 'swamp') return 'wetland'
+  if (tags.natural === 'bare_rock' || tags.natural === 'scree') return 'rock'
+  if (tags.landcover === 'bare_ground') return 'rock'
+  if (['desert', 'sand', 'dune'].includes(tags.natural) || tags.landcover === 'sand') return 'sand'
+  return undefined
+}
+
+function cloneMap(map: ScenarioMap): ScenarioMap {
+  const copy = new ScenarioMap(map.sizeX, map.sizeY)
+  for (const k of ['type', 'height', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8'] as const) {
+    copy[k].set(map[k])
+  }
+  return copy
 }
 
 const pct = (n: number, total: number) => `${((100 * n) / Math.max(1, total)).toFixed(1)}%`
 
 it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
   const ids = process.env.SAMPLES?.split(',')
+  const climates: Climate[] = process.env.CLIMATES?.split(',').filter(isClimate) ?? [...CLIMATES]
   const sizes = (process.env.SIZES?.split(',').map(Number) as MapSize[] | undefined) ?? SIZES
   const report: string[] = ['# Sample scenarios', '']
   for (const region of REGIONS.filter((r) => !ids || ids.includes(r.id))) {
@@ -112,7 +209,6 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         climate: 'temperate',
         snowCoverage: 40,
       }
-      const t = performance.now()
       const hm = await generateHeightmap(request, {
         elevation: createTerrariumSource({
           deps: cachedDeps,
@@ -192,55 +288,41 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       const placed = net.stats
       const roadTime = performance.now() - tr
 
-      const th = performance.now()
       const centres = placeTownCentres(map, area)
-      const houses = buildHouses(map, area, 1950)
-      const towns = townInputs(found.towns, area, houses)
-      const houseTime = performance.now() - th
+      // Nothing after the roads and town centres changes a height, so every climate starts from
+      // this map.
+      const base = cloneMap(map)
 
       const tf = performance.now()
       const forests = new ForestCollector(grid)
+      const zones = new ZoneCollector(grid)
+      const zoneSources = new Map(ZONE_SOURCES.map((k) => [k, new ZoneCollector(grid)]))
+      const addZones = (a: readonly OverpassAreaElement[]) => {
+        zones.addAreas(a)
+        for (const e of a) {
+          const source = zoneSource(e.tags)
+          if (source) zoneSources.get(source)!.addAreas([e])
+        }
+      }
       await retry('forests', () =>
-        createScenarioSource({ deps: cachedDeps }).fetchForests(scenarioPieces(grid), (a) =>
-          forests.addAreas(a),
-        ),
+        createScenarioSource({ deps: cachedDeps }).fetchForests(scenarioPieces(grid), (a) => {
+          forests.addAreas(a)
+          if (climates.includes('tropic')) addZones(a)
+        }),
       )
-      const planted = plantForests(map, forests.mask)
+      if (climates.includes('tropic')) {
+        await retry('zones', () =>
+          createScenarioSource({ deps: cachedDeps }).fetchZones(scenarioPieces(grid), addZones),
+        )
+      }
       const forestTime = performance.now() - tf
+
       let townTiles = 0
-      let houseTiles = 0
       let townRoads = 0
       for (let i = 0; i < map.size; i++) {
         if (area.town[i]) townTiles++
-        if (map.tileClass(i) === TileClass.house) houseTiles++
         if (area.town[i] && map.tileClass(i) === TileClass.road) townRoads++
       }
-      const sum = (f: (h: (typeof houses)[number]) => number) =>
-        houses.reduce((a, h) => a + f(h), 0)
-      const biggest = found.towns
-        .map((t, k) => ({ name: t.name, target: t.population, built: houses[k].population }))
-        .sort((a, b) => b.built - a.built)
-        .slice(0, 5)
-        .map((t) => `${t.name} ${t.built} (JSON ${t.target})`)
-        .join(', ')
-      setVoidEdges(map)
-      expect(map.heightsValid()).toBe(true)
-      for (let i = 0; i < map.size; i++) {
-        if (map.tileClass(i) === TileClass.water && map.m1[i] >> 5 === 2) {
-          expect(waterSlope(map.slope(i % map.sizeX, Math.floor(i / map.sizeX)).slope)).toBe(true)
-        }
-      }
-
-      const file = concatParts(
-        writeSavegame(
-          scenarioChunks(map, { startYear: 1950, climate: 'temperate', towns, seed: 1 }),
-        ),
-      )
-      readSavegame(file)
-      const name = `${size}.scn`
-      writeFileSync(`${out}${name}`, file)
-      writeFileSync(`${out}${size}-preview.png`, preview(map))
-
       let sea = 0
       let shore = 0
       for (let i = 0; i < map.size; i++) {
@@ -250,24 +332,18 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       }
       const inner = (map.sizeX - 2) * (map.sizeY - 2)
       report.push(
-        `- ${name}: highest peak ${hm.highestPeak}, highest height ${map.maxHeight()}, ` +
-          `height limit ${heightLimit(map.maxHeight())}; sea ${pct(sea, inner)}, shore ${shore} tiles; ` +
-          `${(file.length / 1024).toFixed(0)} KB; ${((performance.now() - t) / 1000).toFixed(1)} s`,
+        `- ${size}: highest peak ${hm.highestPeak}, highest height ${map.maxHeight()}, ` +
+          `height limit ${heightLimit(map.maxHeight())}; sea ${pct(sea, inner)}, shore ${shore} tiles`,
         `  - water: ${counts.areas} areas, ${counts.largeAreas} downloaded, ${counts.lines} river ways; ` +
           `${water.lakes} lakes (${water.lakeTiles} tiles, ${water.lakesTrimmed} trimmed), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,
         `  - towns: ${found.towns.length} (${found.dropped} places dropped, sized from ${found.sizing}); ` +
-          `${townTiles} town tiles (${pct(townRoads, townTiles)} road, ${pct(houseTiles, townTiles)} house), ` +
-          `${sum((h) => h.houses)} houses, ` +
-          `population ${sum((h) => h.population)}; ${towns.filter((t) => t.hasChurch).length} churches, ` +
-          `${towns.filter((t) => t.hasStadium).length} stadiums; centres moved ${centres.moved}, ` +
-          `roads added ${centres.roadsAdded}; largest: ${biggest}; ` +
-          `${(townTime / 1000).toFixed(1)} s + houses ${(houseTime / 1000).toFixed(1)} s`,
+          `${townTiles} town tiles (${pct(townRoads, townTiles)} road); centres moved ${centres.moved}, ` +
+          `roads added ${centres.roadsAdded}; ${(townTime / 1000).toFixed(1)} s`,
         `  - streets: ${metres.toFixed(0)} m tiles, classes ${classes.join(', ')}; ${boxes.length} town boxes, ` +
           `${roads.size - mainWays} more ways`,
-        `  - forests: ${forests.size} areas; ${planted.treeTiles} tree tiles (${pct(planted.treeTiles, inner)}), ` +
-          `${planted.taken} forest tiles already taken; ${(forestTime / 1000).toFixed(1)} s`,
+        `  - forests: ${forests.size} areas; ${(forestTime / 1000).toFixed(1)} s with the zones`,
         `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
           `${crossings} crossings without a junction (${placed.roadBridges} bridged, ${placed.joinedCrossings} joined), ` +
           `${placed.bridges} bridges, ${placed.tunnels} tunnels, ${placed.detours} detours (${placed.detourTiles} net tiles), ${placed.endsCut} ends cut, ` +
@@ -277,6 +353,106 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           `parallel stretches moved ${plan.stats.parallelMoved} and dropped ${plan.stats.parallelDropped}; ` +
           `${(roadTime / 1000).toFixed(1)} s`,
       )
+
+      let temperatePopulation: number | null = null
+      for (const climate of climates) {
+        const tc = performance.now()
+        const m = cloneMap(base)
+        const snow = climate === 'arctic' ? snowLine(m, SNOW_COVERAGE) : null
+        const houses = buildHouses(m, area, 1950, (maxZ) =>
+          houseSetAt(climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
+        )
+        const towns = townInputs(found.towns, area, houses)
+        const zoneStats = climate === 'tropic' ? writeZones(m, zones.mask) : null
+        const planted = plantForests(m, forests.mask, climate)
+        setVoidEdges(m)
+        const snowy = snow === null ? null : writeSnow(m, snow)
+        const desert = climate === 'tropic' ? writeDesert(m) : null
+        expect(m.heightsValid()).toBe(true)
+        for (let i = 0; i < m.size; i++) {
+          if (m.tileClass(i) === TileClass.water && m.m1[i] >> 5 === 2) {
+            expect(waterSlope(m.slope(i % m.sizeX, Math.floor(i / m.sizeX)).slope)).toBe(true)
+          }
+        }
+        const file = concatParts(
+          writeSavegame(
+            scenarioChunks(m, {
+              startYear: 1950,
+              climate,
+              snowLine: snow ?? undefined,
+              towns,
+              seed: 1,
+            }),
+          ),
+        )
+        readSavegame(file)
+        const suffix = climate === 'temperate' ? '' : `-${climate}`
+        writeFileSync(`${out}${size}${suffix}.scn`, file)
+        writeFileSync(`${out}${size}${suffix}-preview.png`, preview(m))
+
+        let houseTiles = 0
+        for (let i = 0; i < m.size; i++) if (m.tileClass(i) === TileClass.house) houseTiles++
+        const sum = (f: (h: (typeof houses)[number]) => number) =>
+          houses.reduce((a, h) => a + f(h), 0)
+        const population = sum((h) => h.population)
+        if (climate === 'temperate') temperatePopulation = population
+        const biggest = found.towns
+          .map((t, k) => ({ name: t.name, target: t.population, built: houses[k].population }))
+          .sort((a, b) => b.built - a.built)
+          .slice(0, 5)
+          .map((t) => `${t.name} ${t.built} (JSON ${t.target})`)
+          .join(', ')
+        /** How many towns match, with up to eight names and their populations. */
+        const townsWhere = (match: (k: number) => boolean) => {
+          const ks = found.towns.map((_, k) => k).filter(match)
+          const names = ks.slice(0, 8).map((k) => `${found.towns[k].name} ${houses[k].population}`)
+          return ks.length ? `${ks.length} (${names.join(', ')}${ks.length > 8 ? ', …' : ''})` : '0'
+        }
+        const vsTemperate =
+          temperatePopulation && climate !== 'temperate'
+            ? ` (${pct(population, temperatePopulation)} of temperate)`
+            : ''
+        const lines = [
+          `  - ${CLIMATE_LABELS[climate]}: ${sum((h) => h.houses)} houses on ${pct(houseTiles, townTiles)} of town tiles, ` +
+            `population ${population}${vsTemperate}; ${towns.filter((t) => t.hasChurch).length} churches, ` +
+            `${towns.filter((t) => t.hasStadium).length} stadiums; ${planted.treeTiles} tree tiles ` +
+            `(${pct(planted.treeTiles, inner)}, ${planted.taken} taken, ${planted.desert} in the desert); ` +
+            `largest: ${biggest}; ${(file.length / 1024).toFixed(0)} KB; ${((performance.now() - tc) / 1000).toFixed(1)} s`,
+        ]
+        if (snow !== null && snowy) {
+          let land = 0
+          let above = 0
+          for (let i = 0; i < m.size; i++) {
+            if (m.height[i] === 0) continue
+            land++
+            if (m.height[i] >= snow) above++
+          }
+          const cold = townsWhere((k) => m.height[towns[k].xy] >= snow)
+          lines.push(
+            `    - snow line ${snow} from ${SNOW_COVERAGE}% coverage: ${pct(above, land)} of land at or above it; ` +
+              `${snowy.snowyGround} snowy ground tiles, ${snowy.snowyRoads} snowy roads; ` +
+              `town centres at or above the snow line: ${cold}`,
+          )
+        }
+        if (zoneStats && desert) {
+          const bySource = ZONE_SOURCES.map((k) => {
+            const mask = zoneSources.get(k)!.mask
+            let n = 0
+            for (let i = 0; i < m.size; i++) if (mask[i]) n++
+            return `${k} ${n}`
+          }).join(', ')
+          const dry = townsWhere((k) => tropicZone(m, towns[k].xy) === TropicZone.desert)
+          lines.push(
+            `    - desert ${zoneStats.desertTiles} tiles (${pct(zoneStats.desertTiles, inner)}; ` +
+              `${desert.desertGround} desert ground, ${desert.desertRoads} desert roads), ` +
+              `rainforest ${zoneStats.rainforestTiles} tiles (${pct(zoneStats.rainforestTiles, inner)}); ` +
+              `tiles under each source: ${bySource}; ` +
+              `town centres in the desert: ${dry}`,
+          )
+        }
+        report.push(...lines)
+        console.log(`${region.id} ${size} ${climate} done`)
+      }
       console.log(`${region.id} ${size} done`)
     }
     report.push('')
