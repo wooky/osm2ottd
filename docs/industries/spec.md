@@ -29,7 +29,8 @@ Where the intent left the details open, this spec takes these, to be checked on 
 - **Farms** are about **32 tiles** apart, the distance at which neighbouring farms' fields (which OpenTTD plants up to 16 tiles from the farm) don't overlap, and the real farmland around each farm becomes its fields.
 - **Town industries:** every town that meets the type's rule gets one, as close to its centre as it fits.
 - **Priority:** water, roads, bridges and town centres keep their tiles; an industry takes its tiles before the houses and forests, which give way to it.
-- **Placement rules:** OpenTTD's rules for the climate (desert, rainforest, snow line, sea, town) apply; its spacing rules (one industry of a type per town, 14 tiles from a conflicting type) and its map-edge rule for refineries and oil rigs don't, as in the Scenario Editor, which a loaded file isn't held to either.
+- **Placement rules:** OpenTTD's rules for the climate (desert, rainforest, snow line, sea, town) apply; its map-edge rule for refineries and oil rigs and its one-industry-of-a-type-per-town rule don't, as in the Scenario Editor, which a loaded file isn't held to either.
+- **Spacing:** two industries of the same type from sites stand at least **14 tiles** apart on either axis, middle to middle (OpenTTD's own distance for industries "too close"). Real sites cluster: an industrial estate of ten works would otherwise be a row of ten factories. Sites are placed largest first, so of a cluster the largest site keeps its industry and the others are left out as "too close". Different types may stand closer; farms keep their own grid, and town industries their towns.
 
 ## Output
 
@@ -77,7 +78,8 @@ Sites are placed largest first (by area, then OSM id, so the result is the same 
    - the type's climate rule holds on the layout's first tile, as `CheckNewIndustry_*` checks it: a sub-arctic forest at least 2 above the snow line, a sub-arctic farm more than 2 below it; a water supply in the desert zone, plantations and the sub-tropical farm and factory outside it; a lumber mill in the rainforest zone;
    - the land can be levelled (below).
 3. **Levelled:** OpenTTD stands every base industry tile on flat land (only bank tiles may slope), and when it builds one it levels a platform with a one-tile margin round it to the height of the first tile's north corner (`CheckIfCanLevelIndustryPlatform`, `construction.industry_platform` 1). The scenario does the same: every corner of the layout's tiles and of the margin goes to that height. The position is refused if a corner that would change touches a tile other than clear land or trees, or would change by more than 1 at the margin's outer edge; the next position is tried.
-4. **Dropped:** a site with no position that fits is dropped and counted as "no room".
+4. **Spacing:** a site whose centre is within 14 tiles of an industry of its type already placed is dropped as "too close"; otherwise only positions whose middle is at least 14 tiles from every such industry are tried.
+5. **Dropped:** a site with no position that fits is dropped and counted as "no room".
 
 A site's tiles that the industry doesn't use stay as they are: grass, or trees if the Forests feature plants them.
 
@@ -164,7 +166,7 @@ The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gain
 
 - **Scenario settings → Features:** an **Industries** checkbox, off by default, with the hint "Real mines, power stations, factories, farms and other industries that the climate has. Others are left out." When Cities and towns is off, the hint says industries need towns.
 - **Progress:** "Downloading industries: n of m pieces".
-- **Result panel:** the number of industries, the most common types ("12 farms, 4 coal mines, 2 power stations, …"), and the sites left out and why: "17 sites left out: 11 with no industry in this climate, 4 where the climate doesn't allow them, 2 with no room." With no town, "No industries: OpenTTD needs a town first."
+- **Result panel:** the number of industries, the most common types ("12 farms, 4 coal mines, 2 power stations, …"), and the sites left out and why: "17 sites left out: 11 with no industry in this climate, 4 where the climate doesn't allow them, 2 with no room." Sites left out for spacing read "n too close to another of the same type". With no town, "No industries: OpenTTD needs a town first."
 - **Import instructions** as now: the player opens the file in the Scenario Editor, where **Fund new industry** adds more, one at a time or at random.
 
 ## Out of scope

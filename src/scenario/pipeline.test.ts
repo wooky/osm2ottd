@@ -467,7 +467,7 @@ describe('generateScenario', () => {
       desertTiles: 0,
       rainforestTiles: 0,
       industries: {},
-      sitesDropped: { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 },
+      sitesDropped: { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 },
       fieldTiles: 0,
     })
     expect(r.attribution).toEqual(['Elevation: test'])
@@ -579,7 +579,13 @@ describe('generateScenario', () => {
       expect(progress.map((p) => p.stage)).toContain('industries')
       // The forest area is a forest site too.
       expect(r.stats.industries).toEqual({ coal_mine: 1, factory: 1, oil_wells: 1, forest: 1 })
-      expect(r.stats.sitesDropped).toEqual({ climate: 1, notAllowed: 0, noRoom: 0, noTown: 0 })
+      expect(r.stats.sitesDropped).toEqual({
+        climate: 1,
+        notAllowed: 0,
+        tooClose: 0,
+        noRoom: 0,
+        noTown: 0,
+      })
       expect(r.stats.houses).toBeGreaterThan(0)
       expect(r.stats.treeTiles).toBeGreaterThan(0)
 

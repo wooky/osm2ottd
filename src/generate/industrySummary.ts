@@ -35,6 +35,7 @@ export function industriesLine(industries: Readonly<Record<string, number>>): st
 const REASONS: [Exclude<SiteDrop, 'noTown'>, string][] = [
   ['climate', 'with no industry in this climate'],
   ['notAllowed', "where the climate doesn't allow them"],
+  ['tooClose', 'too close to another of the same type'],
   ['noRoom', 'with no room'],
 ]
 

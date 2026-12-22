@@ -341,7 +341,7 @@ function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
       desertTiles: 0,
       rainforestTiles: 0,
       industries: {},
-      sitesDropped: { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 },
+      sitesDropped: { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 },
       fieldTiles: 0,
     },
     attribution: ['Elevation: test', 'Map data © OpenStreetMap contributors'],
@@ -394,7 +394,7 @@ describe('GeneratePanel for scenarios', () => {
             oil_refinery: 1,
           },
           fieldTiles: 3400,
-          sitesDropped: { climate: 11, notAllowed: 4, noRoom: 2, noTown: 0 },
+          sitesDropped: { climate: 11, notAllowed: 4, tooClose: 0, noRoom: 2, noTown: 0 },
         },
       }),
     )

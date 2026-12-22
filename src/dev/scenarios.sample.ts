@@ -64,7 +64,7 @@ import {
   SIZES,
 } from './sampleData'
 import { placeFarms, plantFields } from '../scenario/farms'
-import { placeSites, type Industry } from '../scenario/industries'
+import { noDrops, placeSites, type Industry } from '../scenario/industries'
 import {
   climateSiteKinds,
   IndustryCollector,
@@ -446,7 +446,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
               towns: area.centres,
               stats: level,
             })
-          : { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+          : noDrops()
         mark(IndustryKind.site)
         if (collector) {
           placeFarms(m, collector.masks, industries, {

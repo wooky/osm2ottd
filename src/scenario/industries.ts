@@ -16,7 +16,7 @@ import {
 } from './industryTypes'
 import { TileClass, type ScenarioMap } from './map'
 import { setIndustryTile, WATER_CLASS_SEA } from './tiles'
-import { SITE_SEARCH_TILES } from './tuning'
+import { INDUSTRY_SPACING_TILES, SITE_SEARCH_TILES } from './tuning'
 import { TropicZone, tropicZone } from './zones'
 
 /** An industry on the map, as the `INDY` record needs it. */
@@ -184,7 +184,18 @@ export function buildIndustry(
 }
 
 /** Why a site got no industry (docs/industries/plan.md, Phase 4). */
-export type SiteDrop = 'climate' | 'notAllowed' | 'noRoom' | 'noTown'
+export type SiteDrop = 'climate' | 'notAllowed' | 'tooClose' | 'noRoom' | 'noTown'
+
+/** No sites dropped yet. */
+export function noDrops(): Record<SiteDrop, number> {
+  return { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 }
+}
+
+/** An industry's middle tile, the point spacing is measured from. */
+export function industryMiddle(map: ScenarioMap, ind: Industry): [x: number, y: number] {
+  // As the search places a layout's middle: half its largest offset, rounded down.
+  return [map.x(ind.tile) + ((ind.w - 1) >> 1), map.y(ind.tile) + ((ind.h - 1) >> 1)]
+}
 
 export interface PlaceSitesOptions {
   climate: Climate
@@ -279,6 +290,8 @@ export interface PlaceIndustryOptions extends PlaceSitesOptions {
   centres: ReadonlySet<number>
   /** A further rule every tile of the layout must pass (a farm's tiles on farmland). */
   tileOk?: (i: number) => boolean
+  /** A rule for the layout's middle tile at each position (spacing from other industries). */
+  middleOk?: (x: number, y: number) => boolean
 }
 
 /**
@@ -296,7 +309,7 @@ export function placeIndustry(
   centre: number,
   reach: number,
   industries: Industry[],
-  { climate, snowLine, towns, centres, tileOk, stats }: PlaceIndustryOptions,
+  { climate, snowLine, towns, centres, tileOk, middleOk, stats }: PlaceIndustryOptions,
 ): 'placed' | 'notAllowed' | 'noRoom' {
   const water = type.behaviours.includes('BuiltOnWater')
   const cx = map.x(centre)
@@ -304,6 +317,7 @@ export function placeIndustry(
   let free = false
   let allowed = false
   for (const [dx, dy] of spiral(reach)) {
+    if (middleOk && !middleOk(cx + dx, cy + dy)) continue
     for (let l = 0; l < type.layouts.length; l++) {
       const layout = type.layouts[l]
       const { maxX, maxY } = layoutExtent(layout)
@@ -342,7 +356,9 @@ export function placeIndustry(
  * Places an industry for each site (docs/industries/spec.md, "Placing a site's industry"),
  * appending them to `industries`, whose length is the next industry's id. Largest sites first (by
  * area, then OSM id). Each goes as close to its site's centre as it fits (`placeIndustry`), up
- * to the site's own reach or `SITE_SEARCH_TILES`, whichever is larger. Spread kinds
+ * to the site's own reach or `SITE_SEARCH_TILES`, whichever is larger, and its middle at least
+ * `INDUSTRY_SPACING_TILES` from every industry of its type (a site whose own centre is closer is
+ * dropped as `tooClose`: of a cluster of works, the largest becomes the factory). Spread kinds
  * (farmland, orchards, rubber) are left to the farms. Returns the sites dropped, by reason.
  */
 export function placeSites(
@@ -351,8 +367,19 @@ export function placeSites(
   industries: Industry[],
   { climate, snowLine, towns, stats }: PlaceSitesOptions,
 ): Record<SiteDrop, number> {
-  const dropped: Record<SiteDrop, number> = { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+  const dropped = noDrops()
   const centres = new Set(towns)
+  // Middles of the industries of each type so far, for the spacing.
+  const middles = new Map<number, [number, number][]>()
+  for (const ind of industries) {
+    const list = middles.get(ind.type) ?? []
+    list.push(industryMiddle(map, ind))
+    middles.set(ind.type, list)
+  }
+  const farEnough = (type: number, x: number, y: number) =>
+    (middles.get(type) ?? []).every(
+      ([mx, my]) => Math.max(Math.abs(mx - x), Math.abs(my - y)) >= INDUSTRY_SPACING_TILES,
+    )
   const order = sites
     .filter((s) => !(SPREAD_KINDS as readonly string[]).includes(s.kind))
     .sort((a, b) => b.tiles.length - a.tiles.length || compareOsmIds(a.id, b.id))
@@ -372,14 +399,26 @@ export function placeSites(
     for (const t of site.tiles) {
       reach = Math.max(reach, Math.abs(map.x(t) - cx), Math.abs(map.y(t) - cy))
     }
-    const result = placeIndustry(map, industryType(name), site.centre, reach, industries, {
+    const type = industryType(name)
+    if (!farEnough(type.id, cx, cy)) {
+      dropped.tooClose++
+      continue
+    }
+    const result = placeIndustry(map, type, site.centre, reach, industries, {
       climate,
       snowLine,
       towns,
       centres,
       stats,
+      middleOk: (x, y) => farEnough(type.id, x, y),
     })
-    if (result !== 'placed') dropped[result]++
+    if (result !== 'placed') {
+      dropped[result]++
+      continue
+    }
+    const list = middles.get(type.id) ?? []
+    list.push(industryMiddle(map, industries[industries.length - 1]))
+    middles.set(type.id, list)
   }
   return dropped
 }

@@ -24,7 +24,7 @@ import { scenarioChunks } from './chunks'
 import { buildRoadNetwork } from './crossings'
 import { placeFarms, plantFields } from './farms'
 import { ForestCollector, plantForests } from './forests'
-import { placeSites, type Industry, type SiteDrop } from './industries'
+import { noDrops, placeSites, type Industry, type SiteDrop } from './industries'
 import { IndustryCollector, SITE_INDUSTRIES } from './industryInput'
 import { INDUSTRY_TYPES } from './industryTypes'
 import { placeTownIndustries } from './townIndustries'
@@ -349,7 +349,7 @@ export async function generateScenario(
         snowLine: snow,
         towns: area.centres,
       })
-    : { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+    : noDrops()
   if (industriesOn) {
     placeFarms(map, siteIn.masks, industries, {
       climate: request.climate,

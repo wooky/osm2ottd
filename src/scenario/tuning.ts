@@ -82,6 +82,13 @@ export const SITE_SEARCH_TILES = 8
  */
 export const FOREST_SITE_MIN_HECTARES = 100
 /**
+ * Industries of the same type from sites stand at least this many tiles apart on either axis,
+ * middle to middle: OpenTTD's own distance for industries that are "too close" (14,
+ * `CheckIfFarEnoughFromConflictingIndustry`). Real sites cluster (an industrial estate of ten
+ * works), which on the map made rows of factories side by side.
+ */
+export const INDUSTRY_SPACING_TILES = 14
+/**
  * Farms and plantations (docs/industries/spec.md, "Farms"): candidate spots on a square grid this
  * many tiles apart, the distance at which neighbouring farms' fields don't overlap.
  */

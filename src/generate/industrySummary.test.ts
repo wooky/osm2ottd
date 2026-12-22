@@ -27,8 +27,11 @@ describe('industriesLine', () => {
 
 describe('droppedLine', () => {
   it('lists only the reasons that left sites out', () => {
-    expect(droppedLine({ climate: 0, notAllowed: 0, noRoom: 0, noTown: 5 })).toBeNull()
-    expect(droppedLine({ climate: 0, notAllowed: 0, noRoom: 1, noTown: 0 })).toBe(
+    expect(droppedLine({ climate: 0, notAllowed: 0, tooClose: 8, noRoom: 2, noTown: 0 })).toBe(
+      '10 sites left out: 8 too close to another of the same type, 2 with no room',
+    )
+    expect(droppedLine({ climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 5 })).toBeNull()
+    expect(droppedLine({ climate: 0, notAllowed: 0, tooClose: 0, noRoom: 1, noTown: 0 })).toBe(
       '1 site left out: 1 with no room',
     )
   })

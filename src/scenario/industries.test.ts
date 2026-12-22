@@ -5,6 +5,7 @@ import { cargoSlot, INVALID_CARGO } from './cargo'
 import {
   buildIndustry,
   layoutExtent,
+  industryMiddle,
   layoutTiles,
   levelPlatform,
   nearestTown,
@@ -28,6 +29,7 @@ import {
   setSea,
   setVoidEdges,
 } from './tiles'
+import { INDUSTRY_SPACING_TILES } from './tuning'
 import { TropicZone } from './zones'
 
 function flatMap(height = 3, size = 64): ScenarioMap {
@@ -355,7 +357,7 @@ describe('placeSites', () => {
     expect(tilesOf(m, 0)).toHaveLength(
       layoutTiles(industryType('coal_mine').layouts[mine.layout]).length,
     )
-    expect(dropped).toEqual({ climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 })
+    expect(dropped).toEqual({ climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 })
 
     const tropic = place(map(), [site('coal', 30, 30)], { climate: 'tropic' })
     expect(tropic.industries).toEqual([])
@@ -408,6 +410,37 @@ describe('placeSites', () => {
     expect(industries[0].tile).toBe(m.index(30 - (maxX >> 1), 30 - (maxY >> 1)))
   })
 
+  it('spreads industries of a type at least 14 tiles apart, the largest site first', () => {
+    const m = map()
+    // An industrial estate: ten works side by side, the last one largest.
+    const estate = Array.from({ length: 10 }, (_, k) =>
+      site('factory', 20 + 2 * k, 30, k + 1, k === 9 ? [m.index(38, 30), m.index(39, 30)] : []),
+    )
+    const { industries, dropped } = place(m, [...estate, site('steelworks', 24, 36, 20)])
+    expect(industries.map(name)).toEqual(['factory', 'factory', 'steel_mill'])
+    // The largest first, then the first works far enough from it; the steel mill is another type.
+    const [first, second] = industries.map((f) => industryMiddle(m, f))
+    expect(first[0]).toBe(38)
+    expect(
+      Math.max(Math.abs(first[0] - second[0]), Math.abs(first[1] - second[1])),
+    ).toBeGreaterThanOrEqual(INDUSTRY_SPACING_TILES)
+    expect(dropped.tooClose).toBe(8)
+  })
+
+  it('keeps a site whose centre is far enough from moving closer', () => {
+    const m = map()
+    const { industries } = place(m, [site('coal', 20, 30, 1), site('coal', 34, 30, 2)])
+    expect(industries).toHaveLength(2)
+    // Land at the second site's centre taken: it may only move away, not towards the first.
+    const blocked = map()
+    for (let y = 1; y < 63; y++)
+      for (let x = 33; x <= 36; x++) setRiver(blocked, blocked.index(x, y), 0)
+    const moved = place(blocked, [site('coal', 20, 30, 1), site('coal', 34, 30, 2)])
+    expect(moved.industries).toHaveLength(2)
+    const [a, b] = moved.industries.map((f) => industryMiddle(blocked, f))
+    expect(Math.abs(a[0] - b[0])).toBeGreaterThanOrEqual(INDUSTRY_SPACING_TILES)
+  })
+
   it('names the nearest town, and builds nothing without towns', () => {
     const m = map()
     const towns = [m.index(5, 5), m.index(50, 50), m.index(40, 20)]
@@ -443,6 +476,6 @@ describe('placeSites', () => {
   it('leaves farmland, orchards and plantations to the farms', () => {
     const { industries, dropped } = place(map(), [site('farmland', 30, 30)])
     expect(industries).toEqual([])
-    expect(dropped).toEqual({ climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 })
+    expect(dropped).toEqual({ climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 })
   })
 })
