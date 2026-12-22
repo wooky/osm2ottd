@@ -697,13 +697,13 @@ describe('generateScenario', () => {
 
   it('asks once about large downloads, and sizes the towns as answered', async () => {
     const { deps: d } = deps({
-      data: dataSource({ forests: 100_000 }), // 170 MB
+      data: dataSource({ forests: 100_000 }), // 200 MB
       chooseLarge: vi.fn<ScenarioDeps['chooseLarge']>(async () => 'places'),
     })
     const r = await generateScenario(everything, d)
     expect(d.chooseLarge).toHaveBeenCalledTimes(1)
     const [estimate] = d.chooseLarge.mock.calls[0]
-    expect(estimate.forestsMegabytes).toBeCloseTo(170)
+    expect(estimate.forestsMegabytes).toBeCloseTo(200)
     expect(estimate.towns?.buildingMegabytes).toBe(0.27)
     expect(d.towns.fetchBuildings).not.toHaveBeenCalled()
     expect(r.sizing).toBe('places')

@@ -423,6 +423,6 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
 }
 
 /** Rough bytes per element, only for batching requests (the size check has its own). */
-const BYTES_PER_ROAD_ESTIMATE = 930
-const BYTES_PER_WATER_ESTIMATE = 1500
-const BYTES_PER_AREA_ESTIMATE = 2000
+const BYTES_PER_ROAD_ESTIMATE = 1000
+const BYTES_PER_WATER_ESTIMATE = 2600
+const BYTES_PER_AREA_ESTIMATE = 2200

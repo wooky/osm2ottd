@@ -195,9 +195,12 @@ One IndexedDB database, `osm2ottd-cache`, shared by every output and every worke
 
 ## Open questions
 
-To settle on the samples and live servers (in the plan):
+Settled on the samples (`npm run cachecheck`, December 2026; the plan's Phase 8 has the figures):
 
-- **Cell sizes:** whether half the box's shorter side, and 0.5° at most, keeps a small box's overhang and a large box's request count reasonable; and whether 1/16° suits town streets.
-- **The cost of not narrowing:** how much more is downloaded for water areas of every size, the desert and rainforest areas in temperate regions, and every climate's industries. These are measured on the samples against today's downloads.
-- **Bytes per element** for whole cells, and per elevation tile.
+- **Cell sizes:** half the box's shorter side, and 1/2° at most, stays. Of a first run's cells, 5% (Las Vegas) to 37% (Utrecht) lies past the box; in return a nudge of a tenth of the box downloads 0.1% to 14% of a first run, and a box grown by a fifth 1% to 32%. A first run makes 15 to 42 Overpass requests. Town streets on 1/16° cells: 0% to 16% past the box.
+- **The cost of not narrowing:** 1% to 22% of a first run's cells, which a download narrowed by size and climate would have left out: water areas under a tile (3% to 25% of the water), the desert and rainforest areas outside sub-tropical, other climates' industries (1% to 12% of them). Kept: each makes changing the climate or the map size download nothing. The largest is Innsbruck's bare rock and scree, 9.4 MB of desert areas in a temperate map, a fifth of the region's download.
+- **Bytes per element** for whole cells, as served: roads 1,000, water 2,600, forests 2,000, desert and rainforest 3,800, industries 2,200, buildings 30, an elevation tile 91 KB (`scenario/size.ts`, `terrarium.ts`).
+
+Still open, in a browser only (the plan's Deferred list):
+
 - **The quota share:** whether 80% of the quota leaves the app enough room in each browser.

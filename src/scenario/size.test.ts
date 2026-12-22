@@ -28,12 +28,12 @@ describe('the size check', () => {
       },
       towns(30),
     )
-    expect(e.roadsMegabytes).toBeCloseTo(9.3)
-    expect(e.waterMegabytes).toBeCloseTo(16.5)
-    expect(e.forestsMegabytes).toBeCloseTo(17)
-    expect(e.zonesMegabytes).toBeCloseTo(1.7)
-    expect(e.industriesMegabytes).toBeCloseTo(4)
-    expect(e.totalMegabytes).toBeCloseTo(9.3 + e.waterMegabytes + 17 + 1.7 + 4 + 30)
+    expect(e.roadsMegabytes).toBeCloseTo(10)
+    expect(e.waterMegabytes).toBeCloseTo(28.6)
+    expect(e.forestsMegabytes).toBeCloseTo(20)
+    expect(e.zonesMegabytes).toBeCloseTo(3.8)
+    expect(e.industriesMegabytes).toBeCloseTo(4.4)
+    expect(e.totalMegabytes).toBeCloseTo(10 + 28.6 + 20 + 3.8 + 4.4 + 30)
     expect(needsQuestion(e)).toBe(false)
     expect(offersLighterTowns(e)).toBe(false)
     expect(e.cachedMegabytes).toBe(0)
@@ -54,7 +54,7 @@ describe('the size check', () => {
       zones: 0,
       industries: 0,
     })
-    expect(e.totalMegabytes).toBeCloseTo(0.93 + 5)
+    expect(e.totalMegabytes).toBeCloseTo(1 + 5)
     expect(needsQuestion(e)).toBe(false)
   })
 

@@ -354,6 +354,25 @@ src/
 
 **Done when** `npm run cachecheck` passes for every region, and the report shows that a second run downloads nothing and a nudge downloads roughly the share the box moved.
 
+**Status (December 2026):** done.
+
+- **`npm run cachecheck`** (`src/dev/cachecheck.sample.ts`): for each region, `generateScenario` with every feature and accurate coastlines on, at 1024 tiles, live, into a disk store of its own (`.samples/cachecheck/<region>/`, emptied first unless `KEEP=1`), seven runs in turn. It counts the bytes as the app's progress does, the Overpass and tile requests and the time; after the first run it measures each download's stored cells (elements, bytes each, the share past the box, the share a narrowed download would drop) and the size check's estimates against what came. Each region's section is kept in `<region>.md`, and `report.md` joins them, so regions can be run apart. It fails if the same box downloads anything or a nudge downloads more than 60% of a first run.
+- **Results** (all five regions pass):
+
+  | Region | First run | Same box | Nudged | Grown | Shrunk | 2048 tiles | Other climate |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Utrecht | 355 MB, 42 + 56 requests, 127 s | 0 | 0.5% | 1.3% | 7.0% | 4.9% | 0 |
+  | Cluj | 56 MB, 15 + 25, 33 s | 0 | 13.9% | 32.3% | 11.9% | 6.7% | 0 |
+  | Innsbruck | 69 MB, 21 + 49, 30 s | 0 | 1.6% | 18.6% | 5.1% | 31.8% | 0 |
+  | Hong Kong | 76 MB, 20 + 56, 42 s | 0 | 0.1% | 12.2% | 0.0% | 19.3% | 0 |
+  | Las Vegas | 65 MB, 16 + 36, 33 s | 0 | 1.1% | 5.2% | 26.7% | 20.5% | 0 |
+
+  The shrunk box's download is mostly the town streets of the next layer (its tiles cross 35 m) and the finer map's the elevation tiles of the next zoom and the streets; neither is the cache's to save.
+- **The cost of not narrowing** (first run, cells as stored): past the box 37% (Utrecht), 15% (Cluj), 29% (Innsbruck), 22% (Hong Kong), 5% (Las Vegas); what narrowing by size and climate would drop 7.9%, 2.3%, 21.7%, 3.9%, 0.7%. All kept (see the spec's open questions); Innsbruck's 9.4 MB of bare rock and scree as desert areas in a temperate map is the one to watch.
+- **Tuning:** `CELL_BOX_SHARE`, the coarsest levels, the street cells, `CELL_BATCH` and `BATCH_MEGABYTES` stay: the requests are few and a nudge downloads little. The bytes per element were measured again for whole cells, as all the bytes downloaded over all the elements counted across the regions: roads 930 → 1,000, water 1,500 → 2,600, forests 1,700 → 2,000, desert and rainforest 1,700 → 3,800 (now its own), industries 2,000 → 2,200; buildings (30) and elevation tiles (91 KB) came within 1%. The source's batching estimates follow them.
+- **`fetchCells`** now reports a download's bytes per request, as the server sent the answer (what the estimates are of), instead of each cell's compact stored size.
+- **Not done as planned:** the old piece downloads weren't reconstructed to compare against. The cost of each choice is measured directly on the cells instead (elements past the box, water areas under a tile, zones outside sub-tropical, sites of other climates), which is what the comparison was for. `npm run samples` and `npm run scenarios` already ran on the disk store since Phases 4 and 5 and weren't rerun.
+
 ## Deferred
 
 Checks that need a real browser, to do by hand:
@@ -366,4 +385,4 @@ Checks that need a real browser, to do by hand:
 
 ## Open questions that affect this plan
 
-- **Cell sizes and the cost of not narrowing** (Phase 8): whether the overhang, all water areas, zones in every climate and every climate's industries cost little enough. If one costs too much, the spec's choice for it is revisited, for example a size floor for water areas.
+- None left outside a browser. The cell sizes and the cost of not narrowing were settled in Phase 8 (see its status and the spec's open questions).

@@ -264,10 +264,9 @@ describe('fetchCells', () => {
       onBytes,
     }
     const first = await fetchCells(jsonDownload, cells, opts)
-    expect(onBytes.mock.calls).toEqual(texts.map((t) => [bodySize(t), false]))
-    expect(onBytes.mock.calls.reduce((n, [b]) => n + b, 0)).toBeLessThanOrEqual(
-      first.downloadedBytes,
-    )
+    // One request: its answer as served, which holds the cells' texts and their counts.
+    expect(onBytes.mock.calls).toEqual([[first.downloadedBytes, false]])
+    expect(first.downloadedBytes).toBeGreaterThan(texts.reduce((n, t) => n + bodySize(t), 0))
     onBytes.mockClear()
     texts.length = 0
     const second = await fetchCells(jsonDownload, cells, opts)

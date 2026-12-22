@@ -48,7 +48,7 @@ export const ROOT = new URL('../../.samples/', import.meta.url).pathname
 const CACHE = `${ROOT}cache/`
 const OVERPASS_MAIN = 'https://overpass-api.de/api/interpreter'
 /** Overpass rejects Node's default User-Agent. */
-const USER_AGENT = 'osm2ottd-samples/0.1 (development tool)'
+export const USER_AGENT = 'osm2ottd-samples/0.1 (development tool)'
 
 const cacheFile = (url: string, body: string) => requestFile(CACHE, url, body)
 

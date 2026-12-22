@@ -153,7 +153,10 @@ export interface FetchCellsOptions {
   onCell: (cell: CellText) => void
   /** After each request, with the requests done and all of them. */
   onBatch?: (done: number, total: number) => void
-  /** Each cell's stored size as it is handed on, and whether it came from the cache. */
+  /**
+   * Bytes as they are handed on: each cached cell's stored size, and each request's answer as the
+   * server sent it (what the size check estimates), after its cells.
+   */
   onBytes?: (bytes: number, cached: boolean) => void
 }
 
@@ -202,8 +205,8 @@ export async function fetchCells(
     for (let n = 0; n < batch.length; n++) {
       await store?.put(cellKey(download.kind, cellName(batch[n])), download.kind, parts[n].text)
       opts.onCell({ cell: batch[n], text: parts[n].text, cached: false })
-      opts.onBytes?.(bodySize(parts[n].text), false)
     }
+    opts.onBytes?.(bodySize(text), false)
     opts.onBatch?.(stats.requests, batches.length)
   }
   return stats
