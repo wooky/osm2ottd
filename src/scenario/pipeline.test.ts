@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HOUSE_TYPES, type HouseSet } from './houses'
-import { TileClass } from './map'
+import { layoutTiles } from './industries'
+import type { IndustryElement } from './industryInput'
+import { INDUSTRY_TYPES } from './industryTypes'
+import { ScenarioMap, TileClass } from './map'
 import type { GenerateRequest } from '../generate/request'
 import { FetchError } from '../heightmap/fetch'
 import type { CoastlineSource } from '../heightmap/sources/overpass'
@@ -463,6 +466,8 @@ describe('generateScenario', () => {
       snowTiles: 0,
       desertTiles: 0,
       rainforestTiles: 0,
+      industries: {},
+      sitesDropped: { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 },
     })
     expect(r.attribution).toEqual(['Elevation: test'])
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {
@@ -529,6 +534,89 @@ describe('generateScenario', () => {
     expect(desertGround).toBeGreaterThan(0)
     expect(desertRoads).toBeGreaterThan(0)
     expect(desertRoads).toBeLessThan(roads)
+  })
+
+  describe('industries', () => {
+    const box = (id: number, tags: Record<string, string>, lat: number, lon: number) => ({
+      type: 'way',
+      id,
+      tags,
+      geometry: [
+        { lat, lon },
+        { lat, lon: lon + 0.03 },
+        { lat: lat - 0.02, lon: lon + 0.03 },
+        { lat: lat - 0.02, lon },
+        { lat, lon },
+      ],
+    })
+    const sites: IndustryElement[] = [
+      box(1, { landuse: 'quarry', resource: 'coal' }, 52.3, 5.2),
+      box(2, { man_made: 'works' }, 51.75, 5.25),
+      { type: 'node', id: 3, lat: 51.7, lon: 5.8, tags: { man_made: 'petroleum_well' } },
+      { type: 'node', id: 4, lat: 51.705, lon: 5.805, tags: { man_made: 'petroleum_well' } },
+      box(5, { industrial: 'paper_mill' }, 52.2, 5.6), // none in temperate
+    ]
+    const withSites = () => {
+      const data = dataSource()
+      data.fetchIndustries.mockImplementation(async (pieces, _climate, onElements, o) => {
+        onElements(sites)
+        o?.onPiece?.(pieces.length, pieces.length)
+      })
+      return deps({ data, elevation: tilted })
+    }
+
+    it('places the sites’ industries on level land, before the houses and trees', async () => {
+      const { deps: d, progress } = withSites()
+      const r = await generateScenario(
+        { ...everything, features: { ...everything.features, industries: {} } },
+        d,
+      )
+      expect(d.data.count.mock.calls[0][1]).toMatchObject({
+        industries: { climate: 'temperate' },
+      })
+      expect(d.data.fetchIndustries).toHaveBeenCalledTimes(1)
+      expect(progress.map((p) => p.stage)).toContain('industries')
+      // The forest area is a forest site too.
+      expect(r.stats.industries).toEqual({ coal_mine: 1, factory: 1, oil_wells: 1, forest: 1 })
+      expect(r.stats.sitesDropped).toEqual({ climate: 1, notAllowed: 0, noRoom: 0, noTown: 0 })
+      expect(r.stats.houses).toBeGreaterThan(0)
+      expect(r.stats.treeTiles).toBeGreaterThan(0)
+
+      const save = read(r.parts)
+      const records = chunk(save, 'INDY', 'table').records
+      expect(records).toHaveLength(4)
+      // Every industry's tiles are still its own: houses and trees went round them.
+      const type = chunk(save, 'MAPT', 'riff').data
+      const tiles = type.filter((t) => t >> 4 === TileClass.industry).length
+      const expected = records.reduce(
+        (n, rec) =>
+          n +
+          layoutTiles(
+            INDUSTRY_TYPES[rec.type as number].layouts[(rec.selected_layout as number) - 1],
+          ).length,
+        0,
+      )
+      expect(tiles).toBe(expected)
+      const map = new ScenarioMap(64, 64)
+      map.height.set(chunk(save, 'MAPH', 'riff').data)
+      expect(map.heightsValid()).toBe(true)
+    })
+
+    it('downloads the forests for forest industries with Forests off, planting no trees', async () => {
+      const { deps: d } = withSites()
+      const r = await generateScenario(withFeatures({ towns: {}, industries: {} }), d)
+      expect(d.data.fetchForests).toHaveBeenCalledTimes(1)
+      expect(r.stats.treeTiles).toBe(0)
+      expect(r.stats.industries.forest).toBe(1)
+    })
+
+    it('builds none without towns', async () => {
+      const { deps: d } = withSites()
+      const r = await generateScenario(withFeatures({ industries: {} }), d)
+      expect(r.stats.industries).toEqual({})
+      expect(r.stats.sitesDropped.noTown).toBe(4)
+      expect(() => chunk(read(r.parts), 'INDY', 'table')).toThrow()
+    })
   })
 
   it('downloads the main roads in towns as streets when Major roads is off', async () => {

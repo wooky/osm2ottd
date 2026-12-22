@@ -113,7 +113,7 @@ describe('the kinds per climate', () => {
 
 describe('IndustryCollector', () => {
   it('makes an area a site with its tiles, once', () => {
-    const c = new IndustryCollector(grid, 'temperate')
+    const c = new IndustryCollector(grid)
     const works = area(5, { man_made: 'works' }, [100, 100, 104, 103])
     c.addElements([works, works, area(6, { landuse: 'industrial' }, [10, 10, 20, 20])])
     const [site, ...rest] = c.sites()
@@ -124,7 +124,7 @@ describe('IndustryCollector', () => {
   })
 
   it('joins a well field into one site, and keeps fields 2 km apart apart', () => {
-    const c = new IndustryCollector(grid, 'temperate')
+    const c = new IndustryCollector(grid)
     const step = 0.3 * perKm
     const field = (id: number, u: number) =>
       [0, 1, 2, 3].map((k) => node(id + k, WELL, u + k * step, 50 + (k % 2) * step))
@@ -139,7 +139,7 @@ describe('IndustryCollector', () => {
   })
 
   it('joins a point inside an area of its kind to it, but not one of another kind', () => {
-    const c = new IndustryCollector(grid, 'temperate')
+    const c = new IndustryCollector(grid)
     c.addElements([
       node(1, { man_made: 'works' }, 101.5, 101.5),
       node(2, WELL, 102.5, 101.5),
@@ -151,17 +151,8 @@ describe('IndustryCollector', () => {
     ])
   })
 
-  it('drops kinds the climate has no industry for', () => {
-    const c = new IndustryCollector(grid, 'arctic')
-    c.addElements([
-      area(1, { man_made: 'works', product: 'steel' }, [10, 10, 14, 14]),
-      area(2, { man_made: 'works', product: 'paper' }, [20, 20, 24, 24]),
-    ])
-    expect(c.sites().map((s) => s.kind)).toEqual(['paper_mill'])
-  })
-
   it('spreads farmland, orchards and rubber into masks instead of sites', () => {
-    const c = new IndustryCollector(grid, 'tropic')
+    const c = new IndustryCollector(grid)
     c.addElements([
       area(1, { landuse: 'farmland' }, [10, 10, 14, 12]),
       area(2, { landuse: 'orchard' }, [20, 10, 22, 12]),
@@ -176,7 +167,7 @@ describe('IndustryCollector', () => {
   })
 
   it('places a site smaller than a tile on the tile of its middle', () => {
-    const c = new IndustryCollector(grid, 'temperate')
+    const c = new IndustryCollector(grid)
     c.addElements([area(1, { industrial: 'sawmill' }, [60.1, 60.1, 60.3, 60.3])])
     const [site] = c.sites()
     expect(site.tiles).toEqual([])
@@ -184,7 +175,7 @@ describe('IndustryCollector', () => {
   })
 
   it('leaves out sites beyond the inner tiles', () => {
-    const c = new IndustryCollector(grid, 'temperate')
+    const c = new IndustryCollector(grid)
     c.addElements([node(1, WELL, 0.5, 40), node(2, WELL, 300, 40)])
     expect(c.sites()).toEqual([])
   })

@@ -1,11 +1,23 @@
 /**
- * Industries on the map (docs/industries/spec.md): writing an industry's tiles, and levelling the
- * land under it as OpenTTD does when it builds one (docs/industries/plan.md, Phase 2).
+ * Industries on the map (docs/industries/spec.md): writing an industry's tiles, levelling the
+ * land under it as OpenTTD does when it builds one (docs/industries/plan.md, Phase 2), and placing
+ * the real sites' industries (Phase 4).
  */
+import type { Climate } from '../state/climate'
+import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
 import { Salt, tileHash } from './hash'
-import { INDUSTRY_TYPES, WATER_CHECK_GFX, type LayoutTile } from './industryTypes'
+import { compareOsmIds, SITE_INDUSTRIES, SPREAD_KINDS, type Site } from './industryInput'
+import {
+  INDUSTRY_TYPES,
+  industryType,
+  WATER_CHECK_GFX,
+  type IndustryType,
+  type LayoutTile,
+} from './industryTypes'
 import { TileClass, type ScenarioMap } from './map'
-import { setIndustryTile } from './tiles'
+import { setIndustryTile, WATER_CLASS_SEA } from './tiles'
+import { SITE_SEARCH_TILES } from './tuning'
+import { TropicZone, tropicZone } from './zones'
 
 /** An industry on the map, as the `INDY` record needs it. */
 export interface Industry {
@@ -169,4 +181,171 @@ export function buildIndustry(
     town: placement.town,
     seed: tileHash(placement.origin, Salt.industry),
   }
+}
+
+/** Why a site got no industry (docs/industries/plan.md, Phase 4). */
+export type SiteDrop = 'climate' | 'notAllowed' | 'noRoom' | 'noTown'
+
+export interface PlaceSitesOptions {
+  climate: Climate
+  /** The sub-arctic snow line height; null elsewhere. */
+  snowLine: number | null
+  /** Each town's centre tile, by town index. */
+  towns: readonly number[]
+}
+
+/**
+ * The type's climate rule on its first tile, as `CheckNewIndustry_*` checks it before the land is
+ * levelled: a sub-arctic forest at least 2 above the snow line and a farm more than 2 below it;
+ * plantations (and the sub-tropical farm and factory) outside the desert; a water supply in it;
+ * a lumber mill in the rainforest. Map-edge and spacing rules aren't checked (spec, "Choices").
+ */
+export function climateAllows(
+  map: ScenarioMap,
+  type: IndustryType,
+  origin: number,
+  climate: Climate,
+  snowLine: number | null,
+): boolean {
+  const { z } = map.slope(map.x(origin), map.y(origin))
+  const snow = snowLine ?? DEFAULT_SNOW_LINE_HEIGHT
+  switch (type.check) {
+    case 'forest':
+      return climate !== 'arctic' || z >= snow + 2
+    case 'farm':
+      return climate !== 'arctic' || z + 2 < snow
+    case 'plantation':
+      return tropicZone(map, origin) !== TropicZone.desert
+    case 'water':
+      return tropicZone(map, origin) === TropicZone.desert
+    case 'lumbermill':
+      return tropicZone(map, origin) === TropicZone.rainforest
+    default:
+      return true
+  }
+}
+
+/** Whether a land industry may take tile `i`: clear land or trees, no bridge above, no centre. */
+function landFree(map: ScenarioMap, i: number, centres: ReadonlySet<number>): boolean {
+  const cls = map.tileClass(i)
+  return (
+    (cls === TileClass.clear || cls === TileClass.trees) && !(map.type[i] & 0x0c) && !centres.has(i)
+  )
+}
+
+/** Whether tile `i` is flat open sea at height 0 with no bridge above, for an oil rig. */
+function seaFree(map: ScenarioMap, i: number): boolean {
+  if (map.tileClass(i) !== TileClass.water || map.type[i] & 0x0c) return false
+  if (((map.m1[i] >> 5) & 3) !== WATER_CLASS_SEA || map.m5[i] !== 0) return false
+  const { slope, z } = map.slope(map.x(i), map.y(i))
+  return slope === 0 && z === 0
+}
+
+/** The town nearest tile `i` by Manhattan distance to its centre, the first on a tie. */
+export function nearestTown(map: ScenarioMap, i: number, towns: readonly number[]): number {
+  let best = -1
+  let bestDistance = Infinity
+  towns.forEach((xy, k) => {
+    const d = Math.abs(map.x(xy) - map.x(i)) + Math.abs(map.y(xy) - map.y(i))
+    if (d < bestDistance) {
+      best = k
+      bestDistance = d
+    }
+  })
+  return best
+}
+
+const spirals = new Map<number, readonly (readonly [number, number])[]>()
+
+/** Offsets up to `radius` tiles away on either axis, nearest first, in a fixed order. */
+function spiral(radius: number): readonly (readonly [number, number])[] {
+  let out = spirals.get(radius)
+  if (!out) {
+    const list: [number, number][] = []
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) list.push([dx, dy])
+    }
+    list.sort(([ax, ay], [bx, by]) => ax * ax + ay * ay - (bx * bx + by * by) || ay - by || ax - bx)
+    out = list
+    spirals.set(radius, out)
+  }
+  return out
+}
+
+/**
+ * Places an industry for each site (docs/industries/spec.md, "Placing a site's industry"),
+ * appending them to `industries`, whose length is the next industry's id. Largest sites first (by
+ * area, then OSM id). Each goes as close to its site's centre as it fits: the layout's middle at
+ * positions spiralling out from the centre, up to the site's own reach or `SITE_SEARCH_TILES`,
+ * whichever is larger, trying each of the type's layouts; its tiles free (clear land or trees with
+ * no bridge above and not a town centre, or for an oil rig flat sea at height 0) with a margin
+ * inside the inner tiles, the climate rule on the first tile, and the land levelled. Spread kinds
+ * (farmland, orchards, rubber) are left to the farms. Returns the sites dropped, by reason.
+ */
+export function placeSites(
+  map: ScenarioMap,
+  sites: readonly Site[],
+  industries: Industry[],
+  { climate, snowLine, towns }: PlaceSitesOptions,
+): Record<SiteDrop, number> {
+  const dropped: Record<SiteDrop, number> = { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+  const centres = new Set(towns)
+  const order = sites
+    .filter((s) => !(SPREAD_KINDS as readonly string[]).includes(s.kind))
+    .sort((a, b) => b.tiles.length - a.tiles.length || compareOsmIds(a.id, b.id))
+  for (const site of order) {
+    const name = SITE_INDUSTRIES[site.kind][climate]
+    if (!name) {
+      dropped.climate++
+      continue
+    }
+    if (!towns.length) {
+      dropped.noTown++
+      continue
+    }
+    const type = industryType(name)
+    const water = type.behaviours.includes('BuiltOnWater')
+    const cx = map.x(site.centre)
+    const cy = map.y(site.centre)
+    let reach = SITE_SEARCH_TILES
+    for (const t of site.tiles) {
+      reach = Math.max(reach, Math.abs(map.x(t) - cx), Math.abs(map.y(t) - cy))
+    }
+
+    let free = false
+    let allowed = false
+    let placed = false
+    search: for (const [dx, dy] of spiral(reach)) {
+      for (let l = 0; l < type.layouts.length; l++) {
+        const layout = type.layouts[l]
+        const { maxX, maxY } = layoutExtent(layout)
+        const x0 = cx + dx - (maxX >> 1)
+        const y0 = cy + dy - (maxY >> 1)
+        // Every entry (an oil rig's water checks too) and a one-tile margin within the inner tiles.
+        const outside = layout.some(
+          ([tx, ty]) =>
+            x0 + tx < 2 || y0 + ty < 2 || x0 + tx + 2 > map.maxX || y0 + ty + 2 > map.maxY,
+        )
+        if (outside) continue
+        const fits = layout.every(([tx, ty]) => {
+          const i = map.index(x0 + tx, y0 + ty)
+          return water ? seaFree(map, i) : landFree(map, i, centres)
+        })
+        if (!fits) continue
+        free = true
+        const origin = map.index(x0, y0)
+        if (!climateAllows(map, type, origin, climate, snowLine)) continue
+        allowed = true
+        if (!water && !levelPlatform(map, layout, origin)) continue
+        const town = nearestTown(map, origin, towns)
+        industries.push(
+          buildIndustry(map, industries.length, { type: type.id, layout: l, origin, town }),
+        )
+        placed = true
+        break search
+      }
+    }
+    if (!placed) dropped[free && !allowed ? 'notAllowed' : 'noRoom']++
+  }
+  return dropped
 }

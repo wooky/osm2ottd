@@ -51,7 +51,7 @@ const ROADTYPE_ROAD = 0
 /** No tram track: `INVALID_ROADTYPE` (63) in m8 bits 6–11. */
 const NO_TRAM = 63 << 6
 
-const WATER_CLASS_SEA = 0
+export const WATER_CLASS_SEA = 0
 const WATER_CLASS_RIVER = 2
 const WATER_CLASS_INVALID = 3
 const WATER_TILE_COAST = 1

@@ -155,17 +155,28 @@ export interface Site {
   points: number
 }
 
-/** A point's grid cell, its longitude taken nearest the box; null outside the inner tiles. */
-function pointCell(grid: MapGrid, lat: number, lon: number): { col: number; row: number } | null {
+/** A point on the grid, in cells (`u`, `v`, fractional), and its cell. */
+interface GridPoint {
+  u: number
+  v: number
+  col: number
+  row: number
+}
+
+/** A point's place on the grid, its longitude taken nearest the box; null off the inner tiles. */
+function gridPoint(grid: MapGrid, lat: number, lon: number): GridPoint | null {
   const { rect, tileWidth, tileHeight } = grid
   let x = lngToX(lon)
   x += Math.round((rect.left + rect.right) / 2 - x)
-  const col = Math.floor((x - rect.left) / tileWidth)
-  const row = Math.floor((latToY(lat) - rect.top) / tileHeight)
-  return innerCell(grid, col, row) ? { col, row } : null
+  const u = (x - rect.left) / tileWidth
+  const v = (latToY(lat) - rect.top) / tileHeight
+  const col = Math.floor(u)
+  const row = Math.floor(v)
+  return innerCell(grid, col, row) ? { u, v, col, row } : null
 }
 
-const idOrder = (a: string, b: string) => {
+/** Orders OSM ids (`way/12`) by type, then number. */
+export function compareOsmIds(a: string, b: string): number {
   const [ta, na] = a.split('/')
   const [tb, nb] = b.split('/')
   return ta === tb ? Number(na) - Number(nb) : ta < tb ? -1 : 1
@@ -176,17 +187,10 @@ export class IndustryCollector {
   /** Per map tile, 1 where a farmland, orchard or rubber plantation area covers its centre. */
   readonly masks: Readonly<Record<SpreadKind, Uint8Array>>
   private readonly areas: Site[] = []
-  private readonly points: { kind: SiteKind; id: string; col: number; row: number }[] = []
+  private readonly points: (GridPoint & { kind: SiteKind; id: string })[] = []
   private readonly seen = new Set<string>()
 
-  private readonly kinds: ReadonlySet<SiteKind>
-
-  /** Only kinds that become an industry in `climate` are kept. */
-  constructor(
-    private readonly grid: MapGrid,
-    climate: Climate,
-  ) {
-    this.kinds = new Set(climateSiteKinds(climate))
+  constructor(private readonly grid: MapGrid) {
     const size = grid.width * grid.height
     this.masks = {
       farmland: new Uint8Array(size),
@@ -196,19 +200,20 @@ export class IndustryCollector {
   }
 
   /**
-   * Elements of any download (the industries, and in Phase 4 the forests); those that aren't sites
-   * of the climate's kinds (by `siteKind`) are ignored.
+   * Elements of any download (the industries, and the forests where the climate has forest
+   * industries); those that aren't sites (by `siteKind`) are ignored. Kinds the climate has no
+   * industry for are kept, for `placeSites` to count as dropped.
    */
   addElements(elements: readonly IndustryElement[]): void {
     for (const e of elements) {
       const kind = siteKind(e.tags)
       const key = `${e.type}/${e.id}`
-      if (!kind || !this.kinds.has(kind) || this.seen.has(key)) continue
+      if (!kind || this.seen.has(key)) continue
       this.seen.add(key)
       if (e.type === 'node') {
         if (e.lat === undefined || e.lon === undefined) continue
-        const cell = pointCell(this.grid, e.lat, e.lon)
-        if (cell) this.points.push({ kind, id: key, ...cell })
+        const point = gridPoint(this.grid, e.lat, e.lon)
+        if (point) this.points.push({ kind, id: key, ...point })
         continue
       }
       const lines = areaLines(e, this.grid)
@@ -276,12 +281,12 @@ export class IndustryCollector {
    */
   sites(): Site[] {
     const { grid } = this
-    const areas = [...this.areas].sort((a, b) => idOrder(a.id, b.id)).map((s) => ({ ...s }))
+    const areas = [...this.areas].sort((a, b) => compareOsmIds(a.id, b.id)).map((s) => ({ ...s }))
     // Points inside an area of their kind join it.
     const byTile = new Map<string, Site>()
     for (const s of areas) for (const t of s.tiles) byTile.set(`${s.kind}:${t}`, s)
     const loose: typeof this.points = []
-    for (const p of [...this.points].sort((a, b) => idOrder(a.id, b.id))) {
+    for (const p of [...this.points].sort((a, b) => compareOsmIds(a.id, b.id))) {
       const area = byTile.get(`${p.kind}:${cellTile(grid, p.col, p.row)}`)
       if (area) area.points++
       else loose.push(p)
@@ -297,13 +302,13 @@ export class IndustryCollector {
     const buckets = new Map<string, number[]>()
     const key = (kind: string, bx: number, by: number) => `${kind}:${bx}:${by}`
     loose.forEach((p, k) => {
-      const bx = Math.floor(p.col / reach)
-      const by = Math.floor(p.row / reach)
+      const bx = Math.floor(p.u / reach)
+      const by = Math.floor(p.v / reach)
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           for (const j of buckets.get(key(p.kind, bx + dx, by + dy)) ?? []) {
             const q = loose[j]
-            if (Math.hypot(p.col - q.col, p.row - q.row) <= reach) parent[find(k)] = find(j)
+            if (Math.hypot(p.u - q.u, p.v - q.v) <= reach) parent[find(k)] = find(j)
           }
         }
       }
@@ -320,8 +325,8 @@ export class IndustryCollector {
       else groups.set(root, [p])
     })
     const clusters: Site[] = [...groups.values()].map((group) => {
-      const col = Math.round(group.reduce((a, p) => a + p.col, 0) / group.length)
-      const row = Math.round(group.reduce((a, p) => a + p.row, 0) / group.length)
+      const col = Math.floor(group.reduce((a, p) => a + p.u, 0) / group.length)
+      const row = Math.floor(group.reduce((a, p) => a + p.v, 0) / group.length)
       return {
         kind: group[0].kind,
         id: group[0].id,
@@ -330,7 +335,7 @@ export class IndustryCollector {
         points: group.length,
       }
     })
-    clusters.sort((a, b) => idOrder(a.id, b.id))
+    clusters.sort((a, b) => compareOsmIds(a.id, b.id))
     return [...areas, ...clusters]
   }
 }

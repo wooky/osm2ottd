@@ -2,13 +2,33 @@ import { describe, expect, it } from 'vitest'
 import type { Climate } from '../state/climate'
 import { HISTORY_RECORDS, initialProductionRate, scenarioChunks, type TownInput } from './chunks'
 import { cargoSlot, INVALID_CARGO } from './cargo'
-import { buildIndustry, layoutExtent, levelPlatform, type Industry } from './industries'
+import {
+  buildIndustry,
+  layoutExtent,
+  layoutTiles,
+  levelPlatform,
+  nearestTown,
+  placeSites,
+  type Industry,
+  type PlaceSitesOptions,
+} from './industries'
+import type { Site, SiteKind } from './industryInput'
 import { industryType, INDUSTRY_TYPES } from './industryTypes'
 import { ScenarioMap, Slope, TileClass } from './map'
 import { chunk, readSavegame, type ReadRecord } from './savegame/reader'
 import { concatParts, writeSavegame } from './savegame/writer'
 import { seaAndShore } from './terrain'
-import { Owner, RoadBits, setField, setIndustryTile, setRoad, setVoidEdges } from './tiles'
+import {
+  Owner,
+  RoadBits,
+  setField,
+  setIndustryTile,
+  setRiver,
+  setRoad,
+  setSea,
+  setVoidEdges,
+} from './tiles'
+import { TropicZone } from './zones'
 
 function flatMap(height = 3, size = 64): ScenarioMap {
   const map = new ScenarioMap(size, size)
@@ -296,5 +316,133 @@ describe('initialProductionRate', () => {
     expect(initialProductionRate(200, 255)).toBe(255)
     expect(initialProductionRate(0, 99)).toBe(0)
     expect(cargoSlot('temperate', 'COAL')).toBe(1)
+  })
+})
+
+describe('placeSites', () => {
+  const site = (kind: SiteKind, x: number, y: number, id = 1, tiles: number[] = []): Site => ({
+    kind,
+    id: `way/${id}`,
+    centre: y * 64 + x,
+    tiles,
+    points: 0,
+  })
+  const options = (patch: Partial<PlaceSitesOptions> = {}): PlaceSitesOptions => ({
+    climate: 'temperate',
+    snowLine: null,
+    towns: [map().index(5, 5)],
+    ...patch,
+  })
+  const map = () => flatMap()
+  const place = (m: ScenarioMap, sites: Site[], patch: Partial<PlaceSitesOptions> = {}) => {
+    const industries: Industry[] = []
+    const dropped = placeSites(m, sites, industries, options(patch))
+    return { industries, dropped }
+  }
+  const tilesOf = (m: ScenarioMap, id: number) =>
+    Array.from({ length: m.size }, (_, i) => i).filter(
+      (i) => m.tileClass(i) === TileClass.industry && m.m2[i] === id,
+    )
+  const name = (ind: Industry) => INDUSTRY_TYPES[ind.type].name
+
+  it('builds a coal mine in temperate, and drops the same site in sub-tropical', () => {
+    const m = map()
+    const { industries, dropped } = place(m, [site('coal', 30, 30)])
+    expect(industries.map(name)).toEqual(['coal_mine'])
+    const [mine] = industries
+    // The 4 × 4 layout's middle on the centre, its first tile 1 up and left.
+    expect([m.x(mine.tile), m.y(mine.tile)]).toEqual([29, 29])
+    expect(tilesOf(m, 0)).toHaveLength(
+      layoutTiles(industryType('coal_mine').layouts[mine.layout]).length,
+    )
+    expect(dropped).toEqual({ climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 })
+
+    const tropic = place(map(), [site('coal', 30, 30)], { climate: 'tropic' })
+    expect(tropic.industries).toEqual([])
+    expect(tropic.dropped.climate).toBe(1)
+  })
+
+  it('keeps a sub-arctic forest 2 above the snow line', () => {
+    const below = place(map(), [site('forest', 30, 30)], { climate: 'arctic', snowLine: 2 })
+    expect(below.industries).toEqual([])
+    expect(below.dropped.notAllowed).toBe(1)
+    const above = place(map(), [site('forest', 30, 30)], { climate: 'arctic', snowLine: 1 })
+    expect(above.industries.map(name)).toEqual(['forest'])
+  })
+
+  it('puts a water supply only in the desert and a lumber mill only in the rainforest', () => {
+    const zoned = (zone: number) => {
+      const m = map()
+      for (let i = 0; i < m.size; i++) m.type[i] |= zone
+      return m
+    }
+    const sites = [site('water_works', 20, 20, 1), site('sawmill', 40, 40, 2)]
+    const normal = place(zoned(TropicZone.normal), sites, { climate: 'tropic' })
+    expect(normal.industries).toEqual([])
+    expect(normal.dropped.notAllowed).toBe(2)
+    const desert = place(zoned(TropicZone.desert), sites, { climate: 'tropic' })
+    expect(desert.industries.map(name)).toEqual(['water_supply'])
+    const rainforest = place(zoned(TropicZone.rainforest), sites, { climate: 'tropic' })
+    expect(rainforest.industries.map(name)).toEqual(['lumber_mill'])
+  })
+
+  it('moves an industry off a river beside its site’s centre', () => {
+    const m = map()
+    for (let y = 1; y < 63; y++) for (let x = 30; x <= 31; x++) setRiver(m, m.index(x, y), 0)
+    const { industries } = place(m, [site('coal', 30, 30)])
+    expect(industries).toHaveLength(1)
+    const tiles = tilesOf(m, 0)
+    expect(tiles.every((i) => m.x(i) < 30 || m.x(i) > 31)).toBe(true)
+    const xs = tiles.map((i) => m.x(i))
+    expect(Math.min(...xs) > 31 || Math.max(...xs) < 30).toBe(true)
+    expect(Math.min(...tiles.map((i) => Math.abs(m.x(i) - 30)))).toBeLessThanOrEqual(3)
+  })
+
+  it('places the larger of two overlapping sites first, on the centre', () => {
+    const m = map()
+    const small = site('factory', 30, 30, 1)
+    const large = site('steelworks', 30, 30, 2, [m.index(30, 30), m.index(31, 30)])
+    const { industries } = place(m, [small, large])
+    expect(industries.map(name)).toEqual(['steel_mill', 'factory'])
+    const { maxX, maxY } = layoutExtent(industryType('steel_mill').layouts[industries[0].layout])
+    expect(industries[0].tile).toBe(m.index(30 - (maxX >> 1), 30 - (maxY >> 1)))
+  })
+
+  it('names the nearest town, and builds nothing without towns', () => {
+    const m = map()
+    const towns = [m.index(5, 5), m.index(50, 50), m.index(40, 20)]
+    expect(nearestTown(m, m.index(38, 30), towns)).toBe(2)
+    const { industries } = place(m, [site('coal', 45, 45)], { towns })
+    expect(industries[0].town).toBe(1)
+    const none = place(map(), [site('coal', 45, 45), site('forest', 20, 20, 2)], { towns: [] })
+    expect(none.industries).toEqual([])
+    expect(none.dropped.noTown).toBe(2)
+  })
+
+  it('stays off a town centre, and drops a site with no room', () => {
+    const m = map()
+    const towns = [m.index(30, 30)]
+    const { industries } = place(m, [site('coal', 30, 30)], { towns })
+    expect(tilesOf(m, 0)).not.toContain(m.index(30, 30))
+    expect(industries).toHaveLength(1)
+    const full = map()
+    for (let i = 0; i < full.size; i++)
+      if (full.tileClass(i) === TileClass.clear) setRiver(full, i, 0)
+    expect(place(full, [site('coal', 30, 30)]).dropped.noRoom).toBe(1)
+  })
+
+  it('puts an oil rig on open sea, not on land', () => {
+    const m = flatMap(0)
+    for (let i = 0; i < m.size; i++) if (m.tileClass(i) !== TileClass.void) setSea(m, i)
+    const { industries } = place(m, [site('offshore_platform', 30, 30)])
+    expect(industries.map(name)).toEqual(['oil_rig'])
+    expect(tilesOf(m, 0)).toHaveLength(6)
+    expect(place(map(), [site('offshore_platform', 30, 30)]).dropped.noRoom).toBe(1)
+  })
+
+  it('leaves farmland, orchards and plantations to the farms', () => {
+    const { industries, dropped } = place(map(), [site('farmland', 30, 30)])
+    expect(industries).toEqual([])
+    expect(dropped).toEqual({ climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 })
   })
 })

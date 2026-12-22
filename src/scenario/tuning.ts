@@ -70,3 +70,8 @@ export const FOREST_TREES_MAX = 4
  * wells, mine shafts) closer than this make one site together.
  */
 export const SITE_JOIN_METRES = 1000
+/**
+ * How far from a site's centre its industry may go, in tiles, when the site itself is smaller
+ * (docs/industries/spec.md, "Placing a site's industry").
+ */
+export const SITE_SEARCH_TILES = 8

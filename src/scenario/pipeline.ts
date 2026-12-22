@@ -23,6 +23,9 @@ import type { TownEstimate, TownSource } from '../towns/sources/overpass'
 import { scenarioChunks } from './chunks'
 import { buildRoadNetwork } from './crossings'
 import { ForestCollector, plantForests } from './forests'
+import { placeSites, type Industry, type SiteDrop } from './industries'
+import { IndustryCollector, SITE_INDUSTRIES } from './industryInput'
+import { INDUSTRY_TYPES } from './industryTypes'
 import { RoadCollector } from './roadInput'
 import { planRoads } from './roads'
 import { needsQuestion, scenarioEstimate, type ScenarioEstimate } from './size'
@@ -109,6 +112,10 @@ export interface ScenarioStats {
   /** Sub-tropical tiles in the desert and the rainforest zone. */
   desertTiles: number
   rainforestTiles: number
+  /** Industries built, by type name (`IndustryType.name`). */
+  industries: Record<string, number>
+  /** Sites that got no industry, by reason. */
+  sitesDropped: Record<SiteDrop, number>
 }
 
 export interface ScenarioResult {
@@ -142,6 +149,16 @@ export function requestSeed(request: GenerateRequest): number {
   return h >>> 0
 }
 
+/** Industries built, by type name. */
+function industryCounts(industries: readonly Industry[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const ind of industries) {
+    const { name } = INDUSTRY_TYPES[ind.type]
+    out[name] = (out[name] ?? 0) + 1
+  }
+  return out
+}
+
 function cancelled(): FetchError {
   return new FetchError('The run was cancelled.', 'aborted', '')
 }
@@ -167,6 +184,10 @@ export async function generateScenario(
   const forests = !!features.forests
   // Sub-tropical takes its rainforest from the forests, so downloads them even with Forests off.
   const tropic = request.climate === 'tropic'
+  const industriesOn = !!features.industries
+  // Forest industries come from the forest areas, downloaded with Forests off too.
+  const forestSites = industriesOn && !!SITE_INDUSTRIES.forest[request.climate]
+  const forestAreas = forests || tropic || forestSites
 
   // Terrain: the heightmap's image, turned for the orientation and imported counter clockwise
   // as OpenTTD does.
@@ -195,8 +216,9 @@ export async function generateScenario(
       {
         roads: roads ? { includeSecondary: !!roads.includeSecondary } : undefined,
         water,
-        forests: forests || tropic,
+        forests: forestAreas,
         zones: tropic,
+        industries: industriesOn ? { climate: request.climate } : undefined,
       },
       pieceProgress('count'),
     )
@@ -219,7 +241,7 @@ export async function generateScenario(
     attribution.push(deps.towns.attribution)
   }
   if (!sizing) await sizeCheck(null)
-  const anyData = !!roads || water || forests || tropic || found.towns.length > 0
+  const anyData = !!roads || water || forestAreas || industriesOn || found.towns.length > 0
   if (anyData && !attribution.includes(deps.data.attribution)) {
     attribution.push(deps.data.attribution)
   }
@@ -249,13 +271,15 @@ export async function generateScenario(
   }
   const forestIn = new ForestCollector(grid)
   const zoneIn = new ZoneCollector(grid)
-  if (forests || tropic) {
+  const siteIn = new IndustryCollector(grid)
+  if (forestAreas) {
     progress('forests', 0, pieces.length)
     await deps.data.fetchForests(
       pieces,
       (a) => {
         if (forests) forestIn.addAreas(a)
         if (tropic) zoneIn.addAreas(a)
+        if (forestSites) siteIn.addElements(a)
       },
       pieceProgress('forests'),
     )
@@ -264,6 +288,16 @@ export async function generateScenario(
   if (tropic) {
     progress('zones', 0, pieces.length)
     await deps.data.fetchZones(pieces, (a) => zoneIn.addAreas(a), pieceProgress('zones'))
+    check()
+  }
+  if (industriesOn) {
+    progress('industries', 0, pieces.length)
+    await deps.data.fetchIndustries(
+      pieces,
+      request.climate,
+      (e) => siteIn.addElements(e),
+      pieceProgress('industries'),
+    )
     check()
   }
 
@@ -286,7 +320,7 @@ export async function generateScenario(
   }
 
   // Build, each step seeing what the earlier ones placed.
-  const steps = 5
+  const steps = 6
   progress('build', 0, steps)
   const waterStats = water ? buildWater(map, waterIn.input()) : null
   progress('build', 1, steps)
@@ -298,19 +332,31 @@ export async function generateScenario(
   })
   progress('build', 2, steps)
   placeTownCentres(map, area)
-  // Nothing after the roads and town centres changes a height.
+  // The snow line from the heights the roads and town centres leave, before the industries
+  // level their land; after them nothing changes a height.
   const snow = request.climate === 'arctic' ? snowLine(map, request.snowCoverage) : null
+  // The zones before the industries, whose climate rules read them.
+  const zones = tropic ? writeZones(map, zoneIn.mask) : null
+  progress('build', 3, steps)
+  const industries: Industry[] = []
+  const sitesDropped: Record<SiteDrop, number> = industriesOn
+    ? placeSites(map, siteIn.sites(), industries, {
+        climate: request.climate,
+        snowLine: snow,
+        towns: area.centres,
+      })
+    : { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+  progress('build', 4, steps)
+  // Houses and trees take only clear land and trees, so leave the industries' tiles alone.
   const houses = buildHouses(map, area, request.startYear, (maxZ) =>
     houseSetAt(request.climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
   )
-  progress('build', 3, steps)
-  const zones = tropic ? writeZones(map, zoneIn.mask) : null
   const trees = forests ? plantForests(map, forestIn.mask, request.climate) : null
-  progress('build', 4, steps)
+  progress('build', 5, steps)
   setVoidEdges(map)
   const snowy = snow === null ? null : writeSnow(map, snow)
   if (tropic) writeDesert(map)
-  progress('build', 5, steps)
+  progress('build', 6, steps)
   check()
 
   // Write.
@@ -322,6 +368,7 @@ export async function generateScenario(
       climate: request.climate,
       snowLine: snow ?? undefined,
       towns: records,
+      industries,
       seed: requestSeed(request),
     }),
   )
@@ -357,6 +404,8 @@ export async function generateScenario(
       snowTiles: snowy?.snowyGround ?? 0,
       desertTiles: zones?.desertTiles ?? 0,
       rainforestTiles: zones?.rainforestTiles ?? 0,
+      industries: industryCounts(industries),
+      sitesDropped,
     },
     attribution,
   }
