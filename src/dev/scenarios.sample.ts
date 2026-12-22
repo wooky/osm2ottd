@@ -22,7 +22,7 @@ import { heightLimit, scenarioChunks } from '../scenario/chunks'
 import { ScenarioMap, TileClass } from '../scenario/map'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
-import { createScenarioSource, scenarioPieces } from '../scenario/sources/overpass'
+import { createScenarioSource, INDUSTRIES } from '../scenario/sources/overpass'
 import { seaAndShore, terrainMap } from '../scenario/terrain'
 import { setVoidEdges } from '../scenario/tiles'
 import { RoadCollector } from '../scenario/roadInput'
@@ -41,7 +41,7 @@ import {
 import { ForestCollector, plantForests } from '../scenario/forests'
 import { findTowns } from '../towns/pipeline'
 import { createTownSource } from '../towns/sources/overpass'
-import { WaterCollector } from '../scenario/waterInput'
+import { isLake, isRiverArea, isRiverLine, WaterCollector } from '../scenario/waterInput'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
 import type { OverpassAreaElement } from '../geo/raster'
 import { DEFAULT_SNOW_LINE_HEIGHT } from '../scenario/climate'
@@ -55,8 +55,8 @@ import { zlibSync } from 'fflate'
 import { unproject } from '../geo/mercator'
 import type { MapSize } from '../state/mapSize'
 import {
+  cachedCellBytes,
   cachedDeps,
-  cachedOverpassBytes,
   decodePng,
   REGIONS,
   regionBounds,
@@ -72,7 +72,6 @@ import {
   type SiteKind,
 } from '../scenario/industryInput'
 import { INDUSTRY_TYPES } from '../scenario/industryTypes'
-import { industriesQuery } from '../scenario/sources/overpass'
 import { BYTES_PER_INDUSTRY_ELEMENT } from '../scenario/size'
 import { placeTownIndustries } from '../scenario/townIndustries'
 import { droppedLine, industriesLine } from '../generate/industrySummary'
@@ -262,14 +261,36 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       seaAndShore(map)
 
       const grid = mapGrid(request)
-      const collector = new WaterCollector(grid)
-      const tw = performance.now()
-      const counts = await retry('water', () =>
-        createScenarioSource({ deps: cachedDeps }).fetchWater(grid, scenarioPieces(grid), {
-          areas: (e) => collector.addAreas(e),
-          lines: (w) => collector.addLines(w),
+      // One survey for every download; the cells come from the disk cache after the first run.
+      const source = createScenarioSource({ deps: cachedDeps })
+      const survey = await retry('survey', () =>
+        source.count(grid, {
+          roads: { includeSecondary: false },
+          water: true,
+          forests: true,
+          zones: true,
+          industries: true,
         }),
       )
+      const collector = new WaterCollector(grid)
+      const tw = performance.now()
+      const waterAreas = new Set<string>()
+      const riverWays = new Set<number>()
+      await retry('water', () =>
+        source.fetchWater(survey, {
+          areas: (e) => {
+            for (const a of e) {
+              if (isLake(a.tags) || isRiverArea(a.tags)) waterAreas.add(`${a.type}/${a.id}`)
+            }
+            collector.addAreas(e)
+          },
+          lines: (w) => {
+            for (const l of w) if (l.type === 'way' && isRiverLine(l.tags)) riverWays.add(l.id)
+            collector.addLines(w)
+          },
+        }),
+      )
+      const counts = { areas: waterAreas.size, lines: riverWays.size }
       const before = map.height.slice()
       const water = buildWater(map, collector.input())
       let lowered = 0
@@ -302,17 +323,13 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
 
       const tr = performance.now()
       const roads = new RoadCollector(grid)
-      await retry('roads', () =>
-        createScenarioSource({ deps: cachedDeps }).fetchRoads(scenarioPieces(grid), false, (w) =>
-          roads.addWays(w),
-        ),
-      )
+      await retry('roads', () => source.fetchRoads(survey, (w) => roads.addWays(w)))
       const mainWays = roads.size
       const metres = tileMetres(grid)
       const classes = streetClasses(metres)
       const boxes = streetBoxes(map, grid, area)
       await retry('streets', () =>
-        createScenarioSource({ deps: cachedDeps }).fetchStreets(boxes, classes, (w) =>
+        source.fetchStreets(grid, boxes, classes, (w) =>
           roads.addWays(w, (t) => area.streets[t] > 0),
         ),
       )
@@ -343,15 +360,13 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         }
       }
       await retry('forests', () =>
-        createScenarioSource({ deps: cachedDeps }).fetchForests(scenarioPieces(grid), (a) => {
+        source.fetchForests(survey, (a) => {
           forests.addAreas(a)
           if (climates.includes('tropic')) addZones(a)
         }),
       )
       if (climates.includes('tropic')) {
-        await retry('zones', () =>
-          createScenarioSource({ deps: cachedDeps }).fetchZones(scenarioPieces(grid), addZones),
-        )
+        await retry('zones', () => source.fetchZones(survey, addZones))
       }
       const forestTime = performance.now() - tf
 
@@ -363,26 +378,28 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         if (!climateSiteKinds(climate).length) return { collector: undefined, download: '' }
         const ti = performance.now()
         const collector = new IndustryCollector(grid)
-        const source = createScenarioSource({ deps: cachedDeps })
-        const pieces = scenarioPieces(grid)
+        // Every climate's sites come in one download; the collector keeps them all, and
+        // `placeSites` drops the kinds this climate lacks.
+        const elements = new Set<string>()
         await retry('industries', () =>
-          source.fetchIndustries(pieces, climate, (e) => collector.addElements(e)),
+          source.fetchIndustries(survey, (e) => {
+            for (const x of e) elements.add(`${x.type}/${x.id}`)
+            collector.addElements(e)
+          }),
         )
         if (SITE_INDUSTRIES.forest[climate]) {
-          await retry('forests', () => source.fetchForests(pieces, (a) => collector.addElements(a)))
+          await retry('forests', () => source.fetchForests(survey, (a) => collector.addElements(a)))
         }
-        const counted = await retry('industry count', () =>
-          source.count(pieces, { industries: { climate } }),
-        )
-        let served = 0
-        for (const p of pieces) served += await cachedOverpassBytes(industriesQuery(p, climate)!)
+        const cells = survey.parts.industries?.[0].result.cells ?? []
+        const served = await cachedCellBytes(INDUSTRIES.kind, cells)
+        const n = elements.size
         industryTime += performance.now() - ti
         return {
           collector,
           download:
-            `${counted.industries} elements, ${(served / 1e6).toFixed(1)} MB served, ` +
-            `${((counted.industries * BYTES_PER_INDUSTRY_ELEMENT) / 1e6).toFixed(1)} MB guessed ` +
-            `(${counted.industries ? Math.round(served / counted.industries) : 0} bytes each)`,
+            `${n} elements of every climate, ${(served / 1e6).toFixed(1)} MB served in ` +
+            `${cells.length} cells, ${((n * BYTES_PER_INDUSTRY_ELEMENT) / 1e6).toFixed(1)} MB ` +
+            `guessed (${n ? Math.round(served / n) : 0} bytes each)`,
         }
       }
 
@@ -403,7 +420,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       report.push(
         `- ${size}: highest peak ${hm.highestPeak}, highest height ${map.maxHeight()}, ` +
           `height limit ${heightLimit(map.maxHeight())}; sea ${pct(sea, inner)}, shore ${shore} tiles`,
-        `  - water: ${counts.areas} areas, ${counts.largeAreas} downloaded, ${counts.lines} river ways; ` +
+        `  - water: ${counts.areas} areas (all downloaded, those a tile across drawn), ${counts.lines} river ways; ` +
           `${water.lakes} lakes (${water.lakeTiles} tiles, ${water.lakesTrimmed} trimmed), ${water.rivers} rivers (${water.riverTiles} tiles), ` +
           `${water.shortRivers} short rivers left out; lowered ${pct(lowered, map.size)} of corners, ` +
           `at most by ${deepest} (${deepPlace.lat.toFixed(4)}, ${deepPlace.lng.toFixed(4)}); ${(waterTime / 1000).toFixed(1)} s`,

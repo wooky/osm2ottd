@@ -151,7 +151,7 @@ On the first tile loop after loading (in the Scenario Editor too, within a few s
 
 The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gains:
 
-- **Download:** with Industries on, one more query per piece, after the forests: the areas and points of the tags in [the table](#which-industry-a-site-becomes), with `out body geom`, and the farmland only in the climates that have farms or plantations. Counted in the survey and the size check (bytes per element to measure), listed as "Industries" in the large-download question, and shown as "Downloading industries".
+- **Download:** with Industries on, one more download on cells, after the forests: the areas and points of the tags in [the table](#which-industry-a-site-becomes) for every climate's kinds together, with `out body geom`, so that changing the climate downloads nothing; the kinds the climate doesn't have are left out as "no industry in this climate". The forests are downloaded too, in any climate, for forest sites. Counted in the survey and the size check (bytes per element to measure), listed as "Industries" in the large-download question, and shown as "Downloading industries".
 - **Build,** after the roads and town centres, which may change heights, and the climate's snow line and zones:
   1. site industries, largest first, levelling their land;
   2. farms and plantations;
@@ -165,7 +165,7 @@ The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gain
 ## User interface
 
 - **Scenario settings → Features:** an **Industries** checkbox, off by default, with the hint "Real mines, power stations, factories, farms and other industries that the climate has. Others are left out." When Cities and towns is off, the hint says industries need towns.
-- **Progress:** "Downloading industries: n of m pieces".
+- **Progress:** "Downloading industries", with its requests.
 - **Result panel:** the number of industries, the most common types ("12 farms, 4 coal mines, 2 power stations, …"), and the sites left out and why: "17 sites left out: 11 with no industry in this climate, 4 where the climate doesn't allow them, 2 with no room." Sites left out for spacing read "n too close to another of the same type". With no town, "No industries: OpenTTD needs a town first."
 - **Import instructions** as now: the player opens the file in the Scenario Editor, where **Fund new industry** adds more, one at a time or at random.
 

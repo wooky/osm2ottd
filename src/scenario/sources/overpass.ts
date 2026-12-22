@@ -1,31 +1,33 @@
 /**
- * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water, main
- * roads, town streets, forests, in sub-tropical the desert and rainforest areas
- * (docs/climate/spec.md, "Desert and rainforest"), and industrial sites
- * (docs/industries/spec.md, "Which industry a site becomes").
+ * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"): water, main roads,
+ * town streets, forests, the desert and rainforest areas (docs/climate/spec.md, "Desert and
+ * rainforest") and industrial sites (docs/industries/spec.md, "Which industry a site becomes"),
+ * on the fixed world cells of the download cache (docs/caching/spec.md).
  *
- * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
- * piece's river lines with their geometry and the bounding boxes of its water areas in one
- * request, then the geometry of only the areas at least a tile across, by id, in batches. Each
- * answer is handed to the caller as it arrives and kept nowhere.
+ * No download is narrowed by the climate or the map size, so the same cells serve every climate
+ * and size: water comes with every area whatever its size, industries with every climate's kinds,
+ * the desert and rainforest areas with every scenario, and roads in four layers by class, so a
+ * finer map adds the layers it needs. Each cell is handed to the caller as it arrives and kept
+ * nowhere.
  */
-import { fromMercator, latToY, lngToX } from '../../geo/mercator'
+import { fetchCells } from '../../cache/cellFetch'
+import { cellLevel, cellName, cellsCovering, compareNames, type Cell } from '../../cache/cells'
+import { boxCells, JSON_HEADER, type CellDownload } from '../../cache/downloads'
+import { storeOf } from '../../cache/store'
+import { surveyCells, type SurveyItem, type SurveyResult } from '../../cache/survey'
+import { COARSEST_LEVELS } from '../../cache/tuning'
+import { fromMercator, type Bounds } from '../../geo/mercator'
 import type { OverpassAreaElement } from '../../geo/raster'
-import { FetchError } from '../../heightmap/fetch'
-import { COUNT_BATCH } from '../../towns/sources/overpass'
 import {
   bbox,
-  overpassJson,
-  splitBounds,
   type OverpassRequestOptions,
   type OverpassSourceOptions,
-  type QueryBox,
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
-import type { Climate } from '../../state/climate'
+import { CLIMATES } from '../../state/climate'
 import { climateSiteKinds, type IndustryElement, type SiteKind } from '../industryInput'
 import type { OverpassRoadWay } from '../roadInput'
-import { STREET_BOX_BATCH } from '../tuning'
+import { STREET_CELL_BYTES } from '../tuning'
 import type { OverpassWaterWay } from '../waterInput'
 
 export const OSM_ATTRIBUTION =
@@ -34,115 +36,103 @@ export const SCENARIO_BUSY_MESSAGE =
   'The OpenStreetMap data server is busy right now. Try again in a moment.'
 const WATER_SOURCE = 'Water data'
 const ROAD_SOURCE = 'Road data'
-
-/** Largest piece, in degrees on each side, as for the town data. */
-export const PIECE_DEGREES = 0.5
 const STREET_SOURCE = 'Street data'
 const FOREST_SOURCE = 'Forest data'
 const ZONE_SOURCE = 'Desert and rainforest data'
 const INDUSTRY_SOURCE = 'Industry data'
 const COUNT_SOURCE = 'Map data'
 
-/** Water areas whose geometry is asked for in one request. */
-export const WATER_AREA_BATCH = 500
-
-const WATER_AREAS =
-  'wr["natural"="water"]["water"!~"^(canal|lagoon|moat)$"]{bbox};wr["waterway"="riverbank"]{bbox};'
-const RIVER_LINES = 'way["waterway"~"^(river|canal)$"]{bbox};'
-
-/** The box's query pieces: at most 0.5° on each side, split at 180°. */
-export function scenarioPieces(grid: MapGrid): QueryBox[] {
-  return splitBounds(fromMercator(grid.rect), PIECE_DEGREES)
-}
-
-/** A piece's river lines with geometry, then its water areas' ids and bounding boxes. */
-export function waterQuery(piece: QueryBox): string {
-  const b = bbox(piece)
-  return (
-    '[out:json][timeout:180];' +
-    `(${RIVER_LINES.replaceAll('{bbox}', b)});out body geom;` +
-    `(${WATER_AREAS.replaceAll('{bbox}', b)});out ids bb;`
-  )
-}
+/** The box (longitudes unwrapped) that the scenario downloads cover. */
+export const scenarioArea = (grid: MapGrid): Bounds => fromMercator(grid.rect)
 
 /** The main roads' `highway=*` values, with `secondary` when asked for; `_link` roads too. */
 export function mainRoadClasses(includeSecondary: boolean): string {
   return includeSecondary ? 'motorway|trunk|primary|secondary' : 'motorway|trunk|primary'
 }
 
-/** What to count in each piece: the main roads' classes, water, forests. */
-export interface CountKinds {
-  roads?: { includeSecondary: boolean }
-  water?: boolean
-  forests?: boolean
-  /** The desert and rainforest areas (sub-tropical). */
-  zones?: boolean
-  /** The industrial sites of a climate's kinds; nothing for a climate without any. */
-  industries?: { climate: Climate }
-}
+/**
+ * The road layers, by `highway=*` class (each with its `_link` roads): main roads take the first
+ * and, with secondary roads, the second; town streets take what their tile size needs.
+ */
+export const ROAD_LAYERS = [
+  { id: 'major', classes: ['motorway', 'trunk', 'primary'] },
+  { id: 'secondary', classes: ['secondary'] },
+  { id: 'tertiary', classes: ['tertiary'] },
+  { id: 'minor', classes: ['unclassified', 'residential', 'living_street'] },
+] as const
 
-/** The box's downloads, counted. */
-export interface ScenarioCounts {
-  roads: number
-  waterAreas: number
-  riverLines: number
-  forests: number
-  /** Desert, mangrove and swamp areas. */
-  zones: number
-  /** Industrial sites' elements, farmland included. */
-  industries: number
-}
-
-/** The counts each piece gets, in order. */
-function countStatements(kinds: CountKinds): ((b: string) => string)[] {
-  const out: ((b: string) => string)[] = []
-  if (kinds.roads) {
-    const classes = mainRoadClasses(kinds.roads.includeSecondary)
-    out.push((b) => `way["highway"~"^(${classes})(_link)?$"]${b};out count;`)
-  }
-  if (kinds.water) {
-    out.push((b) => `(${WATER_AREAS.replaceAll('{bbox}', b)});out count;`)
-    out.push((b) => `(${RIVER_LINES.replaceAll('{bbox}', b)});out count;`)
-  }
-  if (kinds.forests) out.push((b) => `${FORESTS.replaceAll('{bbox}', b)}out count;`)
-  if (kinds.zones) out.push((b) => `${ZONES.replaceAll('{bbox}', b)}out count;`)
-  const industries = kinds.industries && industryStatements(kinds.industries.climate)
-  if (industries) out.push((b) => `(${industries.replaceAll('{bbox}', b)});out count;`)
-  return out
-}
-
-/** One request counting `kinds` in each of `pieces`, piece by piece. */
-export function scenarioCountQuery(pieces: readonly QueryBox[], kinds: CountKinds): string {
-  const statements = countStatements(kinds)
-  return (
-    '[out:json][timeout:180];' +
-    pieces.map((p) => statements.map((s) => s(bbox(p))).join('')).join('')
-  )
-}
-
-const FORESTS = '(wr["landuse"="forest"]{bbox};wr["natural"="wood"]{bbox};);'
+export type RoadLayer = (typeof ROAD_LAYERS)[number]
 
 /**
- * A piece's forests: `landuse=forest` and `natural=wood` ways and multipolygons, with geometry
- * (`body`, so relations keep their members).
+ * A road layer's download. Main roads and streets share each layer's cells (the same kind); only
+ * the coarsest cell differs, as streets are fetched only around towns.
  */
-export function forestsQuery(piece: QueryBox): string {
-  const b = bbox(piece)
-  return `[out:json][timeout:180];${FORESTS.replaceAll('{bbox}', b)}out body geom;`
+export function roadLayer(layer: RoadLayer, use: 'roads' | 'streets'): CellDownload {
+  return {
+    name: use,
+    kind: `roads.${layer.id}.1`,
+    format: 'json',
+    header: JSON_HEADER,
+    statements: (b) => `way["highway"~"^(${layer.classes.join('|')})(_link)?$"]${bbox(b)};`,
+    output: 'out body geom;',
+    coarsest: COARSEST_LEVELS[use],
+  }
+}
+
+/** The layers holding any of `classes`. */
+export function layersFor(classes: readonly string[]): RoadLayer[] {
+  return ROAD_LAYERS.filter((l) => l.classes.some((c) => classes.includes(c)))
+}
+
+const WATER_AREAS =
+  'wr["natural"="water"]["water"!~"^(canal|lagoon|moat)$"]{bbox};wr["waterway"="riverbank"]{bbox};'
+const RIVER_LINES = 'way["waterway"~"^(river|canal)$"]{bbox};'
+
+/**
+ * River lines and every water area, with geometry (`body`, so relations keep their members). The
+ * map decides which areas are large enough to show (`WaterCollector`).
+ */
+export const WATER: CellDownload = {
+  name: 'water',
+  kind: 'water.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => `(${(RIVER_LINES + WATER_AREAS).replaceAll('{bbox}', bbox(b))});`,
+  output: 'out body geom;',
+  coarsest: COARSEST_LEVELS.water,
+}
+
+const FOREST_STATEMENTS = '(wr["landuse"="forest"]{bbox};wr["natural"="wood"]{bbox};);'
+
+/** `landuse=forest` and `natural=wood` ways and multipolygons, with geometry. */
+export const FORESTS: CellDownload = {
+  name: 'forests',
+  kind: 'forests.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => FOREST_STATEMENTS.replaceAll('{bbox}', bbox(b)),
+  output: 'out body geom;',
+  coarsest: COARSEST_LEVELS.forests,
 }
 
 /**
  * The desert and rainforest areas besides forests: bare ground for the desert, mangroves and
  * swamps for the rainforest (docs/climate/spec.md, "Sources").
  */
-const ZONES =
+const ZONE_STATEMENTS =
   '(wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]{bbox};' +
   'wr["landcover"~"^(sand|bare_ground)$"]{bbox};' +
   'wr["wetland"~"^(mangrove|swamp)$"]{bbox};);'
 
-/** A piece's desert, mangrove and swamp areas, with geometry. */
-export function zonesQuery(piece: QueryBox): string {
-  return `[out:json][timeout:180];${ZONES.replaceAll('{bbox}', bbox(piece))}out body geom;`
+/** Desert, mangrove and swamp areas, with geometry; downloaded for every climate. */
+export const ZONES: CellDownload = {
+  name: 'zones',
+  kind: 'zones.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => ZONE_STATEMENTS.replaceAll('{bbox}', bbox(b)),
+  output: 'out body geom;',
+  coarsest: COARSEST_LEVELS.zones,
 }
 
 /** Mines' tags; their `resource` picks the kind. */
@@ -177,12 +167,11 @@ const PRODUCTS: Partial<Record<SiteKind, string[]>> = {
 }
 
 /**
- * The statements (with `{bbox}`) for the sites of the kinds that `climate` has, but not forests,
- * which come with the forests download; empty when there are none. The statements may match more
- * than the kinds (a `resource` regex matches within values); `siteKind` sorts the answer.
+ * The statements (with `{bbox}`) for the sites of `kinds`, but not forests, which come with the
+ * forests download; empty when there are none. The statements may match more than the kinds (a
+ * `resource` regex matches within values); `siteKind` sorts the answer.
  */
-export function industryStatements(climate: Climate): string {
-  const kinds = climateSiteKinds(climate)
+export function industryStatements(kinds: readonly SiteKind[]): string {
   const want = (k: SiteKind) => kinds.includes(k)
   const of = (table: Partial<Record<SiteKind, string[]>>) => kinds.flatMap((k) => table[k] ?? [])
   const out: string[] = []
@@ -214,58 +203,58 @@ export function industryStatements(climate: Climate): string {
   return out.join('')
 }
 
-/**
- * A piece's industrial sites for `climate`: areas with geometry (`body`, so relations keep their
- * members) and points with their position; null for a climate without any.
- */
-export function industriesQuery(piece: QueryBox, climate: Climate): string | null {
-  const statements = industryStatements(climate)
-  if (!statements) return null
-  return `[out:json][timeout:180];(${statements.replaceAll('{bbox}', bbox(piece))});out body geom;`
+/** The site kinds of every climate together, so switching climate downloads nothing. */
+export const ALL_SITE_KINDS: readonly SiteKind[] = [
+  ...new Set(CLIMATES.flatMap((c) => climateSiteKinds(c))),
+]
+
+/** The industrial sites of every climate: areas with geometry and points with their position. */
+export const INDUSTRIES: CellDownload = {
+  name: 'industries',
+  kind: 'industries.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => `(${industryStatements(ALL_SITE_KINDS).replaceAll('{bbox}', bbox(b))});`,
+  output: 'out body geom;',
+  coarsest: COARSEST_LEVELS.industries,
 }
 
-/** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
-export function streetsQuery(boxes: readonly QueryBox[], classes: readonly string[]): string {
-  const way = `way["highway"~"^(${classes.join('|')})(_link)?$"]`
-  return `[out:json][timeout:180];(${boxes.map((b) => `${way}${bbox(b)};`).join('')});out body geom;`
+/** Which downloads a scenario wants. */
+export interface ScenarioWants {
+  roads?: { includeSecondary: boolean }
+  water?: boolean
+  forests?: boolean
+  zones?: boolean
+  industries?: boolean
 }
 
-/** A piece's main roads with their nodes and geometry. */
-export function roadsQuery(piece: QueryBox, includeSecondary: boolean): string {
-  const classes = mainRoadClasses(includeSecondary)
-  return `[out:json][timeout:180];way["highway"~"^(${classes})(_link)?$"]${bbox(piece)};out body geom;`
+export type ScenarioDownload = 'roads' | 'water' | 'forests' | 'zones' | 'industries'
+
+/** A number for each download. */
+export type ScenarioCounts = Record<ScenarioDownload, number>
+
+export const noCounts = (): ScenarioCounts => ({
+  roads: 0,
+  water: 0,
+  forests: 0,
+  zones: 0,
+  industries: 0,
+})
+
+/** The survey: what each wanted download fetches, and how much is to download or cached. */
+export interface ScenarioSurvey {
+  /** Elements to download, per download (the road layers' together). */
+  counts: ScenarioCounts
+  /** Bytes the cache holds, per download. */
+  cachedBytes: ScenarioCounts
+  /** Each wanted download's cells: one per road layer, one for each other download. */
+  parts: Partial<Record<ScenarioDownload, { download: CellDownload; result: SurveyResult }[]>>
 }
 
-/**
- * The geometry of the given ways and relations. `out body geom`, not `out tags geom`: `tags`
- * leaves out a relation's members, and with them a multipolygon's whole geometry.
- */
-export function waterAreasQuery(ids: readonly { type: string; id: number }[]): string {
-  const of = (type: string, short: string) => {
-    const list = ids.filter((e) => e.type === type).map((e) => e.id)
-    return list.length ? `${short}(id:${list.join(',')});` : ''
-  }
-  return `[out:json][timeout:180];(${of('way', 'way')}${of('relation', 'rel')});out body geom;`
-}
-
-interface Bounds {
-  minlat: number
-  minlon: number
-  maxlat: number
-  maxlon: number
-}
-
-/** An element of the first water answer: a river way, or an area's id and bounding box. */
-interface WaterElement extends OverpassWaterWay {
-  bounds?: Bounds
-}
-
-/** Whether a bounding box is at least one tile across on its narrow side. */
-export function atLeastATile(b: Bounds, grid: MapGrid): boolean {
-  let dx = lngToX(b.maxlon) - lngToX(b.minlon)
-  if (dx < 0) dx += 1 // across the antimeridian
-  const dy = latToY(b.minlat) - latToY(b.maxlat)
-  return dx >= grid.tileWidth && dy >= grid.tileHeight
+export interface PieceProgress {
+  /** After each request, with the requests done and all of them known so far. */
+  onPiece?: (done: number, total: number) => void
+  signal?: AbortSignal
 }
 
 export interface WaterSink {
@@ -273,69 +262,57 @@ export interface WaterSink {
   lines: (ways: OverpassWaterWay[]) => void
 }
 
-export interface WaterCounts {
-  /** Water areas found, and those large enough to download. */
-  areas: number
-  largeAreas: number
-  lines: number
-}
-
-export interface PieceProgress {
-  onPiece?: (done: number, total: number) => void
-  signal?: AbortSignal
-}
-
 export interface ScenarioSource {
   readonly attribution: string
-  /** The box's lakes, wide rivers and river lines, piece by piece. */
-  fetchWater(
-    grid: MapGrid,
-    pieces: readonly QueryBox[],
-    sink: WaterSink,
-    opts?: PieceProgress,
-  ): Promise<WaterCounts>
-  /** The box's main roads, and secondary roads if asked for, piece by piece. */
+  /** Which cells each wanted download fetches, with counts for those not cached. */
+  count(grid: MapGrid, wants: ScenarioWants, opts?: PieceProgress): Promise<ScenarioSurvey>
+  /** The main roads of the survey's layers. */
   fetchRoads(
-    pieces: readonly QueryBox[],
-    includeSecondary: boolean,
+    survey: ScenarioSurvey,
     onWays: (ways: OverpassRoadWay[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
-  /** Count the downloads of `kinds` in `pieces`, `COUNT_BATCH` pieces a request. */
-  count(
-    pieces: readonly QueryBox[],
-    kinds: CountKinds,
-    opts?: PieceProgress,
-  ): Promise<ScenarioCounts>
-  /** The box's forest areas, piece by piece. */
+  /** The lakes, wide rivers and river lines. */
+  fetchWater(survey: ScenarioSurvey, sink: WaterSink, opts?: PieceProgress): Promise<void>
   fetchForests(
-    pieces: readonly QueryBox[],
+    survey: ScenarioSurvey,
     onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
-  /** The box's desert, mangrove and swamp areas, piece by piece. */
   fetchZones(
-    pieces: readonly QueryBox[],
+    survey: ScenarioSurvey,
     onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
-  /** The box's industrial sites for `climate`, piece by piece; none for toyland. */
+  /** The industrial sites of every climate. */
   fetchIndustries(
-    pieces: readonly QueryBox[],
-    climate: Climate,
+    survey: ScenarioSurvey,
     onElements: (elements: IndustryElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
-  /** Town streets of `classes` in the towns' boxes, `STREET_BOX_BATCH` boxes a request. */
+  /**
+   * Town streets of `classes`, in the layers holding them, on the cells that touch the towns'
+   * street boxes.
+   */
   fetchStreets(
-    boxes: readonly QueryBox[],
+    grid: MapGrid,
+    boxes: readonly Bounds[],
     classes: readonly string[],
     onWays: (ways: OverpassRoadWay[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
 }
 
+/** The cells touching any of `boxes`, at one level, each once and none inside another. */
+export function streetCells(grid: MapGrid, boxes: readonly Bounds[]): Cell[] {
+  const level = cellLevel(scenarioArea(grid), COARSEST_LEVELS.streets)
+  const byName = new Map<string, Cell>()
+  for (const b of boxes) for (const c of cellsCovering(b, level)) byName.set(cellName(c), c)
+  return [...byName.keys()].sort(compareNames).map((n) => byName.get(n)!)
+}
+
 export function createScenarioSource(opts: OverpassSourceOptions = {}): ScenarioSource {
+  const store = storeOf(opts.cache)
   const request = (source: string, signal?: AbortSignal): OverpassRequestOptions => ({
     ...opts,
     source,
@@ -343,148 +320,109 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
     signal,
   })
 
+  /** Fetch every part of a download, handing on each cell's elements. */
+  async function fetchParts<T>(
+    survey: ScenarioSurvey,
+    which: ScenarioDownload,
+    source: string,
+    bytesEach: number,
+    onElements: (elements: T[]) => void,
+    { onPiece, signal }: PieceProgress = {},
+  ) {
+    const parts = survey.parts[which] ?? []
+    for (let k = 0; k < parts.length; k++) {
+      const { download, result } = parts[k]
+      await fetchCells(download, result.cells, {
+        store,
+        request: request(source, signal),
+        estimates: new Map([...result.counts].map(([c, n]) => [c, n * bytesEach])),
+        onCell: ({ text }) => onElements((JSON.parse(text) as { elements: T[] }).elements),
+        // One part counts its requests; several count their parts.
+        onBatch: parts.length === 1 ? onPiece : undefined,
+      })
+      if (parts.length > 1) onPiece?.(k + 1, parts.length)
+    }
+  }
+
   return {
     attribution: OSM_ATTRIBUTION,
 
-    async fetchWater(grid, pieces, sink, { onPiece, signal } = {}) {
-      const counts: WaterCounts = { areas: 0, largeAreas: 0, lines: 0 }
-      const seenAreas = new Set<string>()
-      const seenLines = new Set<number>()
-      for (let p = 0; p < pieces.length; p++) {
-        const json = await overpassJson<{ elements?: WaterElement[]; remark?: string }>(
-          waterQuery(pieces[p]),
-          request(WATER_SOURCE, signal),
-        )
-        const lines: OverpassWaterWay[] = []
-        const large: { type: string; id: number }[] = []
-        for (const e of json.elements ?? []) {
-          if (e.geometry) {
-            if (seenLines.has(e.id)) continue
-            seenLines.add(e.id)
-            lines.push(e)
-            continue
-          }
-          const key = `${e.type}/${e.id}`
-          if (seenAreas.has(key)) continue
-          seenAreas.add(key)
-          counts.areas++
-          if (e.bounds && atLeastATile(e.bounds, grid)) large.push({ type: e.type, id: e.id })
-        }
-        counts.lines += lines.length
-        counts.largeAreas += large.length
-        sink.lines(lines)
-        for (let k = 0; k < large.length; k += WATER_AREA_BATCH) {
-          const areas = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
-            waterAreasQuery(large.slice(k, k + WATER_AREA_BATCH)),
-            request(WATER_SOURCE, signal),
-          )
-          sink.areas(areas.elements ?? [])
-        }
-        onPiece?.(p + 1, pieces.length)
+    async count(grid, wants, { onPiece, signal } = {}) {
+      const area = scenarioArea(grid)
+      const named: { which: ScenarioDownload; download: CellDownload }[] = []
+      if (wants.roads) {
+        const classes = mainRoadClasses(wants.roads.includeSecondary).split('|')
+        for (const l of layersFor(classes))
+          named.push({ which: 'roads', download: roadLayer(l, 'roads') })
       }
-      return counts
+      if (wants.water) named.push({ which: 'water', download: WATER })
+      if (wants.forests) named.push({ which: 'forests', download: FORESTS })
+      if (wants.zones) named.push({ which: 'zones', download: ZONES })
+      if (wants.industries) named.push({ which: 'industries', download: INDUSTRIES })
+      const items: SurveyItem[] = named.map(({ download }) => ({
+        download,
+        cells: boxCells(download, area),
+      }))
+      const results = await surveyCells(items, {
+        store,
+        request: request(COUNT_SOURCE, signal),
+        onProgress: onPiece,
+      })
+      const survey: ScenarioSurvey = { counts: noCounts(), cachedBytes: noCounts(), parts: {} }
+      named.forEach(({ which, download }, k) => {
+        survey.counts[which] += results[k].count
+        survey.cachedBytes[which] += results[k].cachedBytes
+        ;(survey.parts[which] ??= []).push({ download, result: results[k] })
+      })
+      return survey
     },
 
-    async fetchRoads(pieces, includeSecondary, onWays, { onPiece, signal } = {}) {
-      for (let p = 0; p < pieces.length; p++) {
-        const json = await overpassJson<{ elements?: OverpassRoadWay[]; remark?: string }>(
-          roadsQuery(pieces[p], includeSecondary),
-          request(ROAD_SOURCE, signal),
-        )
-        onWays(json.elements ?? [])
-        onPiece?.(p + 1, pieces.length)
-      }
-    },
+    fetchRoads: (survey, onWays, o) =>
+      fetchParts(survey, 'roads', ROAD_SOURCE, BYTES_PER_ROAD_ESTIMATE, onWays, o),
 
-    async count(pieces, kinds, { onPiece, signal } = {}) {
-      const counts: ScenarioCounts = {
-        roads: 0,
-        waterAreas: 0,
-        riverLines: 0,
-        forests: 0,
-        zones: 0,
-        industries: 0,
-      }
-      const per = countStatements(kinds).length
-      if (!per) return counts
-      for (let at = 0; at < pieces.length; at += COUNT_BATCH) {
-        const batch = pieces.slice(at, at + COUNT_BATCH)
-        const json = await overpassJson<{
-          elements?: { type: string; tags?: Record<string, string> }[]
-          remark?: string
-        }>(scenarioCountQuery(batch, kinds), request(COUNT_SOURCE, signal))
-        const totals = (json.elements ?? [])
-          .filter((e) => e.type === 'count')
-          .map((e) => Number(e.tags?.total ?? 0))
-        if (totals.length !== batch.length * per || totals.some((n) => !Number.isFinite(n))) {
-          throw new FetchError(
-            `${COUNT_SOURCE}: the server's counts could not be read.`,
-            'invalid',
-            COUNT_SOURCE,
-          )
-        }
-        for (let p = 0; p < batch.length; p++) {
-          const own = totals.slice(p * per, (p + 1) * per)
-          if (kinds.roads) counts.roads += own.shift()!
-          if (kinds.water) {
-            counts.waterAreas += own.shift()!
-            counts.riverLines += own.shift()!
-          }
-          if (kinds.forests) counts.forests += own.shift()!
-          if (kinds.zones) counts.zones += own.shift()!
-          if (own.length) counts.industries += own.shift()!
-        }
-        onPiece?.(Math.min(at + COUNT_BATCH, pieces.length), pieces.length)
-      }
-      return counts
-    },
+    fetchWater: (survey, sink, o) =>
+      fetchParts<OverpassWaterWay & OverpassAreaElement>(
+        survey,
+        'water',
+        WATER_SOURCE,
+        BYTES_PER_WATER_ESTIMATE,
+        (elements) => {
+          // Each side takes what is its own by its tags.
+          sink.lines(elements)
+          sink.areas(elements)
+        },
+        o,
+      ),
 
-    async fetchForests(pieces, onAreas, { onPiece, signal } = {}) {
-      for (let p = 0; p < pieces.length; p++) {
-        const json = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
-          forestsQuery(pieces[p]),
-          request(FOREST_SOURCE, signal),
-        )
-        onAreas(json.elements ?? [])
-        onPiece?.(p + 1, pieces.length)
-      }
-    },
+    fetchForests: (survey, onAreas, o) =>
+      fetchParts(survey, 'forests', FOREST_SOURCE, BYTES_PER_AREA_ESTIMATE, onAreas, o),
 
-    async fetchZones(pieces, onAreas, { onPiece, signal } = {}) {
-      for (let p = 0; p < pieces.length; p++) {
-        const json = await overpassJson<{ elements?: OverpassAreaElement[]; remark?: string }>(
-          zonesQuery(pieces[p]),
-          request(ZONE_SOURCE, signal),
-        )
-        onAreas(json.elements ?? [])
-        onPiece?.(p + 1, pieces.length)
-      }
-    },
+    fetchZones: (survey, onAreas, o) =>
+      fetchParts(survey, 'zones', ZONE_SOURCE, BYTES_PER_AREA_ESTIMATE, onAreas, o),
 
-    async fetchIndustries(pieces, climate, onElements, { onPiece, signal } = {}) {
-      for (let p = 0; p < pieces.length; p++) {
-        const query = industriesQuery(pieces[p], climate)
-        if (!query) break
-        const json = await overpassJson<{ elements?: IndustryElement[]; remark?: string }>(
-          query,
-          request(INDUSTRY_SOURCE, signal),
-        )
-        onElements(json.elements ?? [])
-        onPiece?.(p + 1, pieces.length)
-      }
-    },
+    fetchIndustries: (survey, onElements, o) =>
+      fetchParts(survey, 'industries', INDUSTRY_SOURCE, BYTES_PER_AREA_ESTIMATE, onElements, o),
 
-    async fetchStreets(boxes, classes, onWays, { onPiece, signal } = {}) {
-      const batches = Math.ceil(boxes.length / STREET_BOX_BATCH)
-      for (let b = 0; b < batches; b++) {
-        const batch = boxes.slice(b * STREET_BOX_BATCH, (b + 1) * STREET_BOX_BATCH)
-        const json = await overpassJson<{ elements?: OverpassRoadWay[]; remark?: string }>(
-          streetsQuery(batch, classes),
-          request(STREET_SOURCE, signal),
-        )
-        onWays(json.elements ?? [])
-        onPiece?.(b + 1, batches)
+    async fetchStreets(grid, boxes, classes, onWays, { onPiece, signal } = {}) {
+      const cells = streetCells(grid, boxes)
+      const layers = layersFor(classes)
+      const estimates = new Map(cells.map((c) => [cellName(c), STREET_CELL_BYTES]))
+      for (let k = 0; k < layers.length; k++) {
+        await fetchCells(roadLayer(layers[k], 'streets'), cells, {
+          store,
+          request: request(STREET_SOURCE, signal),
+          estimates,
+          onCell: ({ text }) =>
+            onWays((JSON.parse(text) as { elements: OverpassRoadWay[] }).elements),
+          onBatch: layers.length === 1 ? onPiece : undefined,
+        })
+        if (layers.length > 1) onPiece?.(k + 1, layers.length)
       }
     },
   }
 }
+
+/** Rough bytes per element, only for batching requests (the size check has its own). */
+const BYTES_PER_ROAD_ESTIMATE = 930
+const BYTES_PER_WATER_ESTIMATE = 1500
+const BYTES_PER_AREA_ESTIMATE = 2000

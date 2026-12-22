@@ -9,7 +9,8 @@ import { unzlibSync } from 'fflate'
 import { fromMercator, latToY, lngToX } from '../geo/mercator'
 import { defaultFetchDeps, type FetchDeps } from '../heightmap/fetch'
 import { OVERPASS_ENDPOINTS } from '../heightmap/sources/overpass'
-import { queryKey, setDefaultDownloadCache } from '../cache/store'
+import { cellName, type Cell } from '../cache/cells'
+import { cellKey, queryKey, setDefaultDownloadCache } from '../cache/store'
 import { createDiskStore, requestFile } from './diskStore'
 import type { MapSize } from '../state/mapSize'
 
@@ -58,6 +59,12 @@ const cacheFile = (url: string, body: string) => requestFile(CACHE, url, body)
  */
 const diskCache = createDiskStore(CACHE, OVERPASS_MAIN)
 setDefaultDownloadCache(diskCache)
+
+/** The bytes of a download's cells in the cache. */
+export async function cachedCellBytes(kind: string, cells: readonly Cell[]): Promise<number> {
+  const rows = await diskCache.rows(cells.map((c) => cellKey(kind, cellName(c))))
+  return rows.reduce((a, r) => a + r.size, 0)
+}
 
 /** The size of an Overpass answer as served, from the cache; 0 if it isn't cached. */
 export async function cachedOverpassBytes(query: string): Promise<number> {

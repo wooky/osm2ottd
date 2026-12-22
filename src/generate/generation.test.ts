@@ -240,6 +240,7 @@ describe('Generation', () => {
         zonesMegabytes: 0,
         industriesMegabytes: 0,
         totalMegabytes: 120,
+        cachedMegabytes: 0,
       },
     })
     generation.answer('continue')

@@ -32,8 +32,6 @@ const SOURCE = 'Town data'
 
 /** A building cell with more buildings than this is downloaded as its four children. */
 export const MAX_CELL_BUILDINGS = 1_000_000
-/** Pieces counted per request by the scenario's survey, which still uses pieces. */
-export const COUNT_BATCH = 40
 /** Download size per building as CSV (measured: 29.3 bytes over 1,175,003 buildings). */
 export const BYTES_PER_BUILDING = 30
 /** Download size per land-use area with its outline (measured: 11,578 areas in 18.5 MB). */

@@ -14,6 +14,8 @@ export interface FakeElement {
   type: string
   id: number
   tags?: Record<string, string>
+  /** A way's node ids. */
+  nodes?: number[]
   /** A node's position. */
   lat?: number
   lon?: number
@@ -32,6 +34,13 @@ export interface FakeWorld {
   buildings?: FakeBuilding[]
   landUse?: FakeElement[]
   coastlines?: FakeElement[]
+  /** Ways with `highway=*`; each road layer's query gets its own classes. */
+  roads?: FakeElement[]
+  water?: FakeElement[]
+  forests?: FakeElement[]
+  /** Desert and rainforest areas. */
+  zones?: FakeElement[]
+  industries?: FakeElement[]
 }
 
 const BOX = /\((-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\)/
@@ -75,6 +84,18 @@ const centre = (e: FakeElement): Point => {
 /** The elements of the world a statement asks for, in its box. */
 function select(world: FakeWorld, segment: string): (FakeElement | FakeBuilding)[] {
   const b = parseBox(segment)
+  const near = (list?: FakeElement[]) => (list ?? []).filter((e) => touches(b, e))
+  const highway = /"highway"~"\^\(([a-z_|]+)\)/.exec(segment)
+  if (highway) {
+    const classes = highway[1].split('|')
+    return near(world.roads).filter((e) =>
+      classes.includes((e.tags?.highway ?? '').replace(/_link$/, '')),
+    )
+  }
+  if (segment.includes('"waterway"')) return near(world.water)
+  if (segment.includes('"landuse"="forest"')) return near(world.forests)
+  if (segment.includes('"wetland"')) return near(world.zones)
+  if (segment.includes('"petroleum_well"')) return near(world.industries)
   if (segment.includes('"place"')) return (world.places ?? []).filter((e) => touches(b, e))
   if (segment.includes('"building"')) return (world.buildings ?? []).filter((e) => inBox(b, e))
   if (segment.includes('"landuse"')) return (world.landUse ?? []).filter((e) => touches(b, e))

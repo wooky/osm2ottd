@@ -1,8 +1,9 @@
 /**
  * OSM water onto the scenario's tiles (docs/scenario/spec.md, "Water", "Sources"): lake and wide
  * river areas to the tiles whose centres they cover, and river and canal ways, joined where they
- * meet end to end, to 4-connected paths of tiles. Pieces of a large box are added one after
- * another; the same area or way coming in two pieces is added once.
+ * meet end to end, to 4-connected paths of tiles. Cells of a large box are added one after
+ * another; the same area or way coming in two cells is added once. Every water area is downloaded,
+ * whatever the map size, and only those at least a tile across are drawn.
  */
 import {
   areaLines,
@@ -12,6 +13,8 @@ import {
   type OverpassAreaElement,
   type OverpassPoint,
 } from '../geo/raster'
+import { elementBounds } from '../cache/clip'
+import { latToY, lngToX, type Bounds } from '../geo/mercator'
 import type { MapGrid } from '../heightmap/tiles'
 import { cellTile, innerCell } from './cells'
 import { NOT_LAKE_WATER } from './tuning'
@@ -27,6 +30,14 @@ export interface OverpassWaterWay {
 }
 
 const NOT_LAKE = new Set<string>(NOT_LAKE_WATER)
+
+/** Whether a bounding box is at least one tile across on its narrow side. */
+export function atLeastATile(b: Bounds, grid: MapGrid): boolean {
+  let dx = lngToX(b.east) - lngToX(b.west)
+  if (dx < 0) dx += 1 // across the antimeridian
+  const dy = latToY(b.south) - latToY(b.north)
+  return dx >= grid.tileWidth && dy >= grid.tileHeight
+}
 
 /** Whether an area is a lake: `natural=water`, unless its `water=*` says otherwise. */
 export function isLake(tags: Record<string, string> | undefined): boolean {
@@ -72,6 +83,8 @@ export class WaterCollector {
       const out = isRiverArea(e.tags) ? this.riverArea : isLake(e.tags) ? this.lake : null
       if (!out) continue
       this.areas.add(key)
+      const bounds = elementBounds(e)
+      if (!bounds || !atLeastATile(bounds, this.grid)) continue
       const area = areaLines(e, this.grid)
       if (area.length) fillArea(area, this.grid, (cell) => (out[this.tile(cell)] = 1))
     }

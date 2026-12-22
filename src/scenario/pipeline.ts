@@ -32,10 +32,10 @@ import { RoadCollector } from './roadInput'
 import { planRoads } from './roads'
 import { needsQuestion, scenarioEstimate, type ScenarioEstimate } from './size'
 import {
+  layersFor,
   mainRoadClasses,
-  scenarioPieces,
-  type ScenarioCounts,
   type ScenarioSource,
+  type ScenarioSurvey,
 } from './sources/overpass'
 import { seaAndShore, terrainMap } from './terrain'
 import { setVoidEdges } from './tiles'
@@ -48,7 +48,6 @@ import {
   townArea,
   townInputs,
 } from './towns'
-import { STREET_BOX_BATCH } from './tuning'
 import { buildWater } from './water'
 import { WaterCollector } from './waterInput'
 import { writeSavegame } from './savegame/writer'
@@ -189,9 +188,10 @@ export async function generateScenario(
   // Sub-tropical takes its rainforest from the forests, so downloads them even with Forests off.
   const tropic = request.climate === 'tropic'
   const industriesOn = !!features.industries
-  // Forest industries come from the forest areas, downloaded with Forests off too.
+  // Forest industries come from the forest areas, downloaded with Forests off too, in every
+  // climate, so switching climate downloads nothing more.
   const forestSites = industriesOn && !!SITE_INDUSTRIES.forest[request.climate]
-  const forestAreas = forests || tropic || forestSites
+  const forestAreas = forests || tropic || industriesOn
 
   // Terrain: the heightmap's image, turned for the orientation and imported counter clockwise
   // as OpenTTD does.
@@ -208,26 +208,28 @@ export async function generateScenario(
   const { image } = terrain
   const map = terrainMap(image.pixels, image.width, image.height, terrain.highestPeak)
   seaAndShore(map)
-  const pieces = scenarioPieces(grid)
   const metres = tileMetres(grid)
 
   // The survey and one size check for everything. The town pipeline hands its estimate over
   // when it has one; otherwise the check runs without it.
+  // The desert and rainforest areas come with every scenario, whatever the climate.
   let sizing: TownSizing | null = null
+  const surveys: { last?: ScenarioSurvey } = {}
   const sizeCheck = async (townEstimate: TownEstimate | null): Promise<TownSizing | null> => {
-    const counts: ScenarioCounts = await deps.data.count(
-      pieces,
+    const survey = await deps.data.count(
+      grid,
       {
         roads: roads ? { includeSecondary: !!roads.includeSecondary } : undefined,
         water,
         forests: forestAreas,
-        zones: tropic,
-        industries: industriesOn ? { climate: request.climate } : undefined,
+        zones: true,
+        industries: industriesOn,
       },
       pieceProgress('count'),
     )
     check()
-    const estimate = scenarioEstimate(counts, townEstimate, metres)
+    surveys.last = survey
+    const estimate = scenarioEstimate(survey.counts, townEstimate, survey.cachedBytes)
     sizing = needsQuestion(estimate) ? await deps.chooseLarge(estimate) : 'buildings'
     if (!sizing) throw cancelled()
     return sizing
@@ -245,6 +247,7 @@ export async function generateScenario(
     attribution.push(deps.towns.attribution)
   }
   if (!sizing) await sizeCheck(null)
+  const surveyed = surveys.last!
   const anyData = !!roads || water || forestAreas || industriesOn || found.towns.length > 0
   if (anyData && !attribution.includes(deps.data.attribution)) {
     attribution.push(deps.data.attribution)
@@ -253,21 +256,15 @@ export async function generateScenario(
   // Downloads, each into its collector.
   const roadWays = new RoadCollector(grid)
   if (roads) {
-    progress('roads', 0, pieces.length)
-    await deps.data.fetchRoads(
-      pieces,
-      !!roads.includeSecondary,
-      (w) => roadWays.addWays(w),
-      pieceProgress('roads'),
-    )
+    progress('roads', 0, 1)
+    await deps.data.fetchRoads(surveyed, (w) => roadWays.addWays(w), pieceProgress('roads'))
     check()
   }
   const waterIn = new WaterCollector(grid)
   if (water) {
-    progress('water', 0, pieces.length)
+    progress('water', 0, 1)
     await deps.data.fetchWater(
-      grid,
-      pieces,
+      surveyed,
       { areas: (e) => waterIn.addAreas(e), lines: (w) => waterIn.addLines(w) },
       pieceProgress('water'),
     )
@@ -277,9 +274,9 @@ export async function generateScenario(
   const zoneIn = new ZoneCollector(grid)
   const siteIn = new IndustryCollector(grid)
   if (forestAreas) {
-    progress('forests', 0, pieces.length)
+    progress('forests', 0, 1)
     await deps.data.fetchForests(
-      pieces,
+      surveyed,
       (a) => {
         if (forests) forestIn.addAreas(a)
         if (tropic) zoneIn.addAreas(a)
@@ -289,16 +286,20 @@ export async function generateScenario(
     )
     check()
   }
-  if (tropic) {
-    progress('zones', 0, pieces.length)
-    await deps.data.fetchZones(pieces, (a) => zoneIn.addAreas(a), pieceProgress('zones'))
-    check()
-  }
+  // Downloaded in every climate; only sub-tropical has the zones.
+  progress('zones', 0, 1)
+  await deps.data.fetchZones(
+    surveyed,
+    (a) => {
+      if (tropic) zoneIn.addAreas(a)
+    },
+    pieceProgress('zones'),
+  )
+  check()
   if (industriesOn) {
-    progress('industries', 0, pieces.length)
+    progress('industries', 0, 1)
     await deps.data.fetchIndustries(
-      pieces,
-      request.climate,
+      surveyed,
       (e) => siteIn.addElements(e),
       pieceProgress('industries'),
     )
@@ -312,8 +313,9 @@ export async function generateScenario(
     const classes = streetClasses(metres).filter((c) => !whole.includes(c))
     const boxes = streetBoxes(map, grid, area)
     if (classes.length && boxes.length) {
-      progress('streets', 0, Math.ceil(boxes.length / STREET_BOX_BATCH))
+      progress('streets', 0, layersFor(classes).length)
       await deps.data.fetchStreets(
+        grid,
         boxes,
         classes,
         (w) => roadWays.addWays(w, (t) => area.streets[t] > 0),

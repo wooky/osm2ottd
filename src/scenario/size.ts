@@ -7,16 +7,16 @@
  * the Utrecht box and the samples' downloads (December 2026).
  */
 import { CONFIRM_ABOVE_MB, type TownEstimate } from '../towns/sources/overpass'
-import type { ScenarioCounts } from './sources/overpass'
+import { noCounts, type ScenarioCounts } from './sources/overpass'
 
 /** A main road with its nodes and geometry (`out body geom`). */
 export const BYTES_PER_ROAD = 930
-/** A water area's id and bounding box (`out ids bb`). */
-export const BYTES_PER_WATER_BOX = 160
-/** A river or canal line with its geometry. */
-export const BYTES_PER_RIVER_LINE = 1200
-/** A water area large enough to show, with its geometry (`out body geom`). */
-export const BYTES_PER_WATER_AREA = 3300
+/**
+ * A water element with its geometry: river lines (measured 1,200 bytes), areas large enough to
+ * show (3,300) and the many small ponds, now downloaded whatever the map size. Not yet measured
+ * for the mix (caching plan, Phase 8).
+ */
+export const BYTES_PER_WATER_ELEMENT = 1500
 /** A forest area with its geometry (`out body geom`). */
 export const BYTES_PER_FOREST = 1700
 /** A desert, mangrove or swamp area with its geometry: not measured, taken as a forest's. */
@@ -29,15 +29,6 @@ export const BYTES_PER_ZONE_AREA = BYTES_PER_FOREST
  */
 export const BYTES_PER_INDUSTRY_ELEMENT = 2000
 
-/**
- * The share of water areas at least a tile across, whose geometry is downloaded: 18% on 156 m
- * tiles and 75% on 20 m tiles around Utrecht, in between linearly.
- */
-export function largeWaterShare(tileMetres: number): number {
-  const t = (156 - tileMetres) / (156 - 20)
-  return Math.min(0.75, Math.max(0.18, 0.18 + t * (0.75 - 0.18)))
-}
-
 export interface ScenarioEstimate {
   /** The town download's estimate, when towns are on and the box has places. */
   towns: TownEstimate | null
@@ -48,22 +39,24 @@ export interface ScenarioEstimate {
   zonesMegabytes: number
   /** The industrial sites and farmland. */
   industriesMegabytes: number
-  /** Everything, with the towns sized from buildings. */
+  /** Everything to download, with the towns sized from buildings. */
   totalMegabytes: number
+  /** What the cache already holds of everything, towns included. */
+  cachedMegabytes: number
 }
 
+/**
+ * The size check from the counts of what is to download, the bytes already cached (by download)
+ * and the town estimate.
+ */
 export function scenarioEstimate(
   counts: ScenarioCounts,
   towns: TownEstimate | null,
-  tileMetres: number,
+  cachedBytes: ScenarioCounts = noCounts(),
 ): ScenarioEstimate {
   const mb = (bytes: number) => bytes / 1e6
   const roadsMegabytes = mb(counts.roads * BYTES_PER_ROAD)
-  const waterMegabytes = mb(
-    counts.waterAreas * BYTES_PER_WATER_BOX +
-      counts.waterAreas * largeWaterShare(tileMetres) * BYTES_PER_WATER_AREA +
-      counts.riverLines * BYTES_PER_RIVER_LINE,
-  )
+  const waterMegabytes = mb(counts.water * BYTES_PER_WATER_ELEMENT)
   const forestsMegabytes = mb(counts.forests * BYTES_PER_FOREST)
   const zonesMegabytes = mb(counts.zones * BYTES_PER_ZONE_AREA)
   const industriesMegabytes = mb(counts.industries * BYTES_PER_INDUSTRY_ELEMENT)
@@ -81,6 +74,9 @@ export function scenarioEstimate(
       zonesMegabytes +
       industriesMegabytes +
       (towns?.buildingMegabytes ?? 0),
+    cachedMegabytes:
+      mb(Object.values(cachedBytes).reduce((a, b) => a + b, 0)) +
+      (towns?.buildingCachedMegabytes ?? 0),
   }
 }
 

@@ -390,6 +390,7 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
   zonesMegabytes: 0,
   industriesMegabytes: 0,
   totalMegabytes: 142,
+  cachedMegabytes: 0,
   ...patch,
 })
 

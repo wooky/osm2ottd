@@ -111,16 +111,13 @@ const towns: TownSource = {
 const data: ScenarioSource = {
   attribution: 'Map data: made up',
   count: async () => ({
-    roads: 100,
-    waterAreas: 0,
-    riverLines: 1,
-    forests: 100,
-    zones: 0,
-    industries: 0,
+    counts: { roads: 100, water: 1, forests: 100, zones: 0, industries: 0 },
+    cachedBytes: { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 },
+    parts: {},
   }),
   async fetchZones() {},
   async fetchIndustries() {},
-  async fetchRoads(_pieces, _secondary, onWays) {
+  async fetchRoads(_survey, onWays) {
     const ways = []
     for (let k = 0; k < 20; k++) {
       const lat = 46.3 + k * 0.065
@@ -140,7 +137,7 @@ const data: ScenarioSource = {
     }
     onWays(ways)
   },
-  async fetchWater(_grid, _pieces, sink) {
+  async fetchWater(_survey, sink) {
     sink.lines([
       {
         type: 'way',
@@ -150,9 +147,8 @@ const data: ScenarioSource = {
         geometry: line(10, 46.33, 12, 47.55),
       },
     ])
-    return { areas: 0, largeAreas: 0, lines: 1 }
   },
-  async fetchForests(_pieces, onAreas) {
+  async fetchForests(_survey, onAreas) {
     const areas = []
     for (let k = 0; k < 100; k++) {
       const lat = 46.3 + (k % 10) * 0.13

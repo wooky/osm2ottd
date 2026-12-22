@@ -58,8 +58,11 @@ export const STREET_MARGIN = 2
 export const SECONDARY_STREET_METRES = 160
 export const TERTIARY_STREET_METRES = 100
 export const MINOR_STREET_METRES = 35
-/** Town boxes asked for in one street query. */
-export const STREET_BOX_BATCH = 25
+/**
+ * A town street cell's answer, guessed for batching (street cells aren't counted): a dense 1/16°
+ * cell of minor streets is a few megabytes.
+ */
+export const STREET_CELL_BYTES = 4e6
 
 /** Fully grown trees on each forest tile: from the tile's hash, at least and at most. */
 export const FOREST_TREES_MIN = 2

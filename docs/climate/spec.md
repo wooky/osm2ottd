@@ -47,7 +47,7 @@ Both come from the selection, like the start year.
 
 The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gains:
 
-- **Downloads (sub-tropical only):** the desert and rainforest areas, piece by piece, with the other downloads, counted in the survey and in the size check (see [Desert and rainforest](#desert-and-rainforest)).
+- **Downloads:** the desert and rainforest areas, on cells with the other downloads, in every climate (so that changing the climate downloads nothing; only sub-tropical uses them), counted in the survey and in the size check (see [Desert and rainforest](#desert-and-rainforest)).
 - **Build:** after the roads (step 3), which are the last step to change heights, and before the houses:
   1. **snow line** (sub-arctic), from the finished heights;
   2. **tropic zones** (sub-tropical), from the desert and rainforest masks.
@@ -94,7 +94,7 @@ Only in sub-tropical. Each tile's tropic zone is normal, desert or rainforest.
 
 ### Downloads
 
-- One more query per piece, only in sub-tropical: `wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]; wr["landcover"~"^(sand|bare_ground)$"]; wr["wetland"~"^(mangrove|swamp)$"]`, with `out body geom`.
+- One more download on cells, in every climate (only sub-tropical uses it): `wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]; wr["landcover"~"^(sand|bare_ground)$"]; wr["wetland"~"^(mangrove|swamp)$"]`, with `out body geom`.
 - The rainforest's forests are the Forests feature's download, which in sub-tropical runs even with Forests off (then the forests only give the zone, and no trees are planted).
 - Counted in the survey (`out count`) and the size check at a forest area's size (1.7 KB per area, `BYTES_PER_FOREST`; not measured on its own yet), listed in the large-download question as "Desert and rainforest", and shown in progress as "Downloading desert and rainforest".
 - Only the tags above (and `leaf_type`) are read.

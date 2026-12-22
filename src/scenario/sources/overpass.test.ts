@@ -1,310 +1,262 @@
 import { describe, expect, it, vi } from 'vitest'
-import { xToLng, yToLat } from '../../geo/mercator'
+import { cellName, cellSize } from '../../cache/cells'
+import { createMemoryStore } from '../../cache/store'
 import type { FetchDeps } from '../../heightmap/fetch'
 import { mapGrid } from '../../heightmap/tiles'
+import { fakeOverpass, type FakeElement } from '../../test/fakeOverpass'
+import { climateSiteKinds } from '../industryInput'
 import {
-  atLeastATile,
   createScenarioSource,
-  scenarioPieces,
-  forestsQuery,
-  industriesQuery,
+  FORESTS,
   industryStatements,
-  scenarioCountQuery,
-  roadsQuery,
-  streetsQuery,
-  WATER_AREA_BATCH,
-  waterAreasQuery,
-  waterQuery,
-  zonesQuery,
+  INDUSTRIES,
+  layersFor,
+  ROAD_LAYERS,
+  roadLayer,
+  streetCells,
+  WATER,
+  ZONES,
 } from './overpass'
 
-const json = (body: unknown) =>
-  new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-
+/** A 0.38° × 0.28° box away from cell edges: cells of 1/8°, four by four. */
 const grid = mapGrid({
-  bounds: { west: 5, east: 5.5, north: 52.3, south: 52 },
+  bounds: { west: 5.01, east: 5.39, north: 52.39, south: 52.11 },
   map: { width: 64, height: 64 },
 })
-/** Bounds of `w × h` cells from cell (0, 0). */
-const cells = (w: number, h: number) => ({
-  minlat: yToLat(grid.rect.top + h * grid.tileHeight),
-  maxlat: yToLat(grid.rect.top),
-  minlon: xToLng(grid.rect.left),
-  maxlon: xToLng(grid.rect.left + w * grid.tileWidth),
+const cell = { south: 52, west: 5, north: 53, east: 6 }
+
+const way = (id: number, tags: Record<string, string>, lat: number, lon: number): FakeElement => ({
+  type: 'way',
+  id,
+  tags,
+  geometry: [
+    { lat, lon },
+    { lat: lat + 0.01, lon: lon + 0.01 },
+  ],
 })
 
-function overpass(answer: (query: string) => Response) {
-  const queries: string[] = []
-  const fetch = vi.fn<FetchDeps['fetch']>(async (_url, init) => {
-    const query = new URLSearchParams(String(init?.body)).get('data')!
-    queries.push(query)
-    return answer(query)
-  })
-  return { deps: { fetch, sleep: vi.fn<FetchDeps['sleep']>(async () => {}) }, queries }
+const world = {
+  roads: [
+    way(1, { highway: 'primary' }, 52.2, 5.2),
+    way(2, { highway: 'motorway_link' }, 52.3, 5.3),
+    way(3, { highway: 'secondary' }, 52.2, 5.1),
+    way(4, { highway: 'residential' }, 52.15, 5.15),
+    way(5, { highway: 'service' }, 52.15, 5.15),
+  ],
+  water: [way(10, { waterway: 'river' }, 52.2, 5.2), way(11, { natural: 'water' }, 52.3, 5.1)],
+  forests: [way(20, { landuse: 'forest' }, 52.27, 5.27)],
+  zones: [way(30, { natural: 'sand' }, 52.27, 5.27)],
+  industries: [
+    { type: 'node', id: 40, lat: 52.2, lon: 5.2, tags: { man_made: 'petroleum_well' } },
+    way(41, { landuse: 'farmland' }, 52.3, 5.3),
+  ],
 }
 
-describe('water queries', () => {
-  it('asks for river lines with geometry and areas as boxes', () => {
-    const q = waterQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })
-    expect(q).toContain('way["waterway"~"^(river|canal)$"](52,5,52.3,5.5);')
-    expect(q).toContain('out body geom;')
-    expect(q).toContain('wr["natural"="water"]["water"!~"^(canal|lagoon|moat)$"](52,5,52.3,5.5);')
-    expect(q).toMatch(/out ids bb;$/)
-    expect(
-      waterAreasQuery([
-        { type: 'way', id: 1 },
-        { type: 'relation', id: 2 },
-        { type: 'way', id: 3 },
-      ]),
-    ).toBe('[out:json][timeout:180];(way(id:1,3);rel(id:2););out body geom;')
-  })
+const ids = (calls: { id: number }[][]) =>
+  calls
+    .flat()
+    .map((e) => e.id)
+    .sort((a, b) => a - b)
 
-  it('keeps areas at least a tile across', () => {
-    expect(atLeastATile(cells(1.2, 3), grid)).toBe(true)
-    expect(atLeastATile(cells(0.8, 3), grid)).toBe(false)
-    expect(atLeastATile(cells(3, 0.5), grid)).toBe(false)
-  })
-})
-
-describe('fetchWater', () => {
-  it('downloads the large areas’ geometry, once each, in batches', async () => {
-    const pieces = [...scenarioPieces(grid), ...scenarioPieces(grid)] // the same piece twice
-    const many = Array.from({ length: WATER_AREA_BATCH + 1 }, (_, k) => ({
-      type: 'way',
-      id: 100 + k,
-      bounds: cells(2, 2),
-    }))
-    const { deps, queries } = overpass((q) =>
-      q.includes('out ids bb')
-        ? json({
-            elements: [
-              { type: 'way', id: 1, nodes: [1, 2], tags: { waterway: 'river' }, geometry: [] },
-              { type: 'way', id: 50, bounds: cells(0.5, 0.5) },
-              { type: 'relation', id: 51, bounds: cells(5, 5) },
-              ...many,
-            ],
-          })
-        : json({ elements: [{ type: 'way', id: 100, tags: { natural: 'water' } }] }),
+describe('downloads', () => {
+  it('asks for each road layer’s classes with their links', () => {
+    const major = roadLayer(ROAD_LAYERS[0], 'roads')
+    expect(major.kind).toBe('roads.major.1')
+    expect(major.statements(cell)).toBe(
+      'way["highway"~"^(motorway|trunk|primary)(_link)?$"](52,5,53,6);',
     )
-    const areas = vi.fn()
-    const lines = vi.fn()
-    const progress = vi.fn()
-    const counts = await createScenarioSource({ deps }).fetchWater(
-      grid,
-      pieces,
-      { areas, lines },
-      { onPiece: progress },
-    )
-    expect(counts).toEqual({
-      areas: WATER_AREA_BATCH + 3,
-      largeAreas: WATER_AREA_BATCH + 2,
-      lines: 1,
-    })
-    // Piece 1: the boxes, then two batches; piece 2: the boxes only, everything seen already.
-    expect(queries).toHaveLength(4)
-    expect(queries[1]).toContain('rel(id:51);')
-    expect(queries[1]).not.toMatch(/\b50\b/)
-    expect(areas).toHaveBeenCalledTimes(2)
-    expect(lines.mock.calls.map((c) => c[0].length)).toEqual([1, 0])
-    expect(progress).toHaveBeenLastCalledWith(2, 2)
-  })
-})
-
-describe('roads', () => {
-  it('asks for main roads with their nodes, secondary roads when asked for', () => {
-    const piece = { south: 52, west: 5, north: 52.3, east: 5.5 }
-    expect(roadsQuery(piece, false)).toBe(
-      '[out:json][timeout:180];way["highway"~"^(motorway|trunk|primary)(_link)?$"](52,5,52.3,5.5);out body geom;',
-    )
-    expect(roadsQuery(piece, true)).toContain('motorway|trunk|primary|secondary')
+    expect(major.output).toBe('out body geom;')
+    // Main roads and streets share a layer's cells.
+    expect(roadLayer(ROAD_LAYERS[3], 'streets').kind).toBe('roads.minor.1')
+    expect(layersFor(['primary', 'residential']).map((l) => l.id)).toEqual(['major', 'minor'])
+    expect(layersFor(['tertiary']).map((l) => l.id)).toEqual(['tertiary'])
   })
 
-  it('hands over each piece’s ways', async () => {
-    const { deps, queries } = overpass(() =>
-      json({ elements: [{ type: 'way', id: 1, tags: { highway: 'primary' } }] }),
-    )
-    const onWays = vi.fn()
-    await createScenarioSource({ deps }).fetchRoads(scenarioPieces(grid), true, onWays)
-    expect(queries).toHaveLength(1)
-    expect(onWays).toHaveBeenCalledWith([{ type: 'way', id: 1, tags: { highway: 'primary' } }])
+  it('asks for river lines and every water area in one download', () => {
+    const q = WATER.statements(cell)
+    expect(q).toContain('way["waterway"~"^(river|canal)$"](52,5,53,6);')
+    expect(q).toContain('wr["natural"="water"]["water"!~"^(canal|lagoon|moat)$"](52,5,53,6);')
+    expect(q).toContain('wr["waterway"="riverbank"](52,5,53,6);')
+    expect(WATER.output).toBe('out body geom;')
   })
-})
 
-describe('streets', () => {
-  const box = (west: number) => ({ south: 52, west, north: 52.1, east: west + 0.1 })
-
-  it('asks for each town box’s streets of the given classes in one query', () => {
-    expect(streetsQuery([box(5), box(6)], ['primary', 'residential'])).toBe(
-      '[out:json][timeout:180];(' +
-        'way["highway"~"^(primary|residential)(_link)?$"](52,5,52.1,5.1);' +
-        'way["highway"~"^(primary|residential)(_link)?$"](52,6,52.1,6.1);' +
-        ');out body geom;',
+  it('asks for forests, and the desert and rainforest areas', () => {
+    expect(FORESTS.statements(cell)).toBe(
+      '(wr["landuse"="forest"](52,5,53,6);wr["natural"="wood"](52,5,53,6););',
+    )
+    expect(ZONES.statements(cell)).toBe(
+      '(wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"](52,5,53,6);' +
+        'wr["landcover"~"^(sand|bare_ground)$"](52,5,53,6);' +
+        'wr["wetland"~"^(mangrove|swamp)$"](52,5,53,6););',
     )
   })
 
-  it('downloads the boxes in batches', async () => {
-    const { deps, queries } = overpass(() => json({ elements: [] }))
-    const boxes = Array.from({ length: 30 }, (_, k) => box(5 + k * 0.1))
-    const onPiece = vi.fn()
-    await createScenarioSource({ deps }).fetchStreets(boxes, ['primary'], () => {}, { onPiece })
-    expect(queries).toHaveLength(2) // 25 and 5
-    expect(onPiece).toHaveBeenLastCalledWith(2, 2)
-  })
-})
-
-describe('forests', () => {
-  it('asks for forest and wood areas with their tags and geometry', () => {
-    expect(forestsQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })).toBe(
-      '[out:json][timeout:180];(wr["landuse"="forest"](52,5,52.3,5.5);wr["natural"="wood"](52,5,52.3,5.5););out body geom;',
-    )
-  })
-
-  it('hands over each piece’s areas', async () => {
-    const area = { type: 'way', id: 1, tags: { landuse: 'forest' } }
-    const { deps, queries } = overpass(() => json({ elements: [area] }))
-    const onAreas = vi.fn()
-    await createScenarioSource({ deps }).fetchForests(scenarioPieces(grid), onAreas)
-    expect(queries).toHaveLength(1)
-    expect(onAreas).toHaveBeenCalledWith([area])
-  })
-})
-
-describe('desert and rainforest', () => {
-  it('asks for barren ground, mangroves and swamps with their geometry', () => {
-    expect(zonesQuery({ south: 52, west: 5, north: 52.3, east: 5.5 })).toBe(
-      '[out:json][timeout:180];(wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"](52,5,52.3,5.5);' +
-        'wr["landcover"~"^(sand|bare_ground)$"](52,5,52.3,5.5);' +
-        'wr["wetland"~"^(mangrove|swamp)$"](52,5,52.3,5.5););out body geom;',
-    )
-  })
-
-  it('hands over each piece’s areas, and counts them', async () => {
-    const area = { type: 'way', id: 1, tags: { natural: 'sand' } }
-    const { deps, queries } = overpass(() => json({ elements: [area] }))
-    const onAreas = vi.fn()
-    await createScenarioSource({ deps }).fetchZones(scenarioPieces(grid), onAreas)
-    expect(queries).toHaveLength(1)
-    expect(onAreas).toHaveBeenCalledWith([area])
-    const query = scenarioCountQuery([{ south: 52, west: 5, north: 52.3, east: 5.5 }], {
-      zones: true,
-    })
-    expect(query).toContain('wr["wetland"~"^(mangrove|swamp)$"](52,5,52.3,5.5););out count;')
-  })
-})
-
-describe('industries', () => {
-  const piece = { south: 52, west: 5, north: 52.3, east: 5.5 }
-
-  it('asks for the kinds of the climate, with geometry', () => {
-    const temperate = industriesQuery(piece, 'temperate')!
-    expect(temperate).toMatch(/^\[out:json\]\[timeout:180\];\(.*\);out body geom;$/)
+  it('asks for each climate’s site kinds, and the industries download for all of them', () => {
+    const temperate = industryStatements(climateSiteKinds('temperate'))
     expect(temperate).toContain(
-      'nwr["landuse"="quarry"]["resource"~"coal|lignite|iron_ore"](52,5,52.3,5.5);',
+      'nwr["landuse"="quarry"]["resource"~"coal|lignite|iron_ore"]{bbox};',
     )
     expect(temperate).toContain('nwr["man_made"="offshore_platform"]')
-    expect(temperate).toContain('nwr["man_made"="works"](52,5,52.3,5.5);')
+    expect(temperate).toContain('nwr["man_made"="works"]{bbox};')
     expect(temperate).toContain('wr["landuse"~"^(farmland|farmyard|meadow)$"]')
     expect(temperate).not.toContain('orchard')
-    expect(temperate).not.toContain('water_works')
     expect(temperate).not.toContain('forest')
 
-    const arctic = industryStatements('arctic')
+    const arctic = industryStatements(climateSiteKinds('arctic'))
     expect(arctic).toContain('["resource"~"coal|lignite|gold"]')
     expect(arctic).toContain(
       'nwr["man_made"="works"]["product"~"oil|fuel|petroleum|paper|printing|newspapers|food|dairy|meat|beer"]',
     )
-    expect(arctic).not.toContain('offshore')
+    expect(industryStatements(climateSiteKinds('toyland'))).toBe('')
 
-    const tropic = industryStatements('tropic')
-    expect(tropic).toContain('wr["landuse"~"^(orchard|plantation)$"]')
-    expect(tropic).toContain('nwr["man_made"="water_works"]')
-    expect(tropic).not.toContain('"power"')
-
-    expect(industriesQuery(piece, 'toyland')).toBeNull()
-  })
-
-  it('hands over each piece’s elements, and fetches nothing in toyland', async () => {
-    const well = { type: 'node', id: 1, lat: 52.1, lon: 5.2, tags: { man_made: 'petroleum_well' } }
-    const { deps, queries } = overpass(() => json({ elements: [well] }))
-    const source = createScenarioSource({ deps })
-    const onElements = vi.fn()
-    await source.fetchIndustries(scenarioPieces(grid), 'temperate', onElements)
-    expect(queries).toHaveLength(1)
-    expect(onElements).toHaveBeenCalledWith([well])
-    await source.fetchIndustries(scenarioPieces(grid), 'toyland', onElements)
-    expect(queries).toHaveLength(1)
-  })
-
-  it('counts them, and nothing in toyland', () => {
-    const q = scenarioCountQuery([piece], { industries: { climate: 'tropic' } })
-    expect(q).toMatch(/\);out count;$/)
-    expect(q).toContain('water_works')
-    expect(scenarioCountQuery([piece], { industries: { climate: 'toyland' } })).toBe(
-      '[out:json][timeout:180];',
-    )
+    const all = INDUSTRIES.statements(cell)
+    expect(all).not.toContain('{bbox}')
+    for (const part of ['offshore_platform', 'water_works', 'orchard', 'gold', 'diamond']) {
+      expect(all).toContain(part)
+    }
   })
 })
 
-describe('counting', () => {
-  const pieces = [
-    { south: 52, west: 5, north: 52.3, east: 5.5 },
-    { south: 52, west: 5.5, north: 52.3, east: 6 },
-  ]
-  const count = (total: number) => ({ type: 'count', tags: { total: String(total) } })
+describe('createScenarioSource', () => {
+  const everything = {
+    roads: { includeSecondary: true },
+    water: true,
+    forests: true,
+    zones: true,
+    industries: true,
+  }
 
-  it('counts only what is asked for, piece by piece', () => {
-    const q = scenarioCountQuery(pieces, { forests: true })
-    expect(q).toBe(
-      '[out:json][timeout:180];' +
-        '(wr["landuse"="forest"](52,5,52.3,5.5);wr["natural"="wood"](52,5,52.3,5.5););out count;' +
-        '(wr["landuse"="forest"](52,5.5,52.3,6);wr["natural"="wood"](52,5.5,52.3,6););out count;',
-    )
-    expect(scenarioCountQuery(pieces, { roads: { includeSecondary: true } })).toContain(
-      'motorway|trunk|primary|secondary',
-    )
+  it('counts every wanted download in few requests, and asks nothing when nothing is wanted', async () => {
+    const server = fakeOverpass(world)
+    const source = createScenarioSource({ deps: server.deps, cache: null })
+    const onPiece = vi.fn()
+    const survey = await source.count(grid, everything, { onPiece })
+    // 6 downloads of 16 cells, 80 counts a request.
+    expect(server.queries).toHaveLength(2)
+    expect(onPiece).toHaveBeenLastCalledWith(2, 2)
+    // Each element is counted in every cell it touches; the fake's ways sit within one cell.
+    expect(survey.counts).toEqual({ roads: 3, water: 2, forests: 1, zones: 1, industries: 2 })
+    expect(survey.parts.roads?.map((p) => p.download.kind)).toEqual([
+      'roads.major.1',
+      'roads.secondary.1',
+    ])
+    // Only the cells holding something are kept: the two with water.
+    expect(survey.parts.water?.[0].result.cells).toHaveLength(2)
+    expect(cellSize(survey.parts.water![0].result.cells[0].level)).toBe(1 / 8)
+
+    const none = await source.count(grid, {})
+    expect(none.counts).toEqual({ roads: 0, water: 0, forests: 0, zones: 0, industries: 0 })
+    expect(server.queries).toHaveLength(2)
   })
 
-  it('adds the counts up, and asks nothing when nothing is to be counted', async () => {
-    const { deps, queries } = overpass(() =>
-      json({
-        elements: [
-          count(1),
-          count(2),
-          count(3),
-          count(4),
-          count(10),
-          count(20),
-          count(30),
-          count(40),
-        ],
-      }),
-    )
-    const source = createScenarioSource({ deps })
-    const kinds = { roads: { includeSecondary: false }, water: true, forests: true }
-    expect(await source.count(pieces, kinds)).toEqual({
-      roads: 11,
-      waterAreas: 22,
-      riverLines: 33,
-      forests: 44,
-      zones: 0,
-      industries: 0,
-    })
-    expect(queries).toHaveLength(1)
-    expect(await source.count(pieces, {})).toEqual({
+  it('hands each download’s elements to its callback', async () => {
+    const server = fakeOverpass(world)
+    const source = createScenarioSource({ deps: server.deps, cache: null })
+    const survey = await source.count(grid, everything)
+    const roads = vi.fn()
+    const lines = vi.fn()
+    const areas = vi.fn()
+    const forests = vi.fn()
+    const zones = vi.fn()
+    const industries = vi.fn()
+    const onPiece = vi.fn()
+    await source.fetchRoads(survey, roads, { onPiece })
+    // Two layers: progress by layer.
+    expect(onPiece.mock.calls).toEqual([
+      [1, 2],
+      [2, 2],
+    ])
+    await source.fetchWater(survey, { lines, areas })
+    await source.fetchForests(survey, forests)
+    await source.fetchZones(survey, zones)
+    await source.fetchIndustries(survey, industries)
+    expect(ids(roads.mock.calls.map((c) => c[0]))).toEqual([1, 2, 3])
+    // Both sides of the water get every element and take their own.
+    expect(ids(lines.mock.calls.map((c) => c[0]))).toEqual([10, 11])
+    expect(ids(areas.mock.calls.map((c) => c[0]))).toEqual([10, 11])
+    expect(ids(forests.mock.calls.map((c) => c[0]))).toEqual([20])
+    expect(ids(zones.mock.calls.map((c) => c[0]))).toEqual([30])
+    expect(ids(industries.mock.calls.map((c) => c[0]))).toEqual([40, 41])
+  })
+
+  it('fetches nothing for a download the survey didn’t want', async () => {
+    const server = fakeOverpass(world)
+    const source = createScenarioSource({ deps: server.deps, cache: null })
+    const survey = await source.count(grid, { water: true })
+    const onWays = vi.fn()
+    await source.fetchRoads(survey, onWays)
+    expect(onWays).not.toHaveBeenCalled()
+    expect(server.queries).toHaveLength(1)
+  })
+
+  it('fetches the streets of each layer on the cells around the town boxes', async () => {
+    const server = fakeOverpass(world)
+    const source = createScenarioSource({ deps: server.deps, cache: null })
+    const boxes = [{ south: 52.14, west: 5.14, north: 52.17, east: 5.17 }]
+    const cells = streetCells(grid, boxes)
+    expect(cells.map(cellName)).toEqual(['52,5/2212'])
+    const onWays = vi.fn()
+    await source.fetchStreets(grid, boxes, ['tertiary', 'residential'], onWays)
+    expect(server.queries).toHaveLength(2) // the tertiary and minor layers
+    expect(ids(onWays.mock.calls.map((c) => c[0]))).toEqual([4])
+  })
+
+  it('downloads nothing again from the cache, and only what a change adds', async () => {
+    const cache = createMemoryStore()
+    const server = fakeOverpass(world)
+    const source = createScenarioSource({ deps: server.deps, cache })
+    const fetchAll = async (wants: Parameters<typeof source.count>[1]) => {
+      const survey = await source.count(grid, wants)
+      const got = vi.fn()
+      await source.fetchRoads(survey, got)
+      await source.fetchWater(survey, { lines: got, areas: () => {} })
+      await source.fetchForests(survey, got)
+      await source.fetchZones(survey, got)
+      await source.fetchIndustries(survey, got)
+      return { survey, ids: ids(got.mock.calls.map((c) => c[0])) }
+    }
+    const first = await fetchAll({ ...everything, roads: { includeSecondary: false } })
+    const asked = server.queries.length
+    expect(asked).toBeGreaterThan(1)
+
+    // The same wants: no request at all, and the same elements.
+    const again = await fetchAll({ ...everything, roads: { includeSecondary: false } })
+    expect(server.queries).toHaveLength(asked)
+    expect(again.ids).toEqual(first.ids)
+    expect(again.survey.counts).toEqual({
       roads: 0,
-      waterAreas: 0,
-      riverLines: 0,
+      water: 0,
       forests: 0,
       zones: 0,
       industries: 0,
     })
-    expect(queries).toHaveLength(1)
+    expect(again.survey.cachedBytes.water).toBeGreaterThan(0)
+
+    // Secondary roads: only their layer is counted and downloaded.
+    await fetchAll(everything)
+    const added = server.queries.slice(asked)
+    expect(added).toHaveLength(2)
+    for (const q of added) expect(q).toContain('"^(secondary)(_link)?$"')
+
+    // Streets on the main road layer come from the roads' coarser cells.
+    const before = server.queries.length
+    await source.fetchStreets(
+      grid,
+      [{ south: 52.14, west: 5.14, north: 52.17, east: 5.17 }],
+      ['primary'],
+      () => {},
+    )
+    expect(server.queries).toHaveLength(before)
   })
 
   it('fails on an answer it can’t read', async () => {
-    const { deps } = overpass(() => json({ elements: [count(1)] }))
-    await expect(
-      createScenarioSource({ deps }).count(pieces, { forests: true }),
-    ).rejects.toMatchObject({ kind: 'invalid' })
+    const fetch = vi.fn<FetchDeps['fetch']>(
+      async () => new Response(JSON.stringify({ elements: [] })),
+    )
+    const source = createScenarioSource({
+      deps: { fetch, sleep: vi.fn<FetchDeps['sleep']>(async () => {}) },
+      cache: null,
+    })
+    await expect(source.count(grid, { forests: true })).rejects.toMatchObject({ kind: 'invalid' })
   })
 })

@@ -12,7 +12,9 @@ import { UNITS_PER_METRE } from '../heightmap/resample'
 import { mapGrid, SOURCE_TILE_SIZE } from '../heightmap/tiles'
 import type { OverpassPlaceElement } from '../towns/places'
 import type { Cell } from '../cache/cells'
-import type { TownSource } from '../towns/sources/overpass'
+import { createTownSource, type TownSource } from '../towns/sources/overpass'
+import { createMemoryStore, type DownloadCache } from '../cache/store'
+import { fakeOverpass, type FakeBuilding, type FakeWorld } from '../test/fakeOverpass'
 import {
   generateScenario,
   requestSeed,
@@ -23,7 +25,15 @@ import {
 } from './pipeline'
 import { chunk, readSavegame } from './savegame/reader'
 import { concatParts } from './savegame/writer'
-import type { ScenarioCounts, ScenarioSource } from './sources/overpass'
+import {
+  createScenarioSource,
+  noCounts,
+  type ScenarioCounts,
+  type PieceProgress,
+  type ScenarioSource,
+} from './sources/overpass'
+import type { OverpassWaterWay } from './waterInput'
+import type { OverpassAreaElement } from '../geo/raster'
 
 const everything: GenerateRequest = {
   version: 1,
@@ -188,43 +198,40 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
   }
   return {
     attribution: 'Map data: test',
-    count: vi.fn<ScenarioSource['count']>(async (_pieces, _kinds, o) => {
+    count: vi.fn<ScenarioSource['count']>(async (_grid, _wants, o) => {
       o?.onPiece?.(1, 1)
       return {
-        roads: 1,
-        waterAreas: 0,
-        riverLines: 1,
-        forests: 1,
-        zones: 1,
-        industries: 0,
-        ...counts,
+        counts: { roads: 1, water: 2, forests: 1, zones: 1, industries: 0, ...counts },
+        cachedBytes: noCounts(),
+        parts: {},
       }
     }),
-    fetchRoads: vi.fn<ScenarioSource['fetchRoads']>(async (pieces, _secondary, onWays, o) => {
+    fetchRoads: vi.fn<ScenarioSource['fetchRoads']>(async (_survey, onWays, o) => {
       onWays([road])
-      o?.onPiece?.(pieces.length, pieces.length)
-    }),
-    fetchWater: vi.fn<ScenarioSource['fetchWater']>(async (_grid, pieces, sink, o) => {
-      sink.lines([river])
-      sink.areas([])
-      o?.onPiece?.(pieces.length, pieces.length)
-      return { areas: 0, largeAreas: 0, lines: 1 }
-    }),
-    fetchForests: vi.fn<ScenarioSource['fetchForests']>(async (pieces, onAreas, o) => {
-      onAreas([forest])
-      o?.onPiece?.(pieces.length, pieces.length)
-    }),
-    fetchZones: vi.fn<ScenarioSource['fetchZones']>(async (pieces, onAreas, o) => {
-      onAreas([sand])
-      o?.onPiece?.(pieces.length, pieces.length)
-    }),
-    fetchIndustries: vi.fn<ScenarioSource['fetchIndustries']>(async (pieces, _climate, _on, o) => {
-      o?.onPiece?.(pieces.length, pieces.length)
-    }),
-    fetchStreets: vi.fn<ScenarioSource['fetchStreets']>(async (_boxes, _classes, onWays, o) => {
-      onWays([])
       o?.onPiece?.(1, 1)
     }),
+    fetchWater: vi.fn<ScenarioSource['fetchWater']>(async (_survey, sink, o) => {
+      sink.lines([river])
+      sink.areas([])
+      o?.onPiece?.(1, 1)
+    }),
+    fetchForests: vi.fn<ScenarioSource['fetchForests']>(async (_survey, onAreas, o) => {
+      onAreas([forest])
+      o?.onPiece?.(1, 1)
+    }),
+    fetchZones: vi.fn<ScenarioSource['fetchZones']>(async (_survey, onAreas, o) => {
+      onAreas([sand])
+      o?.onPiece?.(1, 1)
+    }),
+    fetchIndustries: vi.fn<ScenarioSource['fetchIndustries']>(async (_survey, _on, o) => {
+      o?.onPiece?.(1, 1)
+    }),
+    fetchStreets: vi.fn<ScenarioSource['fetchStreets']>(
+      async (_grid, _boxes, _classes, onWays, o) => {
+        onWays([])
+        o?.onPiece?.(1, 1)
+      },
+    ),
   } satisfies ScenarioSource
 }
 
@@ -426,6 +433,7 @@ describe('generateScenario', () => {
       'roads',
       'water',
       'forests',
+      'zones',
       'build',
       'write',
     ])
@@ -497,9 +505,11 @@ describe('generateScenario', () => {
         roads: feature === 'roads' ? { includeSecondary: false } : undefined,
         water: feature === 'water',
         forests: feature === 'forests',
-        zones: false,
+        zones: true,
+        industries: false,
       })
-      expect(d.data.fetchZones).not.toHaveBeenCalled()
+      // Every scenario downloads the zones; only sub-tropical uses them.
+      expect(d.data.fetchZones).toHaveBeenCalledTimes(1)
     }
   })
 
@@ -562,9 +572,9 @@ describe('generateScenario', () => {
     ]
     const withSites = () => {
       const data = dataSource()
-      data.fetchIndustries.mockImplementation(async (pieces, _climate, onElements, o) => {
+      data.fetchIndustries.mockImplementation(async (_survey, onElements, o) => {
         onElements(sites)
-        o?.onPiece?.(pieces.length, pieces.length)
+        o?.onPiece?.(1, 1)
       })
       return deps({ data, elevation: tilted })
     }
@@ -575,9 +585,7 @@ describe('generateScenario', () => {
         { ...everything, features: { ...everything.features, industries: {} } },
         d,
       )
-      expect(d.data.count.mock.calls[0][1]).toMatchObject({
-        industries: { climate: 'temperate' },
-      })
+      expect(d.data.count.mock.calls[0][1]).toMatchObject({ forests: true, industries: true })
       expect(d.data.fetchIndustries).toHaveBeenCalledTimes(1)
       expect(progress.map((p) => p.stage)).toContain('industries')
       // The forest area is a forest site too.
@@ -634,9 +642,9 @@ describe('generateScenario', () => {
           { lat: 52.45, lon: 5.05 },
         ],
       }
-      data.fetchIndustries.mockImplementation(async (pieces, _climate, onElements, o) => {
+      data.fetchIndustries.mockImplementation(async (_survey, onElements, o) => {
         onElements([farmland])
-        o?.onPiece?.(pieces.length, pieces.length)
+        o?.onPiece?.(1, 1)
       })
       const r = await generateScenario(
         withFeatures({ towns: {}, industries: {} }),
@@ -674,7 +682,7 @@ describe('generateScenario', () => {
     const { deps: d } = deps()
     const r = await generateScenario(withFeatures({ towns: {} }), d)
     expect(d.data.fetchStreets).toHaveBeenCalledTimes(1)
-    expect(d.data.fetchStreets.mock.calls[0][1]).toEqual(['motorway', 'trunk', 'primary'])
+    expect(d.data.fetchStreets.mock.calls[0][2]).toEqual(['motorway', 'trunk', 'primary'])
     expect(r.towns).toHaveLength(1)
   })
 
@@ -748,5 +756,184 @@ describe('generateScenario', () => {
     const b = await generateScenario(everything, deps().deps)
     expect(concatParts(a.parts)).toEqual(concatParts(b.parts))
     expect(requestSeed(everything)).not.toBe(requestSeed({ ...everything, startYear: 1951 }))
+  })
+})
+
+describe('generateScenario with the download cache', () => {
+  /** About 5.5 km square around 52° N 5.5° E, away from the cell edges. */
+  const small: GenerateRequest = {
+    ...everything,
+    bounds: { west: 5.4605, east: 5.5405, south: 51.9805, north: 52.0295 },
+    features: { ...everything.features, industries: {} },
+  }
+  const ring = (lat: number, lon: number, d: number) => [
+    { lat, lon },
+    { lat, lon: lon + d },
+    { lat: lat + d, lon: lon + d },
+    { lat: lat + d, lon },
+    { lat, lon },
+  ]
+  let next = 1000
+  const road = (
+    id: number,
+    highway: string,
+    lat0: number,
+    lon0: number,
+    lat1: number,
+    lon1: number,
+  ) => {
+    const geometry = line(lon0, lat0, lon1, lat1, 20)
+    return { type: 'way', id, tags: { highway }, nodes: geometry.map(() => next++), geometry }
+  }
+  const buildings: FakeBuilding[] = []
+  for (let i = 0; i < 40; i++) {
+    for (let j = 0; j < 40; j++) {
+      buildings.push({ lat: 51.99 + i * 0.0005, lon: 5.49 + j * 0.0005, building: 'house' })
+    }
+  }
+  const world: FakeWorld = {
+    places: [utrecht],
+    buildings,
+    landUse: [
+      { type: 'way', id: 50, tags: { landuse: 'residential' }, geometry: ring(51.99, 5.49, 0.02) },
+    ],
+    roads: [
+      road(1, 'primary', 52.005, 5.461, 52.005, 5.54),
+      road(2, 'secondary', 51.981, 5.5, 52.029, 5.5),
+      road(3, 'tertiary', 51.995, 5.49, 51.995, 5.51),
+      road(4, 'residential', 52.0, 5.495, 52.0, 5.505),
+    ],
+    water: [
+      { ...road(10, 'x', 51.981, 5.47, 52.029, 5.47), tags: { waterway: 'river' } },
+      { type: 'way', id: 11, tags: { natural: 'water' }, geometry: ring(52.015, 5.52, 0.008) },
+    ],
+    forests: [
+      { type: 'way', id: 20, tags: { landuse: 'forest' }, geometry: ring(51.982, 5.52, 0.01) },
+    ],
+    zones: [
+      { type: 'way', id: 30, tags: { natural: 'sand' }, geometry: ring(52.02, 5.462, 0.006) },
+    ],
+    industries: [
+      { type: 'way', id: 40, tags: { man_made: 'works' }, geometry: ring(51.983, 5.462, 0.004) },
+    ],
+  }
+  const run = async (req: GenerateRequest, cache: DownloadCache) => {
+    const server = fakeOverpass(world)
+    const o = { deps: server.deps, cache }
+    const { deps: d } = deps({
+      towns: createTownSource(o),
+      data: createScenarioSource(o),
+    })
+    const result = await generateScenario(req, d)
+    return { file: concatParts(result.parts), result, queries: server.queries }
+  }
+
+  it('writes the same file from an empty and a filled cache, and downloads nothing again', async () => {
+    const empty = await run(small, createMemoryStore())
+    expect(empty.result.towns).toHaveLength(1)
+    expect(empty.result.stats.roadTiles).toBeGreaterThan(0)
+    expect(empty.queries.length).toBeGreaterThan(0)
+
+    const cache = createMemoryStore()
+    // Coarser cells from a larger box around it.
+    await run({ ...small, bounds: { west: 5.3, east: 5.7, south: 51.88, north: 52.125 } }, cache)
+    const filled = await run(small, cache)
+    expect(filled.file).toEqual(empty.file)
+    expect(filled.queries.length).toBeLessThan(empty.queries.length)
+
+    const again = await run(small, cache)
+    expect(again.queries).toEqual([])
+    expect(again.file).toEqual(empty.file)
+  })
+
+  it('writes the same file whatever order the cells and their elements arrive in', async () => {
+    /** Hands each download over only at its end, its batches and their elements reordered. */
+    const reorder = <T>(batches: T[][], how: 'reverse' | 'shuffle'): T[][] => {
+      const flip = <U>(xs: U[]) => {
+        if (how === 'reverse') return [...xs].reverse()
+        // A fixed shuffle: odd places first, then even.
+        return [...xs.filter((_, k) => k % 2), ...xs.filter((_, k) => k % 2 === 0)]
+      }
+      return flip(batches).map(flip)
+    }
+    const reordered = (source: ScenarioSource, how: 'reverse' | 'shuffle'): ScenarioSource => {
+      const buffered =
+        <A extends unknown[], T>(
+          fetch: (...args: [...A, (xs: T[]) => void, PieceProgress?]) => Promise<void>,
+        ) =>
+        async (...args: [...A, (xs: T[]) => void, PieceProgress?]) => {
+          const n = args.length - 2
+          const on = args[n] as (xs: T[]) => void
+          const got: T[][] = []
+          const copy = [...args] as typeof args
+          copy[n] = (xs: T[]) => got.push(xs)
+          await fetch(...copy)
+          for (const xs of reorder(got, how)) on(xs)
+        }
+      return {
+        ...source,
+        count: source.count,
+        fetchRoads: buffered(source.fetchRoads),
+        fetchForests: buffered(source.fetchForests),
+        fetchZones: buffered(source.fetchZones),
+        fetchIndustries: buffered(source.fetchIndustries),
+        fetchStreets: buffered(source.fetchStreets),
+        async fetchWater(survey, sink, o) {
+          const lines: OverpassWaterWay[][] = []
+          const areas: OverpassAreaElement[][] = []
+          await source.fetchWater(
+            survey,
+            { lines: (x) => lines.push(x), areas: (x) => areas.push(x) },
+            o,
+          )
+          for (const xs of reorder(lines, how)) sink.lines(xs)
+          for (const xs of reorder(areas, how)) sink.areas(xs)
+        },
+      }
+    }
+    const runOrdered = async (how?: 'reverse' | 'shuffle') => {
+      const server = fakeOverpass(world)
+      const o = { deps: server.deps, cache: null }
+      const data = createScenarioSource(o)
+      const { deps: d } = deps({
+        towns: createTownSource(o),
+        data: how ? reordered(data, how) : data,
+      })
+      return concatParts((await generateScenario(small, d)).parts)
+    }
+    const inOrder = await runOrdered()
+    expect(await runOrdered('reverse')).toEqual(inOrder)
+    expect(await runOrdered('shuffle')).toEqual(inOrder)
+  })
+
+  it('asks for nothing when only the climate, start year, rotation or snow change', async () => {
+    const cache = createMemoryStore()
+    await run(small, cache)
+    for (const changed of [
+      { climate: 'arctic' as const, snowCoverage: 70 },
+      { climate: 'tropic' as const },
+      { climate: 'toyland' as const },
+      { startYear: 1990 },
+      { orientation: 1 as const },
+    ]) {
+      const { queries } = await run({ ...small, ...changed }, cache)
+      expect(queries).toEqual([])
+    }
+  })
+
+  it('asks only for the extra street layer on a finer map', async () => {
+    const cache = createMemoryStore()
+    await run(small, cache)
+    const finer = await run({ ...small, map: { width: 256, height: 256 } }, cache)
+    expect(finer.queries).toHaveLength(1)
+    expect(finer.queries[0]).toContain('"^(unclassified|residential|living_street)(_link)?$"')
+  })
+
+  it('asks only for a feature’s cells when it is turned on', async () => {
+    const cache = createMemoryStore()
+    await run({ ...small, features: { ...small.features, industries: undefined } }, cache)
+    const { queries } = await run(small, cache)
+    expect(queries.length).toBeGreaterThan(0)
+    for (const q of queries) expect(q).toContain('"petroleum_well"')
   })
 })

@@ -119,7 +119,7 @@ Ways and relations are also deduplicated by type and id, as the collectors' `see
 The survey still runs before every download, but only for what isn't covered:
 
 1. **Coverage first.** For each download the run needs, it works out the cells and which of them the cache covers, from the cache's index alone (below), without reading any answers.
-2. **Counts for the rest.** The cells not covered are counted, `COUNT_BATCH` cells a request, as the pieces are today. **Counts are cached too,** per cell and download, with the same expiry. A cell counted earlier but not downloaded (the player said no to a large download) is not counted again. For buildings, a cell over `MAX_PIECE_BUILDINGS` has its four children counted next, as today.
+2. **Counts for the rest.** The cells not covered are counted, `COUNTS_PER_REQUEST` cells a request. **Counts are cached too,** per cell and download, with the same expiry. A cell counted earlier but not downloaded (the player said no to a large download) is not counted again. For buildings, a cell over `MAX_PIECE_BUILDINGS` has its four children counted next, as today.
 3. **Sizes.**
    - What comes from the cache is the sum of its entries' stored sizes, exact.
    - What is to download is estimated from the counts with the bytes-per-element constants now in use (`BYTES_PER_BUILDING`, `BYTES_PER_WATER_AREA`, …), measured again for whole cells.

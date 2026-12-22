@@ -254,6 +254,28 @@ src/
 
 **Done when** the tests pass. The scenario's expected outputs are updated where the wider downloads changed them.
 
+**Status (December 2026):** done.
+
+- **`scenario/sources/overpass.ts`** (rewritten):
+  - `ROAD_LAYERS` (major, secondary, tertiary, minor) and `roadLayer(layer, 'roads' | 'streets')`, kinds `roads.<layer>.1`, `out body geom`. Main roads and streets share a layer's cells; only the coarsest level differs (1/2° and 1/16°). `layersFor(classes)` picks the layers.
+  - `WATER` (`water.1`): river lines and every water area in one download. `FORESTS` (`forests.1`), `ZONES` (`zones.1`) and `INDUSTRIES` (`industries.1`, `industryStatements(ALL_SITE_KINDS)`, every climate's kinds; `industryStatements` now takes the kinds, not a climate).
+  - `count(grid, wants)` surveys every wanted download together and returns a `ScenarioSurvey`: the counts and cached bytes per download, and each download's cells (one part per road layer). The `fetch*` calls take the survey. `fetchStreets(grid, boxes, classes, …)` fetches each layer on `streetCells(grid, boxes)`.
+  - Gone: `scenarioPieces`, `PIECE_DEGREES`, `waterQuery`, `waterAreasQuery`, `WATER_AREA_BATCH`, `roadsQuery`, `streetsQuery`, `forestsQuery`, `zonesQuery`, `industriesQuery`, `scenarioCountQuery`, `CountKinds`, `WaterCounts`; `STREET_BOX_BATCH` (now `STREET_CELL_BYTES`, the batching estimate for a street cell) and the towns' `COUNT_BATCH`.
+- **`waterInput.ts`:** `atLeastATile` moved here; `WaterCollector.addAreas` skips areas less than a tile across.
+- **`size.ts`:** `scenarioEstimate(counts, towns, cachedBytes)`: one rate per water element (`BYTES_PER_WATER_ELEMENT`, 1.5 KB) instead of boxes and `largeWaterShare`, and no tile size. `ScenarioEstimate.cachedMegabytes` adds the cached bytes and the towns' cached buildings.
+- **`pipeline.ts`:** the size check surveys roads, water, forests (with Forests, sub-tropical or Industries), zones (always) and industries; the downloads use the survey. The zones are added only in sub-tropical.
+- **Order:** the collectors were audited and needed no change: `RoadCollector` sorts lines by id; `WaterCollector`, `ForestCollector` and `ZoneCollector` dedupe and OR into masks (`joinWays` sorts); `IndustryCollector` sorts by OSM id; the towns' `TileCounts` adds.
+- **`src/test/fakeOverpass.ts`** knows roads (by the layer's classes), water, forests, zones and industries.
+- **Tests:**
+  - the source: each download's statements; one survey for every download, nothing asked when nothing is wanted; each download's elements handed on; streets per layer on the street cells; a second run from the cache asks nothing, secondary roads ask only their layer, streets on the major layer come from the roads' cells;
+  - the pipeline with the real sources on the fake server: the same file from an empty cache and one filled by a larger box, and no request the third time; the same file with every download's cells and elements reversed or shuffled; no request when only the climate (all four), start year, rotation or snow coverage changes; only the minor street layer on a 256-tile map after a 64-tile one; only the industries' requests when Industries is turned on.
+- **Behaviour to know:**
+  - Forests are downloaded whenever Industries is on, in any climate (for forest sites), and the desert and rainforest areas in every scenario. Both count in the size check.
+  - Every water area is downloaded, however small; the measurements of the scenario plan's Phase 3 put the Utrecht box's full water geometry over 59 MB in one request, so cells keep each request small. `BYTES_PER_WATER_ELEMENT` is a guess for Phase 8 to measure.
+  - The town streets are still not in the size check: they are only known once the towns are chosen.
+  - The sample scripts' disk cache holds the scenario data under the old piece queries; it is downloaded again, under cell keys, on the next `npm run scenarios`, which was not run for this phase.
+  - The progress still says "pieces", now counting requests (or road layers when there are several), until Phase 7.
+
 ### 6. Elevation in the cache
 
 - `terrarium.ts` reads each tile from the store under `terrarium:z/x/y`. It fetches only the missing tiles (`TERRARIUM_CONCURRENCY` at a time) and stores their PNG bytes as they arrive.

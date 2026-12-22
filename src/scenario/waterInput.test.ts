@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { xToLng, yToLat } from '../geo/mercator'
 import { mapGrid } from '../heightmap/tiles'
 import {
+  atLeastATile,
   isLake,
   isRiverArea,
   isRiverLine,
@@ -119,7 +120,7 @@ describe('WaterCollector', () => {
     const lake = { type: 'way', id: 7, tags: { natural: 'water' }, geometry: ring(10, 10, 12, 12) }
     water.addAreas([lake, lake])
     water.addAreas([
-      { type: 'way', id: 8, tags: { waterway: 'riverbank' }, geometry: ring(20, 20, 21, 21) },
+      { type: 'way', id: 8, tags: { waterway: 'riverbank' }, geometry: ring(20, 20, 22, 21.2) },
     ])
     water.addAreas([
       {
@@ -133,5 +134,21 @@ describe('WaterCollector', () => {
     expect(water.lake[tile(10, 10)]).toBe(1)
     expect(water.riverArea[tile(20, 20)]).toBe(1)
     expect(water.lake[tile(30, 30)]).toBe(0)
+  })
+
+  it('keeps only areas at least a tile across', () => {
+    const box = (w: number, h: number) => {
+      const nw = at(0, 0)
+      const se = at(w, h)
+      return { west: nw.lon, north: nw.lat, east: se.lon, south: se.lat }
+    }
+    expect(atLeastATile(box(1.2, 3), grid)).toBe(true)
+    expect(atLeastATile(box(0.8, 3), grid)).toBe(false)
+    expect(atLeastATile(box(3, 0.5), grid)).toBe(false)
+
+    const water = new WaterCollector(grid)
+    const pond = [at(40, 40), at(40.5, 40), at(40.5, 42), at(40, 42), at(40, 40)]
+    water.addAreas([{ type: 'way', id: 1, tags: { natural: 'water' }, geometry: pond }])
+    expect(water.lake.reduce((a, v) => a + v, 0)).toBe(0)
   })
 })
