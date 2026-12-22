@@ -61,6 +61,35 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `cache/tuning.ts`:
+  - `CELL_BOX_SHARE` (1/2);
+  - `FINEST_BOX_LEVEL` (6) and `FINEST_LEVEL` (7);
+  - `COARSEST_LEVELS`, the spec's table as levels (places and coastlines 0; buildings, land use, roads, water, forests, zones and industries 1; streets 4) and `DownloadName`.
+- `cache/cells.ts`:
+  - `Cell`, `cellSize`, `cellBounds`, `cellAt`, `wrapLon`;
+  - `cellName`: a level-0 cell is `52,5/`, ending in the slash, so that `52,5/` is not a prefix of `52,50/…`;
+  - `parseCellName`, `parent`, `children` (north-west, north-east, south-west, south-east);
+  - `cellLevel(box, coarsest)`;
+  - `worldRanges`, a copy of the one in `heightmap/sources/overpass.ts`, which goes when the pieces do;
+  - `cellsCovering(bounds, level)`: edges included, so a box edge exactly on a cell edge takes the next cell too; the antimeridian split; latitudes clamped to `MAX_LAT`; cells in name order;
+  - `compareNames`, plain code-unit order, the same as IndexedDB's.
+- `cache/clip.ts`:
+  - `pointIn` and `boundsMeet`, both trying each world copy for boxes across the antimeridian;
+  - `elementBounds`, from a way's geometry or a relation's members' geometry, skipping gaps;
+  - `elementIn`: geometry first, then a node's position or a centre; an element with neither is dropped;
+  - `rowInCell`, half-open on the north and east edges.
+- Tests (`cells.test.ts`, `clip.test.ts`):
+  - names, including south and west of zero, round trips and malformed names;
+  - prefixes match exactly the cells inside;
+  - children tile their parent;
+  - every point is in one cell of each level;
+  - wrapping;
+  - the level for 40 km, 10 km, large and tiny boxes and across the antimeridian;
+  - covering, including edges on cell edges, the antimeridian, boxes east of 180 and the polar clamp;
+  - the clip rules.
+
 ### 2. The store
 
 - `store.ts`:
