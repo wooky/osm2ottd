@@ -155,12 +155,17 @@ A town's target population is the sum over its town tiles of the tile's populati
 
 The same town gets a bigger target on a map with smaller tiles, because it covers more tiles. That is intended: it matches how big the town looks on the map.
 
-All constants in this section (4 per hectare, 5 typed buildings, the class thresholds, 18/70/150 and 0.6) are starting values, tuned against real regions in the plan's last phase.
+All constants in this section (4 per hectare, 5 typed buildings, the class thresholds, 18/70/150 and 0.6) are starting values, tuned against real regions in the plan's last phase. The distances in [Choosing towns](#choosing-towns) (1 km and 3 km) are tuned in the plan's Phase 10.
 
 ## Choosing towns
 
 1. **Clusters:** town tiles that touch (including diagonally) form clusters.
-2. **Assigning tiles:** each tile in a cluster goes to the nearest kept-type place (city, town, and village if included) inside the same cluster. Distances run between tile centres, from the place's own tile; ties go to the place first in the tie-break order of step 4. A cluster with no such place goes to the nearest one within 20 tiles of the cluster's nearest tile, measured from the place's tile; otherwise it is left out (an unnamed estate or an industrial park).
+2. **Assigning tiles:** each tile in a cluster goes to the nearest kept-type place (city, town, and village if included) in the same cluster. Distances run between tile centres, from the place's own tile; ties go to the place first in the tie-break order of step 4.
+   - **A place's cluster:** the cluster its own tile is in. When its tile isn't a town tile (the `place` node is on a road, a square, a park or the Strip), the cluster of the nearest town tile within **1 km** (`SNAP_METRES`), measured between tile centres, ties going to the lower tile index. Only the cluster changes: distances still run from the place's own tile, and the town is still founded there (step 5).
+   - **A cluster with no place** goes to the nearest place within **3 km** (`ORPHAN_CLUSTER_METRES`) of any of its tiles, measured from the place's tile; otherwise it is left out (an unnamed estate or an industrial park far from any town). Every place counts here, whatever its own cluster.
+   - Both distances are in metres and turned into tiles for the map (at least one tile), so they mean the same land at every map size.
+
+   **Why (December 2026):** the first rule joined a place to a cluster only through its own tile, and gave orphan clusters to places within 20 tiles. Around Las Vegas 9 of the 10 places' nodes are not on town tiles at any size, and the valley, cut by wide arterials, parking and commercial strips, falls into 650 clusters at 256 tiles and 6,500 at 2048. Twenty tiles are 3 km at 256 but 400 m at 2048, so at 2048 only about 30,000 of 700,000 town tiles had a town, and the towns' sizes followed which clusters happened to lie near their nodes: Winchester 132,755, Las Vegas 11,160, North Las Vegas 0. The 3 km keeps what 20 tiles meant at 256 tiles of about 150 m, where the rule was tuned. On the samples (plan, Phase 10) the share of town tiles with a town now holds across sizes (Utrecht 75–77%, Las Vegas 38% at 1024 and 2048), and every Las Vegas place gets land; the order of Las Vegas's towns still follows where their nodes stand, not their real areas.
 3. **Targets:** each place's population is the sum of its tiles (see [Population](#population)). A place with no town tiles (too small to fill a tile at this scale) gets population 0: OpenTTD still founds it at its smallest size.
 4. **Order:** by population, largest first. Ties: cities before towns before villages, then by name, then by OSM id.
 5. **Positions:** the place's own tile (where its `place` node is), moved inward to stay 12 tiles from every edge.

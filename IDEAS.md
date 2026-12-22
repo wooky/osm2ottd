@@ -30,6 +30,7 @@ Possible features, collected December 2026. Where an idea is already listed as d
 
 - **Automated browser tests** (for example Playwright), deferred in `docs/frontend/plan.md` and `docs/heightmap/plan.md`. Nothing in the browser is tested automatically yet.
 - **The deferred checks in OpenTTD 16 and in a browser** for scenarios, climates, industries and caching (each plan's Deferred section). None of the generated scenarios has been loaded in the game yet.
+- **Town land from OSM boundaries** (`docs/towns/plan.md`, Deferred): sprawling regions like Las Vegas get town sizes from where their place nodes stand, not their real areas (Summerlin South comes out larger than the city of Las Vegas). Giving town tiles to the place whose administrative or census boundary holds them would fix the order and cover the land between nodes.
 
 ## Suggested order
 

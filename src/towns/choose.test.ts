@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { mapGrid, tileCenter } from '../heightmap/tiles'
-import { chooseTowns, clusters, EDGE_TILES } from './choose'
+import { chooseTowns, clusters, EDGE_TILES, placeCluster } from './choose'
+import { metresToTiles } from './grid'
 import type { Place, PlaceType } from './places'
 import { CENTRE, FLATS, HOUSES, POPULATION_PER_TILE } from './tiles'
-import { HOUSE_SHARE } from './tuning'
+import { HOUSE_SHARE, ORPHAN_CLUSTER_METRES, SNAP_METRES } from './tuning'
 
 const SIZE = 128
 const grid = mapGrid({
@@ -12,7 +13,7 @@ const grid = mapGrid({
 })
 
 let nextId = 1
-function place(name: string, col: number, row: number, type: PlaceType = 'town'): Place {
+function place(name: string, col: number, row: number, type: PlaceType = 'town', on = grid): Place {
   return {
     type,
     osmType: 'node',
@@ -20,7 +21,7 @@ function place(name: string, col: number, row: number, type: PlaceType = 'town')
     name,
     col,
     row,
-    point: tileCenter(grid, col, row),
+    point: tileCenter(on, col, row),
   }
 }
 
@@ -112,27 +113,103 @@ describe('chooseTowns', () => {
     expect(towns[0].population).toBe(Math.round((10 * 18 + 5 * 70 + 2 * 150) * HOUSE_SHARE))
   })
 
-  it('gives a cluster without a place to the nearest place within 20 tiles, else to nobody', () => {
+  // Tiles of about 680 m: 1 km is 1 tile, 3 km 4.
+  it('measures the snap and orphan distances in metres', () => {
+    expect(metresToTiles(grid, SNAP_METRES)).toBe(1)
+    expect(metresToTiles(grid, ORPHAN_CLUSTER_METRES)).toBe(4)
+  })
+
+  it('gives a cluster without a place to the nearest place within 3 km, else to nobody', () => {
     const t = tiles(rect(30, 30, 31, 31))
-    tiles(rect(50, 30, 51, 31), HOUSES, t) // 19 tiles from Near's tile: Near's
-    tiles(rect(30, 80, 31, 81), HOUSES, t) // 21 tiles below Near: nobody's
+    tiles(rect(35, 30, 36, 31), HOUSES, t) // 4 tiles from Near's tile: Near's
+    tiles(rect(30, 35, 31, 36), HOUSES, t) // 5 tiles below Near: nobody's
     const near = place('Near', 31, 30)
     const other = place('Other', 100, 100)
-    const { towns } = chooseTowns([near, other], t, grid)
+    const { towns, owners } = chooseTowns([near, other], t, grid)
     expect(towns.map((x) => [x.name, x.population])).toEqual([
       ['Near', pop(8)],
       ['Other', 0],
     ])
+    expect(owners![35 * SIZE + 30]).toBe(-1)
   })
 
   it('gives an orphan cluster to a place without town tiles, and to the nearer of two', () => {
-    const t = tiles(rect(60, 60, 61, 61))
-    const { towns } = chooseTowns([place('Far', 60, 75), place('Close', 60, 45)], t, grid)
-    // Close's tile is 15 from row 60; Far's is 14 from row 61.
+    const t = tiles(rect(50, 60, 71, 61))
+    // Neither is within 1 km of the cluster, so neither joins it; Far is 3 tiles from column 50,
+    // Close 4 from column 71.
+    const { towns } = chooseTowns([place('Close', 75, 60), place('Far', 47, 60)], t, grid)
     expect(towns.map((x) => [x.name, x.population])).toEqual([
-      ['Far', pop(4)],
+      ['Far', pop(44)],
       ['Close', 0],
     ])
+  })
+
+  it('snaps a place beside its town into the town’s cluster, to share it by distance', () => {
+    const t = tiles(rect(20, 40, 69, 40))
+    const west = place('West', 25, 40)
+    // A row off the town: within 1 km, so East joins and takes the tiles nearest its own tile.
+    const east = place('East', 60, 41)
+    const { towns } = chooseTowns([west, east], t, grid)
+    let eastTiles = 0
+    for (let col = 20; col <= 69; col++) {
+      if ((col - 60) ** 2 + 1 < (col - 25) ** 2) eastTiles++
+    }
+    expect(eastTiles).toBeGreaterThan(20)
+    expect(towns.map((x) => [x.name, x.population])).toEqual([
+      ['East', pop(eastTiles)],
+      ['West', pop(50 - eastTiles)],
+    ])
+  })
+
+  it('leaves a place with no town land within 1 km out of every cluster', () => {
+    const t = tiles(rect(20, 40, 69, 40))
+    const { towns } = chooseTowns([place('West', 25, 40), place('East', 60, 42)], t, grid)
+    expect(towns.map((x) => [x.name, x.population])).toEqual([
+      ['West', pop(50)],
+      ['East', 0],
+    ])
+  })
+
+  it('finds the nearest town tile to snap to, ties going to the lower index', () => {
+    const t = tiles([
+      [12, 10],
+      [10, 12],
+      [8, 10],
+    ])
+    const { labels } = clusters(t, SIZE, SIZE)
+    const label = (c: number, r: number) => labels[r * SIZE + c]
+    // Three tiles 2 away: (12, 10), (8, 10) and (10, 12); the lowest index is (8, 10).
+    expect(placeCluster(labels, SIZE, SIZE, 10, 10, 2)).toBe(label(8, 10))
+    expect(placeCluster(labels, SIZE, SIZE, 10, 10, 1)).toBe(0)
+    expect(placeCluster(labels, SIZE, SIZE, 12, 10, 2)).toBe(label(12, 10)) // its own tile
+    // A diagonal tile at (2, 2) is √8 away: beyond 2 tiles, within 3.
+    const d = tiles([[22, 22]])
+    const dl = clusters(d, SIZE, SIZE).labels
+    expect(placeCluster(dl, SIZE, SIZE, 20, 20, 2)).toBe(0)
+    expect(placeCluster(dl, SIZE, SIZE, 20, 20, 3)).toBe(dl[22 * SIZE + 22])
+  })
+
+  it('takes the same orphan cluster on a coarse and on a fine grid of the same box', () => {
+    // The town and, 2 km east of it, a cluster of its own: 3 tiles at 680 m, 25 at 85 m, where
+    // 20 tiles would have left it out.
+    const fine = mapGrid({
+      bounds: { west: 5, east: 6, north: 52.5, south: 51.5 },
+      map: { width: 1024, height: 1024 },
+    })
+    const coarse = tiles(rect(30, 30, 31, 31))
+    tiles(rect(34, 30, 35, 31), HOUSES, coarse)
+    const fineTiles = new Uint8Array(1024 * 1024)
+    for (const [c0, c1] of [
+      [240, 255],
+      [275, 290],
+    ]) {
+      for (let row = 240; row <= 255; row++)
+        for (let col = c0; col <= c1; col++) fineTiles[row * 1024 + col] = HOUSES
+    }
+    const a = chooseTowns([place('Town', 31, 30)], coarse, grid)
+    const b = chooseTowns([place('Town', 250, 245, 'town', fine)], fineTiles, fine)
+    expect(a.towns[0].population).toBe(pop(8))
+    expect(b.towns[0].population).toBe(pop(512))
   })
 
   it('keeps a place with no town tiles at population 0', () => {

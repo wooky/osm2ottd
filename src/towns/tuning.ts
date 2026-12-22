@@ -46,7 +46,13 @@ export const POPULATION_CENTRE = 150
 export const HOUSE_SHARE = 0.6
 
 /**
- * A cluster of town tiles without a place of its own goes to the nearest place within this many
- * tiles of it (from the place's tile to the cluster's nearest tile); otherwise it is left out.
+ * A place whose own tile isn't a town tile joins the cluster of the nearest town tile within this
+ * many metres (its `place` node is often on a road, a square or a park beside its town).
  */
-export const ORPHAN_CLUSTER_TILES = 20
+export const SNAP_METRES = 1000
+/**
+ * A cluster of town tiles without a place of its own goes to the nearest place within this many
+ * metres of it (from the place's tile to the cluster's nearest tile); otherwise it is left out.
+ * 3 km is what 20 tiles were at 256 tiles of about 150 m, where the rule was first tuned.
+ */
+export const ORPHAN_CLUSTER_METRES = 3000

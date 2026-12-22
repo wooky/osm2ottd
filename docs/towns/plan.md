@@ -254,8 +254,47 @@ In `towns/choose.ts` and `towns/output.ts`:
 - **OpenTTD automation:** `LoadTownData` can only be started from the GUI, and a game script can't stand in for it (in a game, new houses count only when finished and a founded city isn't enlarged, unlike in the Scenario Editor). A build of OpenTTD 15.3 from source with a small test hook (load a town file once the editor's heightmap is generated, print the towns and signs, save a minimap, quit) would run the whole check headless with `-v null`. Not pursued (December 2026): no patched OpenTTD; the in-game checks are done by hand in the Steam build.
 - **Still to do in-game**, in OpenTTD 15 (clockwise) and 16 (counter clockwise), with the sample files: how many towns fail to found and why, whether they sit on their real positions, whether they reach their targets and how long loading takes for large targets, whether flats and centres appear in the right towns; then tune the populations per tile and the house share, and decide on capping targets.
 
+### 10. Places and clusters at every scale
+
+Added December 2026, after Las Vegas's towns came out at sizes unrelated to the real ones (spec, [Choosing towns](spec.md#choosing-towns), step 2 and its "Why").
+
+- `tuning.ts`: `SNAP_METRES = 1000` and `ORPHAN_CLUSTER_METRES = 3000`, replacing `ORPHAN_CLUSTER_TILES`; each turned into tiles from the grid's tile side at the box's middle row (as `sampleRadius` does), at least 1.
+- `choose.ts` `tilePopulations`:
+  - **Snapping:** a place whose tile isn't a town tile joins the cluster of the nearest town tile within the snap distance, found by searching rings of tiles outward from its tile (at 2048 tiles of 20 m, 50 tiles out at most); ties to the lower tile index. Distances to its tiles still run from its own tile, so `NearestPlace` is unchanged.
+  - **Orphans:** each orphan cluster goes to the nearest place (any place) within the orphan distance of any of its tiles. The current search, a square of the radius around each place, grows with the radius squared (at 2048 tiles, 150 tiles out: 90,000 tiles per place, too slow with villages on); it becomes one nearest-place index over every place (`NearestPlace` with all of them, already bucketed), asked from each orphan tile, keeping the nearest per cluster, ties to the earlier place.
+  - `owners` and everything after them (`townArea` in the scenario) follow without change.
+- Tests in `choose.test.ts`: a place whose node is on a road beside its town (snaps, takes the town's tiles), one with no town land within the snap distance (stays out of every cluster, gets orphans or nothing), two places snapping into one cluster and sharing it by distance; an orphan cluster within the distance at a coarse and at a fine grid of the same box (taken at both, where 20 tiles took it only at the coarse one); one just beyond it (left out); ties.
+- `npm run samples` and `npm run scenarios` on the five regions at 256, 1024 and 2048 tiles. The report gets, per size: the share of town tiles with a town, places whose node isn't on a town tile and whether they snapped, and the largest towns. Compare with before.
+
+**Done when** the tests pass; around Las Vegas at least 90% of the town tiles have a town at every size, and Las Vegas, North Las Vegas and the large unincorporated towns keep their order from 256 to 2048; the other regions' towns change little (their towns' shares of the land within a few points of before), with any larger change explained; and the docs match what was built.
+
+**Status (December 2026):** done, with 3 km kept. The Las Vegas criteria are not met (coverage and order, below); the user chose to keep the phase as built and to come back to it later (see [Deferred](#deferred)).
+
+- `tuning.ts`: `SNAP_METRES = 1000`, `ORPHAN_CLUSTER_METRES = 3000`. `grid.ts`: `tileSideMetres` and `metresToTiles` (at least 1).
+- `choose.ts`: `placeCluster` (a place's own cluster, or the nearest town tile's within the snap distance, searched ring by ring, ties to the lower index); orphans through one `NearestPlace` index of every place, with `within(x, y, limit)` stopping once the rings left are beyond the limit; `ClusterReach` and `clusterReach(grid)`, an optional last argument of `chooseTowns` so the sample tool can run the old rule (`{ snap: 0, orphan: 20 }`, which reproduces it exactly) beside the new.
+- Tests: the distances in tiles on the test grid; an orphan cluster within 3 km taken and one beyond left out; an orphan to the nearer of two places without town land; a place a row off its town snapping in and sharing it by distance; one two rows off staying out; `placeCluster`'s nearest and ties; the same orphan 2 km off taken on a 128 and a 1024 grid of the same box, where 20 tiles left it out at 1024.
+- `npm run samples` reports, per size, the share of town tiles with a town under the new and the old rule, the places off town land and whether they snapped, and the largest towns under both. The run (five regions, 33 minutes from the cache):
+
+| Town tiles with a town, new (old) | 256 | 1024 | 2048 |
+|---|---|---|---|
+| Utrecht | 76.5% (79.0%) | 76.4% (57.4%) | 74.8% (49.2%) |
+| Cluj-Napoca | 53.3% (52.6%) | 46.3% (29.4%) | 46.7% (30.0%) |
+| Innsbruck | 48.6% (50.3%) | 48.8% (30.5%) | 50.2% (28.2%) |
+| Hong Kong | 57.1% (45.1%) | 63.0% (13.9%) | 52.2% (11.8%) |
+| Las Vegas | 50.9% (52.1%) | 38.1% (16.0%) | 37.7% (3.8%) |
+
+- **Scale:** the share now holds from 1024 to 2048 in every region, where the old rule lost up to 15 of every 16 tiles at 2048 (Las Vegas). At 256 it is within 2.5 points of the old rule (19 tiles of 156 m against 20), except Hong Kong, where 8 of 11 places are off town land and now snap (+12 points).
+- **Snapping:** places off town land: Utrecht 1–6 of 26, Hong Kong 7–8 of 11, Las Vegas 9 of 10, Innsbruck 0–1 of 4, Cluj-Napoca its one place; every one snapped within 1 km.
+- **Every place gets land:** North Las Vegas 1,831 / 34,758 / 112,712 (it was 0 at 2048), Las Vegas 21,800 / 76,972 / 517,673.
+- **Las Vegas misses 90%:** its 10 places are about 8 km apart over a valley of sprawl cut into 2,400–6,500 clusters, so much of it lies over 3 km from any node. A probe with longer orphan distances (not kept as a script): 5 km 64%, 8 km 84%, 15 km 96%; but in Utrecht, where 3 km already covers 75%, 8 km gives the land of villages (which aren't towns unless Include villages is on) to small towns at the box's edge: Weesp 152,000 and Leusden 138,000 at 1024, against 85,000 and not in the top six at 3 km.
+- **Las Vegas's order isn't the real one at any distance:** Summerlin South leads at 1024 and 2048 (175,032 and 692,402), because its node is at the valley's west edge and the nearest-node rule gives it Summerlin, which is part of the city of Las Vegas; Enterprise takes the south the same way. The nodes of census places don't stand for their areas; only their boundaries would.
+- **Targets grow,** as the spec intends with more tiles per town, and more now that more tiles count: Utrecht 1.27 million at 2048 (737,000 before), Hong Kong 1.79 million. Both were already far past what OpenTTD reaches (the spec's open question on capping).
+
+**Decided (December 2026):** keep 3 km. The alternatives were about 5 km (Las Vegas 65%, Utrecht 89% with villages' land starting to go to the nearest towns) and a further phase using OSM boundaries, now in [Deferred](#deferred).
+
 ## Deferred
 
+- **Town land from OSM boundaries** (after Phase 10): give each town tile to the place whose boundary holds it (`boundary=administrative` for cities, `boundary=census` for US census places), with the clusters and nearest places as the fallback where a place has no boundary. Would size sprawling regions by their real towns (Las Vegas: the city of Las Vegas first, not Summerlin South) and cover the land between places' nodes. Needs a boundary download on cells and a rule for boundaries that overlap or reach past the box.
 - **Wikidata names**, for places without an English name in OSM.
 - **Moving towns off water** using the heightmap's sea mask, instead of relying on OpenTTD's 16-tile search.
 - **Other climates'** house populations.
@@ -268,4 +307,5 @@ These come from [spec.md](spec.md):
 
 - **Counting speed** affects Phase 7. If `out count` on buildings is too slow for large boxes, the size check estimates from a sample of pieces instead.
 - **Tuning** affects Phases 4 and 9. Phase 4 sets up the rules; Phase 9 fixes the constants.
+- **The snap and orphan distances** (1 km and 3 km) affect Phase 10, which settles them on the samples. Whether a snapped place should also be founded on its snapped tile, rather than its own, is left for the in-game checks: OpenTTD looks for a buildable tile near the position anyway.
 - **OpenTTD 16 was released** (December 2026), and the version buttons were removed: only OpenTTD 16 is supported, with the heightmap loaded counter clockwise. Phase 2's version setting, the clockwise import and `src/state/openttd.ts` are gone; the in-game checks below need only OpenTTD 16.

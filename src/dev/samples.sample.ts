@@ -17,7 +17,9 @@ import { createTerrariumSource } from '../heightmap/sources/terrarium'
 import { mapGrid, type MapGrid } from '../heightmap/tiles'
 import type { MapSize } from '../state/mapSize'
 import { TileCounts } from '../towns/buildings'
-import { generateTowns, type TownProgress, type TownsResult } from '../towns/pipeline'
+import { findTowns, generateTowns, type TownProgress, type TownsResult } from '../towns/pipeline'
+import { chooseTowns, clusterReach, clusters, placeCluster } from '../towns/choose'
+import { parsePlaces } from '../towns/places'
 import { cellBounds } from '../cache/cells'
 import { createTownSource } from '../towns/sources/overpass'
 import { CENTRE, classifyTiles, FLATS, HOUSES } from '../towns/tiles'
@@ -99,6 +101,51 @@ function waterCheck(result: TownsResult, grey: Uint8Array, size: number) {
 
 const pct = (n: number, total: number) => `${((100 * n) / Math.max(1, total)).toFixed(1)}%`
 
+/**
+ * How the town tiles are shared out (docs/towns/plan.md, Phase 10): the share with a town under
+ * the tuned distances and under the old rule (no snapping, orphans within 20 tiles), and the
+ * places whose node isn't on a town tile, with whether they snap.
+ */
+async function ownership(request: GenerateRequest): Promise<string[]> {
+  const grid = mapGrid(request)
+  const source = createTownSource({ deps: cachedDeps })
+  const found = await findTowns(request, { source, chooseLarge: async () => 'buildings' })
+  const tiles = found.tiles
+  if (!tiles) return []
+  const places = parsePlaces(await source.places(grid), grid, {
+    includeVillages: false,
+    englishNames: false,
+  })
+  const townTiles = tiles.reduce((a, t) => a + (t ? 1 : 0), 0)
+  const owned = (owners?: Int32Array) => owners?.reduce((a, o) => a + (o >= 0 ? 1 : 0), 0) ?? 0
+  const old = chooseTowns(places, tiles, grid, { snap: 0, orphan: 20 })
+  const reach = clusterReach(grid)
+  const { labels, count } = clusters(tiles, grid.width, grid.height)
+  const off = places.filter((p) => !tiles[p.row * grid.width + p.col])
+  const snapped = off.filter((p) =>
+    placeCluster(labels, grid.width, grid.height, p.col, p.row, reach.snap),
+  )
+  const top = (towns: { name: string; population: number }[]) =>
+    towns
+      .slice(0, 6)
+      .map((t) => `${t.name} ${t.population}`)
+      .join(', ')
+  return [
+    `Town tiles: ${townTiles} in ${count} clusters; with a town ${pct(owned(found.owners), townTiles)} ` +
+      `(snap ${reach.snap} tiles, orphans within ${reach.orphan}); under the old rule ${pct(owned(old.owners), townTiles)}. ` +
+      `Places off town land: ${off.length} of ${places.length}, ${snapped.length} snapped` +
+      `${
+        off.length > snapped.length
+          ? ` (not: ${off
+              .filter((p) => !snapped.includes(p))
+              .map((p) => p.name)
+              .join(', ')})`
+          : ''
+      }.`,
+    `Largest: ${top(found.towns)}; under the old rule: ${top(old.towns)}.`,
+  ]
+}
+
 async function runRegion(region: Region, sizes: MapSize[]) {
   const out = `${ROOT}out/${region.id}/`
   mkdirSync(out, { recursive: true })
@@ -167,6 +214,7 @@ async function runRegion(region: Region, sizes: MapSize[]) {
           `identical on rerun: ${again.json === towns.json ? 'yes' : 'NO'}; ${towns.towns.length} towns, ${towns.dropped} dropped; ` +
           `aimed at sea: ${water.onWater}, no land within 16 tiles: ${water.noLand}`,
       )
+      report.push('', ...(await ownership(request)))
       {
         report.push('', '| Town | Population | City |', '|---|---:|---|')
         for (const town of towns.towns.slice(0, 15))

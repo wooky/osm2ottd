@@ -2,8 +2,9 @@
  * Choosing towns: which places become towns, how big, in what order and where
  * (docs/towns/spec.md, "Choosing towns").
  *
- * Town tiles that touch form clusters. Each cluster's tiles go to the nearest place inside it; a
- * cluster without a place goes to the nearest place within 20 tiles, or to nobody. A place's
+ * Town tiles that touch form clusters. Each cluster's tiles go to the nearest place inside it (a
+ * place beside its town joins the nearest town tile's cluster within 1 km); a cluster without a
+ * place goes to the nearest place within 3 km, or to nobody. A place's
  * target population comes from its tiles. Places are then ordered largest first, kept only if 20
  * tiles from every town kept before them, and the populations of dropped places go to the
  * nearest kept town. Without town tiles (places only) every population is 0.
@@ -11,7 +12,8 @@
 import type { MapGrid } from '../heightmap/tiles'
 import { comparePlaces, uniqueNames, type Place } from './places'
 import { NOT_TOWN, POPULATION_PER_TILE } from './tiles'
-import { HOUSE_SHARE, ORPHAN_CLUSTER_TILES } from './tuning'
+import { metresToTiles } from './grid'
+import { HOUSE_SHARE, ORPHAN_CLUSTER_METRES, SNAP_METRES } from './tuning'
 
 /** OpenTTD refuses to found a town this close to the map edge (`TownCanBePlacedHere`). */
 export const EDGE_TILES = 12
@@ -43,18 +45,34 @@ export interface ChosenTowns {
   owners?: Int32Array
 }
 
+/** How far, in tiles, a place joins a nearby cluster, and an orphan cluster joins a place. */
+export interface ClusterReach {
+  snap: number
+  orphan: number
+}
+
+/** The tuned distances (`SNAP_METRES`, `ORPHAN_CLUSTER_METRES`) in the grid's tiles. */
+export function clusterReach(grid: MapGrid): ClusterReach {
+  return {
+    snap: metresToTiles(grid, SNAP_METRES),
+    orphan: metresToTiles(grid, ORPHAN_CLUSTER_METRES),
+  }
+}
+
 /**
  * The towns made from `places` and the town tiles (`tiles`, one density per tile, as from
- * `classifyTiles` or `landUseTiles`; undefined for places only).
+ * `classifyTiles` or `landUseTiles`; undefined for places only). `reach` is for comparisons in
+ * the sample tools; the tuned distances otherwise.
  */
 export function chooseTowns(
   places: readonly Place[],
   tiles: Uint8Array | undefined,
   grid: MapGrid,
+  reach: ClusterReach = clusterReach(grid),
 ): ChosenTowns {
   // Every tie-break below is the place's rank in this order, ending in the OSM id.
   const sorted = [...places].sort(comparePlaces)
-  const owned = tiles ? tilePopulations(sorted, tiles, grid) : undefined
+  const owned = tiles ? tilePopulations(sorted, tiles, grid, reach) : undefined
   const raw = owned?.raw ?? new Float64Array(sorted.length)
 
   const order = sorted.map((_, i) => i).sort((a, b) => raw[b] - raw[a] || a - b)
@@ -136,6 +154,41 @@ function clamp(n: number, min: number, max: number): number {
 }
 
 /**
+ * The cluster label a place belongs to: its own tile's, or, when that isn't a town tile, that of
+ * the nearest town tile within `reach` tiles (between tile centres, ties to the lower tile
+ * index); 0 for none.
+ */
+export function placeCluster(
+  labels: Int32Array,
+  width: number,
+  height: number,
+  col: number,
+  row: number,
+  reach: number,
+): number {
+  const own = labels[row * width + col]
+  if (own) return own
+  let best = -1
+  let bestD = Infinity
+  for (let k = 1; k <= reach && k * k <= bestD; k++) {
+    // The ring of tiles k away along either axis.
+    for (let y = row - k; y <= row + k; y++) {
+      if (y < 0 || y >= height) continue
+      const step = y === row - k || y === row + k ? 1 : 2 * k
+      for (let x = col - k; x <= col + k; x += step) {
+        if (x < 0 || x >= width) continue
+        const i = y * width + x
+        if (!labels[i]) continue
+        const d = (x - col) ** 2 + (y - row) ** 2
+        if (d > reach * reach) continue
+        if (d < bestD || (d === bestD && i < best)) [best, bestD] = [i, d]
+      }
+    }
+  }
+  return best < 0 ? 0 : labels[best]
+}
+
+/**
  * Each place's population before the house share: the sum of its tiles' populations per house
  * tile, and each tile's place (or -1). A tile goes to the nearest place in its cluster, measured
  * between tile centres.
@@ -145,14 +198,16 @@ function tilePopulations(
   places: readonly Place[],
   tiles: Uint8Array,
   grid: MapGrid,
+  { snap, orphan }: ClusterReach,
 ): { raw: Float64Array; owner: Int32Array } {
   const { width, height } = grid
   const { labels, count } = clusters(tiles, width, height)
 
-  // Places by cluster, in tie-break order.
+  // Places by cluster, in tie-break order: a place's own tile's cluster, or the nearest town
+  // tile's within the snap distance.
   const members: number[][] = []
   places.forEach((p, i) => {
-    const label = labels[p.row * width + p.col]
+    const label = placeCluster(labels, width, height, p.col, p.row, snap)
     if (label) (members[label] ??= []).push(i)
   })
   // Distances run between tile centres, so they are exact and ties are real ties.
@@ -162,24 +217,27 @@ function tilePopulations(
     (ids) => ids && new NearestPlace(ids, px, py),
   )
 
-  // Clusters without a place: the nearest place within ORPHAN_CLUSTER_TILES of any of their
-  // tiles, from the place's tile. Earlier places win ties.
+  // Clusters without a place: the nearest place within the orphan distance of any of their
+  // tiles, from the place's tile, through one index of every place. Earlier places win ties.
   const orphanOwner = new Int32Array(count + 1).fill(-1)
   const orphanDist = new Float64Array(count + 1).fill(Infinity)
-  const r = ORPHAN_CLUSTER_TILES
-  places.forEach((p, i) => {
-    for (let row = Math.max(0, p.row - r); row <= Math.min(height - 1, p.row + r); row++) {
-      for (let col = Math.max(0, p.col - r); col <= Math.min(width - 1, p.col + r); col++) {
-        const label = labels[row * width + col]
-        if (!label || members[label]) continue
-        const d = (col - p.col) ** 2 + (row - p.row) ** 2
-        if (d <= r * r && d < orphanDist[label]) {
-          orphanDist[label] = d
-          orphanOwner[label] = i
-        }
+  const everyPlace = new NearestPlace(
+    places.map((_, i) => i),
+    px,
+    py,
+  )
+  for (let row = 0, i = 0; row < height; row++) {
+    for (let col = 0; col < width; col++, i++) {
+      const label = labels[i]
+      if (!label || members[label]) continue
+      const { id, d } = everyPlace.within(col + 0.5, row + 0.5, orphan)
+      if (id < 0) continue
+      if (d < orphanDist[label] || (d === orphanDist[label] && id < orphanOwner[label])) {
+        orphanDist[label] = d
+        orphanOwner[label] = id
       }
     }
-  })
+  }
 
   const raw = new Float64Array(places.length)
   const owners = new Int32Array(tiles.length).fill(-1)
@@ -267,7 +325,20 @@ class NearestPlace {
   }
 
   nearest(x: number, y: number): number {
-    if (this.buckets.size === 0) return this.closest(this.ids, x, y, -1, Infinity).id
+    return this.within(x, y, Infinity).id
+  }
+
+  /**
+   * The nearest place within `limit` tiles (inclusive) and its squared distance, or id -1. The
+   * search stops once the rings left are all farther than the limit.
+   */
+  within(x: number, y: number, limit: number): { id: number; d: number } {
+    const found = this.search(x, y, limit)
+    return found.id >= 0 && found.d <= limit * limit ? found : { id: -1, d: Infinity }
+  }
+
+  private search(x: number, y: number, limit: number): { id: number; d: number } {
+    if (this.buckets.size === 0) return this.closest(this.ids, x, y, -1, Infinity)
     const bx = Math.floor(x / BUCKET_TILES)
     const by = Math.floor(y / BUCKET_TILES)
     let best = { id: -1, d: Infinity }
@@ -284,9 +355,10 @@ class NearestPlace {
       }
       // Places in farther rings are more than k buckets away.
       const bound = k * BUCKET_TILES
-      if (best.id >= 0 && best.d <= bound * bound) return best.id
+      if (best.id >= 0 && best.d <= bound * bound) return best
+      if (bound > limit) return best
       if (bx - k <= this.minX && bx + k >= this.maxX && by - k <= this.minY && by + k >= this.maxY)
-        return best.id
+        return best
     }
   }
 

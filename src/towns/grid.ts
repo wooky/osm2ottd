@@ -26,6 +26,16 @@ export function tileIndexAt(grid: MapGrid, { x, y }: Point): number {
   return row * grid.width + col
 }
 
+/** The side of a tile on the ground, in metres, at the box's middle row. */
+export function tileSideMetres(grid: MapGrid): number {
+  return Math.sqrt(hectaresPerRow(grid)[Math.floor(grid.height / 2)] * 10_000)
+}
+
+/** A distance on the ground in whole tiles of the grid, at least 1. */
+export function metresToTiles(grid: MapGrid, metres: number): number {
+  return Math.max(1, Math.round(metres / tileSideMetres(grid)))
+}
+
 /**
  * The ground area of one tile in each row, in hectares. Web Mercator stretches both directions by
  * 1 / cos(latitude), so tiles shrink towards the poles; the latitude of the row's centre is used.
