@@ -515,10 +515,11 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
   waterMegabytes: 40,
   forestsMegabytes: 90,
   zonesMegabytes: 0,
+  greenMegabytes: 0,
   industriesMegabytes: 0,
   totalMegabytes: 142,
   cachedMegabytes: 0,
-  cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 },
+  cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, green: 0, industries: 0 },
   ...patch,
 })
 
@@ -635,8 +636,9 @@ describe('GeneratePanel for scenarios', () => {
   it('lists what the cache holds of each download, and in all', async () => {
     const e = scenarioEstimate({
       zonesMegabytes: 0.1,
+      greenMegabytes: 0,
       cachedMegabytes: 310,
-      cachedByDownload: { roads: 0, water: 120, forests: 0, zones: 40, industries: 0 },
+      cachedByDownload: { roads: 0, water: 120, forests: 0, zones: 40, green: 0, industries: 0 },
     })
     expect(scenarioDownloads(e)).toEqual([
       { label: 'Forests', megabytes: 90, cachedMegabytes: 0 },
@@ -663,6 +665,14 @@ describe('GeneratePanel for scenarios', () => {
       { label: 'Water', megabytes: 40, cachedMegabytes: 0 },
       { label: 'Industries', megabytes: 7, cachedMegabytes: 0 },
     ])
+    expect(scenarioDownloads(scenarioEstimate({ greenMegabytes: 3 }))).toContainEqual({
+      label: 'Green land',
+      megabytes: 3,
+      cachedMegabytes: 0,
+    })
+    expect(stageLabel({ stage: 'green', done: 1, total: 2 })).toBe(
+      'Downloading green land: 1 of 2 requests',
+    )
   })
 
   it('shows progress with the busy note', async () => {

@@ -238,10 +238,11 @@ describe('Generation', () => {
         waterMegabytes: 0,
         forestsMegabytes: 0,
         zonesMegabytes: 0,
+        greenMegabytes: 0,
         industriesMegabytes: 0,
         totalMegabytes: 120,
         cachedMegabytes: 0,
-        cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 },
+        cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, green: 0, industries: 0 },
       },
     })
     generation.answer('continue')

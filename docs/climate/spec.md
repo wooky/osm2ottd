@@ -106,10 +106,10 @@ OSM maps a desert's sand and rock, but not the dry land between them, and not th
   | Grass and parks | `landuse` grass, village_green, recreation_ground, allotments, cemetery; `leisure` park, garden, golf_course, pitch |
   | Wild green land | `natural` grassland, heath, wetland (other than mangrove and swamp, which are rainforest) |
 
-  Forests are already rainforest, and needle-leaved forests stay normal, as they are in any region. `natural=scrub` is left out: in a desert it is the desert's own bushes (the Mojave around Las Vegas).
+  Forests are already rainforest, and needle-leaved forests count as green, so they stay normal as they are in any region. `natural=scrub` is left out: in a desert it is the desert's own bushes (the Mojave around Las Vegas).
 - **Overlaps:** rainforest, then desert from OSM areas, then green areas (normal), then the dry fill. A sand area inside a park is desert; a park inside a dry region is normal.
 - **Towns are desert too** where their land isn't green. A desert city is a desert town in OpenTTD: past 60 people it grows only in months it receives food and water (see [Town records](#town-records)). Houses, roads and water keep the zone as in [Onto the grid](#onto-the-grid); only clear land shows it, as desert ground.
-- **Water** tiles get the zone like every other tile; it only shows on their banks.
+- **Lakes and rivers** get the zone like every other tile; it only shows on their banks. **The sea and its shore** stay normal (OpenTTD's own desert keeps away from water too).
 - **Outside dry regions nothing changes:** a box that doesn't touch a dry cell gets exactly the zones it gets now, and downloads nothing more.
 
 ### Downloads

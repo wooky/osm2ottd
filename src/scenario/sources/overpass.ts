@@ -40,6 +40,7 @@ const ROAD_SOURCE = 'Road data'
 const STREET_SOURCE = 'Street data'
 const FOREST_SOURCE = 'Forest data'
 const ZONE_SOURCE = 'Desert and rainforest data'
+const GREEN_SOURCE = 'Green land data'
 const INDUSTRY_SOURCE = 'Industry data'
 const COUNT_SOURCE = 'Map data'
 
@@ -136,6 +137,30 @@ export const ZONES: CellDownload = {
   coarsest: COARSEST_LEVELS.zones,
 }
 
+/**
+ * Green areas, which keep land in a dry region out of the desert (docs/climate/spec.md, "Dry
+ * regions"): farmland, grass and parks, and wild green land.
+ */
+const GREEN_STATEMENTS =
+  '(wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|' +
+  'recreation_ground|allotments|cemetery)$"]{bbox};' +
+  'wr["leisure"~"^(park|garden|golf_course|pitch)$"]{bbox};' +
+  'wr["natural"~"^(grassland|heath|wetland)$"]{bbox};);'
+
+/**
+ * Green areas, with geometry; downloaded in every climate, but only where the box touches a dry
+ * region.
+ */
+export const GREEN: CellDownload = {
+  name: 'green',
+  kind: 'green.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => GREEN_STATEMENTS.replaceAll('{bbox}', bbox(b)),
+  output: 'out body geom;',
+  coarsest: COARSEST_LEVELS.green,
+}
+
 /** Mines' tags; their `resource` picks the kind. */
 const MINES = ['["landuse"="quarry"]', '["man_made"~"^(mineshaft|adit)$"]', '["industrial"="mine"]']
 
@@ -226,10 +251,12 @@ export interface ScenarioWants {
   water?: boolean
   forests?: boolean
   zones?: boolean
+  /** The green areas, wanted where the box touches a dry region. */
+  green?: boolean
   industries?: boolean
 }
 
-export type ScenarioDownload = 'roads' | 'water' | 'forests' | 'zones' | 'industries'
+export type ScenarioDownload = 'roads' | 'water' | 'forests' | 'zones' | 'green' | 'industries'
 
 /** A number for each download. */
 export type ScenarioCounts = Record<ScenarioDownload, number>
@@ -239,6 +266,7 @@ export const noCounts = (): ScenarioCounts => ({
   water: 0,
   forests: 0,
   zones: 0,
+  green: 0,
   industries: 0,
 })
 
@@ -279,6 +307,12 @@ export interface ScenarioSource {
     opts?: PieceProgress,
   ): Promise<void>
   fetchZones(
+    survey: ScenarioSurvey,
+    onAreas: (areas: OverpassAreaElement[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
+  /** The green areas, for land in a dry region. */
+  fetchGreen(
     survey: ScenarioSurvey,
     onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
@@ -356,6 +390,7 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
       if (wants.water) named.push({ which: 'water', download: WATER })
       if (wants.forests) named.push({ which: 'forests', download: FORESTS })
       if (wants.zones) named.push({ which: 'zones', download: ZONES })
+      if (wants.green) named.push({ which: 'green', download: GREEN })
       if (wants.industries) named.push({ which: 'industries', download: INDUSTRIES })
       const items: SurveyItem[] = named.map(({ download }) => ({
         download,
@@ -397,6 +432,9 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
 
     fetchZones: (survey, onAreas, o) =>
       fetchParts(survey, 'zones', ZONE_SOURCE, BYTES_PER_AREA_ESTIMATE, onAreas, o),
+
+    fetchGreen: (survey, onAreas, o) =>
+      fetchParts(survey, 'green', GREEN_SOURCE, BYTES_PER_AREA_ESTIMATE, onAreas, o),
 
     fetchIndustries: (survey, onElements, o) =>
       fetchParts(survey, 'industries', INDUSTRY_SOURCE, BYTES_PER_AREA_ESTIMATE, onElements, o),

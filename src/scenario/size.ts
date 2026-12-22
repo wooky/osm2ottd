@@ -27,6 +27,12 @@ export const BYTES_PER_FOREST = 2000
  */
 export const BYTES_PER_ZONE_AREA = 3800
 /**
+ * A green area (farmland, grass, park, grassland) with its geometry, downloaded where the box
+ * touches a dry region. Taken as a desert area's until measured on the samples (climate plan,
+ * Phase 12).
+ */
+export const BYTES_PER_GREEN_AREA = 3800
+/**
  * An industries element: mostly farmland and meadow areas with their geometry, besides works,
  * mines and points: 2,200 bytes (117 MB), from 760 around Hong Kong to 22,000 around Cluj,
  * whose farmland is a few huge areas.
@@ -41,6 +47,8 @@ export interface ScenarioEstimate {
   forestsMegabytes: number
   /** The desert and rainforest areas (sub-tropical). */
   zonesMegabytes: number
+  /** The green areas (where the box touches a dry region). */
+  greenMegabytes: number
   /** The industrial sites and farmland. */
   industriesMegabytes: number
   /** Everything to download, with the towns sized from buildings. */
@@ -65,6 +73,7 @@ export function scenarioEstimate(
   const waterMegabytes = mb(counts.water * BYTES_PER_WATER_ELEMENT)
   const forestsMegabytes = mb(counts.forests * BYTES_PER_FOREST)
   const zonesMegabytes = mb(counts.zones * BYTES_PER_ZONE_AREA)
+  const greenMegabytes = mb(counts.green * BYTES_PER_GREEN_AREA)
   const industriesMegabytes = mb(counts.industries * BYTES_PER_INDUSTRY_ELEMENT)
   return {
     towns,
@@ -72,12 +81,14 @@ export function scenarioEstimate(
     waterMegabytes,
     forestsMegabytes,
     zonesMegabytes,
+    greenMegabytes,
     industriesMegabytes,
     totalMegabytes:
       roadsMegabytes +
       waterMegabytes +
       forestsMegabytes +
       zonesMegabytes +
+      greenMegabytes +
       industriesMegabytes +
       (towns?.buildingMegabytes ?? 0),
     cachedMegabytes:
@@ -88,6 +99,7 @@ export function scenarioEstimate(
       water: mb(cachedBytes.water),
       forests: mb(cachedBytes.forests),
       zones: mb(cachedBytes.zones),
+      green: mb(cachedBytes.green),
       industries: mb(cachedBytes.industries),
     },
   }

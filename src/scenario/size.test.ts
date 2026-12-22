@@ -14,7 +14,7 @@ const towns = (buildingMegabytes: number): TownEstimate => ({
   buildingMegabytes,
   landUseMegabytes: 0,
 })
-const none = { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 }
+const none = { roads: 0, water: 0, forests: 0, zones: 0, green: 0, industries: 0 }
 
 describe('the size check', () => {
   it('estimates each feature and adds them up with the buildings', () => {
@@ -24,6 +24,7 @@ describe('the size check', () => {
         water: 11_000,
         forests: 10_000,
         zones: 1000,
+        green: 500,
         industries: 2000,
       },
       towns(30),
@@ -32,26 +33,28 @@ describe('the size check', () => {
     expect(e.waterMegabytes).toBeCloseTo(28.6)
     expect(e.forestsMegabytes).toBeCloseTo(20)
     expect(e.zonesMegabytes).toBeCloseTo(3.8)
+    expect(e.greenMegabytes).toBeCloseTo(1.9)
     expect(e.industriesMegabytes).toBeCloseTo(4.4)
-    expect(e.totalMegabytes).toBeCloseTo(10 + 28.6 + 20 + 3.8 + 4.4 + 30)
+    expect(e.totalMegabytes).toBeCloseTo(10 + 28.6 + 20 + 3.8 + 1.9 + 4.4 + 30)
     expect(needsQuestion(e)).toBe(false)
     expect(offersLighterTowns(e)).toBe(false)
     expect(e.cachedMegabytes).toBe(0)
   })
 
   it('counts what the cache holds apart, and asks only about the rest', () => {
-    const cached = { ...none, forests: 300e6 }
+    const cached = { ...none, forests: 300e6, green: 2e6 }
     const e = scenarioEstimate(
       { ...none, roads: 1000 },
       { ...towns(5), buildingCachedMegabytes: 50 },
       cached,
     )
-    expect(e.cachedMegabytes).toBeCloseTo(350)
+    expect(e.cachedMegabytes).toBeCloseTo(352)
     expect(e.cachedByDownload).toEqual({
       roads: 0,
       water: 0,
       forests: 300,
       zones: 0,
+      green: 2,
       industries: 0,
     })
     expect(e.totalMegabytes).toBeCloseTo(1 + 5)

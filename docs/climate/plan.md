@@ -242,6 +242,14 @@ Dry regions (spec, [Dry regions](spec.md#dry-regions)), added in December 2026 a
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `sources/overpass.ts`: `GREEN` (kind `green.1`, cells from level 1 like the zones, `COARSEST_LEVELS.green` in `cache/tuning.ts`), `green` in `ScenarioWants`, `ScenarioDownload` and the counts, and `fetchGreen` (source name "Green land data"). The source downloads it whenever `wants.green` is set; whether the box touches a dry region is the pipeline's to decide (Phase 11), so until then nothing asks for it.
+- `size.ts`: `BYTES_PER_GREEN_AREA = 3800` and `greenMegabytes` in the estimate, its total and the cached bytes. `GeneratePanel`: the "Green land" row in the large-download question and the stage label "Downloading green land" (the `green` stage is in `ScenarioStage`, not yet reported).
+- `zones.ts`: `ZoneBit` (desert 1, rainforest 2, green 4, dry fill 8), `greenArea(tags)` (the spec's table, plus needle-leaved forests, which aren't rainforest; never an area that already makes a zone), `ZoneCollector` marking green areas too (so its `size` counts them), `fillDry(map, mask, dry)` (every inner tile in the dry mask with none of the first three bits, except sea and shore, gets the dry-fill bit; returns how many), and `writeZones` making the dry fill desert and counting it in `ZoneStats.dryFillTiles`. Without green areas or a dry mask, the zones come out as before.
+- `test/fakeOverpass.ts`: a `green` list, matched before the zones (both queries mention `"wetland"`).
+- Tests: every green tag in and out (scrub, sand, mangrove, swamp, a broad-leaved forest and a playground out); the fill keeping a park, a sand area in it, a rainforest and a needle-leaved forest, filling scrub, open land and a river, and leaving the sea, the shore and the void; a half-dry map; no fill outside a dry region; the query, its count and download, and no green request unless wanted; the size check and its cached bytes; the panel's row and stage label.
+
 ### 11. Pipeline, panel and credits
 
 - Pipeline: in sub-tropical, the grid is loaded and the dry mask made after the terrain; the green download after the zones (stage `green`, "Downloading green land"), only when the box touches a dry region; the fill with the zones, before the houses, so the towns' growth goals and the desert ground follow from it as they do now. In other climates the green download still runs where the box is dry, so switching to sub-tropical downloads nothing.

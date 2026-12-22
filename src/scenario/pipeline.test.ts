@@ -201,7 +201,7 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
     count: vi.fn<ScenarioSource['count']>(async (_grid, _wants, o) => {
       o?.onPiece?.(1, 1)
       return {
-        counts: { roads: 1, water: 2, forests: 1, zones: 1, industries: 0, ...counts },
+        counts: { roads: 1, water: 2, forests: 1, zones: 1, green: 0, industries: 0, ...counts },
         cachedBytes: noCounts(),
         parts: {},
       }
@@ -221,6 +221,9 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
     }),
     fetchZones: vi.fn<ScenarioSource['fetchZones']>(async (_survey, onAreas, o) => {
       onAreas([sand])
+      o?.onPiece?.(1, 1)
+    }),
+    fetchGreen: vi.fn<ScenarioSource['fetchGreen']>(async (_survey, _on, o) => {
       o?.onPiece?.(1, 1)
     }),
     fetchIndustries: vi.fn<ScenarioSource['fetchIndustries']>(async (_survey, _on, o) => {

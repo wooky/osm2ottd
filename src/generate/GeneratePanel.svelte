@@ -22,6 +22,7 @@
     water: 'Water',
     forests: 'Forests',
     zones: 'Desert and rainforest',
+    green: 'Green land',
     industries: 'Industries',
     streets: 'Town streets',
   }
@@ -144,6 +145,7 @@
       { label: 'Water', megabytes: e.waterMegabytes, cachedMegabytes: c.water },
       { label: 'Forests', megabytes: e.forestsMegabytes, cachedMegabytes: c.forests },
       { label: 'Desert and rainforest', megabytes: e.zonesMegabytes, cachedMegabytes: c.zones },
+      { label: 'Green land', megabytes: e.greenMegabytes, cachedMegabytes: c.green },
       { label: 'Industries', megabytes: e.industriesMegabytes, cachedMegabytes: c.industries },
     ]
       .filter((d) => d.megabytes >= 0.5 || d.cachedMegabytes >= 0.5)

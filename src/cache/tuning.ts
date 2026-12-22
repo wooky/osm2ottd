@@ -21,6 +21,7 @@ export const COARSEST_LEVELS = {
   water: 1,
   forests: 1,
   zones: 1,
+  green: 1,
   industries: 1,
   streets: 4,
 } as const

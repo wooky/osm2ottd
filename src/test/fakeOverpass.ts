@@ -40,6 +40,7 @@ export interface FakeWorld {
   forests?: FakeElement[]
   /** Desert and rainforest areas. */
   zones?: FakeElement[]
+  green?: FakeElement[]
   industries?: FakeElement[]
 }
 
@@ -94,6 +95,7 @@ function select(world: FakeWorld, segment: string): (FakeElement | FakeBuilding)
   }
   if (segment.includes('"waterway"')) return near(world.water)
   if (segment.includes('"landuse"="forest"')) return near(world.forests)
+  if (segment.includes('"leisure"')) return near(world.green)
   if (segment.includes('"wetland"')) return near(world.zones)
   if (segment.includes('"petroleum_well"')) return near(world.industries)
   if (segment.includes('"place"')) return (world.places ?? []).filter((e) => touches(b, e))
