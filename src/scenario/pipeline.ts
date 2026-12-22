@@ -22,6 +22,7 @@ import { findTowns, type FoundTowns, type TownSizing, type TownStage } from '../
 import type { TownEstimate, TownSource } from '../towns/sources/overpass'
 import { scenarioChunks } from './chunks'
 import { buildRoadNetwork } from './crossings'
+import { placeFarms, plantFields } from './farms'
 import { ForestCollector, plantForests } from './forests'
 import { placeSites, type Industry, type SiteDrop } from './industries'
 import { IndustryCollector, SITE_INDUSTRIES } from './industryInput'
@@ -116,6 +117,8 @@ export interface ScenarioStats {
   industries: Record<string, number>
   /** Sites that got no industry, by reason. */
   sitesDropped: Record<SiteDrop, number>
+  /** Farm field tiles. */
+  fieldTiles: number
 }
 
 export interface ScenarioResult {
@@ -346,12 +349,24 @@ export async function generateScenario(
         towns: area.centres,
       })
     : { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+  if (industriesOn) {
+    placeFarms(map, siteIn.masks, industries, {
+      climate: request.climate,
+      snowLine: snow,
+      towns: area.centres,
+      seed: requestSeed(request),
+    })
+  }
   progress('build', 4, steps)
   // Houses and trees take only clear land and trees, so leave the industries' tiles alone.
   const houses = buildHouses(map, area, request.startYear, (maxZ) =>
     houseSetAt(request.climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
   )
   const trees = forests ? plantForests(map, forestIn.mask, request.climate) : null
+  // Fields on the farmland the houses and trees left clear.
+  const fieldTiles = industriesOn
+    ? plantFields(map, industries, siteIn.masks.farmland, request.climate, snow)
+    : 0
   progress('build', 5, steps)
   setVoidEdges(map)
   const snowy = snow === null ? null : writeSnow(map, snow)
@@ -406,6 +421,7 @@ export async function generateScenario(
       rainforestTiles: zones?.rainforestTiles ?? 0,
       industries: industryCounts(industries),
       sitesDropped,
+      fieldTiles,
     },
     attribution,
   }

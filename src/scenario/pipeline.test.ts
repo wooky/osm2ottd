@@ -468,6 +468,7 @@ describe('generateScenario', () => {
       rainforestTiles: 0,
       industries: {},
       sitesDropped: { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 },
+      fieldTiles: 0,
     })
     expect(r.attribution).toEqual(['Elevation: test'])
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {
@@ -608,6 +609,34 @@ describe('generateScenario', () => {
       expect(d.data.fetchForests).toHaveBeenCalledTimes(1)
       expect(r.stats.treeTiles).toBe(0)
       expect(r.stats.industries.forest).toBe(1)
+    })
+
+    it('spreads farms over farmland and gives them fields', async () => {
+      const data = dataSource()
+      const farmland = {
+        type: 'way',
+        id: 9,
+        tags: { landuse: 'farmland' },
+        geometry: [
+          { lat: 52.45, lon: 5.05 },
+          { lat: 52.45, lon: 5.95 },
+          { lat: 51.55, lon: 5.95 },
+          { lat: 51.55, lon: 5.05 },
+          { lat: 52.45, lon: 5.05 },
+        ],
+      }
+      data.fetchIndustries.mockImplementation(async (pieces, _climate, onElements, o) => {
+        onElements([farmland])
+        o?.onPiece?.(pieces.length, pieces.length)
+      })
+      const r = await generateScenario(
+        withFeatures({ towns: {}, industries: {} }),
+        deps({ data }).deps,
+      )
+      // A farm about every 32 tiles of the 64-tile map.
+      expect(r.stats.industries.farm).toBeGreaterThanOrEqual(2)
+      expect(r.stats.fieldTiles).toBeGreaterThan(100)
+      expect(r.stats.houses).toBeGreaterThan(0)
     })
 
     it('builds none without towns', async () => {

@@ -342,6 +342,7 @@ function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
       rainforestTiles: 0,
       industries: {},
       sitesDropped: { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 },
+      fieldTiles: 0,
     },
     attribution: ['Elevation: test', 'Map data © OpenStreetMap contributors'],
     ...patch,

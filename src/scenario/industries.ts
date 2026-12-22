@@ -272,14 +272,72 @@ function spiral(radius: number): readonly (readonly [number, number])[] {
   return out
 }
 
+export interface PlaceIndustryOptions extends PlaceSitesOptions {
+  /** The town centres' tiles, which no industry takes. */
+  centres: ReadonlySet<number>
+  /** A further rule every tile of the layout must pass (a farm's tiles on farmland). */
+  tileOk?: (i: number) => boolean
+}
+
+/**
+ * Builds one industry of `type` as close to tile `centre` as it fits (docs/industries/spec.md,
+ * "Placing a site's industry"), appending it to `industries`: the layout's middle at positions
+ * spiralling out from the centre up to `reach` tiles away on either axis, trying each layout;
+ * its tiles free (clear land or trees with no bridge above and not a town centre, or for an oil
+ * rig flat sea at height 0) with every entry and a one-tile margin inside the inner tiles, the
+ * climate rule on the first tile, and the land levelled. `notAllowed` when some position had
+ * free tiles but none passed the climate rule, otherwise `noRoom`.
+ */
+export function placeIndustry(
+  map: ScenarioMap,
+  type: IndustryType,
+  centre: number,
+  reach: number,
+  industries: Industry[],
+  { climate, snowLine, towns, centres, tileOk }: PlaceIndustryOptions,
+): 'placed' | 'notAllowed' | 'noRoom' {
+  const water = type.behaviours.includes('BuiltOnWater')
+  const cx = map.x(centre)
+  const cy = map.y(centre)
+  let free = false
+  let allowed = false
+  for (const [dx, dy] of spiral(reach)) {
+    for (let l = 0; l < type.layouts.length; l++) {
+      const layout = type.layouts[l]
+      const { maxX, maxY } = layoutExtent(layout)
+      const x0 = cx + dx - (maxX >> 1)
+      const y0 = cy + dy - (maxY >> 1)
+      // Every entry (an oil rig's water checks too) and a one-tile margin within the inner tiles.
+      const outside = layout.some(
+        ([tx, ty]) =>
+          x0 + tx < 2 || y0 + ty < 2 || x0 + tx + 2 > map.maxX || y0 + ty + 2 > map.maxY,
+      )
+      if (outside) continue
+      const fits = layout.every(([tx, ty]) => {
+        const i = map.index(x0 + tx, y0 + ty)
+        return (water ? seaFree(map, i) : landFree(map, i, centres)) && (!tileOk || tileOk(i))
+      })
+      if (!fits) continue
+      free = true
+      const origin = map.index(x0, y0)
+      if (!climateAllows(map, type, origin, climate, snowLine)) continue
+      allowed = true
+      if (!water && !levelPlatform(map, layout, origin)) continue
+      const town = nearestTown(map, origin, towns)
+      industries.push(
+        buildIndustry(map, industries.length, { type: type.id, layout: l, origin, town }),
+      )
+      return 'placed'
+    }
+  }
+  return free && !allowed ? 'notAllowed' : 'noRoom'
+}
+
 /**
  * Places an industry for each site (docs/industries/spec.md, "Placing a site's industry"),
  * appending them to `industries`, whose length is the next industry's id. Largest sites first (by
- * area, then OSM id). Each goes as close to its site's centre as it fits: the layout's middle at
- * positions spiralling out from the centre, up to the site's own reach or `SITE_SEARCH_TILES`,
- * whichever is larger, trying each of the type's layouts; its tiles free (clear land or trees with
- * no bridge above and not a town centre, or for an oil rig flat sea at height 0) with a margin
- * inside the inner tiles, the climate rule on the first tile, and the land levelled. Spread kinds
+ * area, then OSM id). Each goes as close to its site's centre as it fits (`placeIndustry`), up
+ * to the site's own reach or `SITE_SEARCH_TILES`, whichever is larger. Spread kinds
  * (farmland, orchards, rubber) are left to the farms. Returns the sites dropped, by reason.
  */
 export function placeSites(
@@ -303,49 +361,19 @@ export function placeSites(
       dropped.noTown++
       continue
     }
-    const type = industryType(name)
-    const water = type.behaviours.includes('BuiltOnWater')
     const cx = map.x(site.centre)
     const cy = map.y(site.centre)
     let reach = SITE_SEARCH_TILES
     for (const t of site.tiles) {
       reach = Math.max(reach, Math.abs(map.x(t) - cx), Math.abs(map.y(t) - cy))
     }
-
-    let free = false
-    let allowed = false
-    let placed = false
-    search: for (const [dx, dy] of spiral(reach)) {
-      for (let l = 0; l < type.layouts.length; l++) {
-        const layout = type.layouts[l]
-        const { maxX, maxY } = layoutExtent(layout)
-        const x0 = cx + dx - (maxX >> 1)
-        const y0 = cy + dy - (maxY >> 1)
-        // Every entry (an oil rig's water checks too) and a one-tile margin within the inner tiles.
-        const outside = layout.some(
-          ([tx, ty]) =>
-            x0 + tx < 2 || y0 + ty < 2 || x0 + tx + 2 > map.maxX || y0 + ty + 2 > map.maxY,
-        )
-        if (outside) continue
-        const fits = layout.every(([tx, ty]) => {
-          const i = map.index(x0 + tx, y0 + ty)
-          return water ? seaFree(map, i) : landFree(map, i, centres)
-        })
-        if (!fits) continue
-        free = true
-        const origin = map.index(x0, y0)
-        if (!climateAllows(map, type, origin, climate, snowLine)) continue
-        allowed = true
-        if (!water && !levelPlatform(map, layout, origin)) continue
-        const town = nearestTown(map, origin, towns)
-        industries.push(
-          buildIndustry(map, industries.length, { type: type.id, layout: l, origin, town }),
-        )
-        placed = true
-        break search
-      }
-    }
-    if (!placed) dropped[free && !allowed ? 'notAllowed' : 'noRoom']++
+    const result = placeIndustry(map, industryType(name), site.centre, reach, industries, {
+      climate,
+      snowLine,
+      towns,
+      centres,
+    })
+    if (result !== 'placed') dropped[result]++
   }
   return dropped
 }

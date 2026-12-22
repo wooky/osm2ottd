@@ -75,3 +75,18 @@ export const SITE_JOIN_METRES = 1000
  * (docs/industries/spec.md, "Placing a site's industry").
  */
 export const SITE_SEARCH_TILES = 8
+/**
+ * Farms and plantations (docs/industries/spec.md, "Farms"): candidate spots on a square grid this
+ * many tiles apart, the distance at which neighbouring farms' fields don't overlap.
+ */
+export const FARM_SPACING = 32
+/** How far a farm's fields reach from its middle, in tiles on either axis (OpenTTD's ±16). */
+export const FIELD_REACH = 16
+/**
+ * The side of a field, in tiles: fields are the blocks of a square grid this size, one crop each,
+ * about OpenTTD's 4 to 7 tiles (8 to 11 in sub-arctic).
+ */
+export const FIELD_TILES = 6
+export const FIELD_TILES_ARCTIC = 10
+/** `SetupFarmFieldFence`'s fence for sub-arctic and sub-tropical fields, used everywhere. */
+export const FIELD_FENCE = 3
