@@ -4,13 +4,13 @@
  * sample regions, a fetch that caches every download in `.samples/cache/`, and a small PNG
  * decoder. Not part of the app.
  */
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { unzlibSync } from 'fflate'
 import { fromMercator, latToY, lngToX } from '../geo/mercator'
 import { defaultFetchDeps, type FetchDeps } from '../heightmap/fetch'
 import { OVERPASS_ENDPOINTS } from '../heightmap/sources/overpass'
-import { setDefaultOverpassCache, type OverpassCache } from '../heightmap/sources/overpassCache'
+import { queryKey, setDefaultDownloadCache } from '../cache/store'
+import { createDiskStore, requestFile } from './diskStore'
 import type { MapSize } from '../state/mapSize'
 
 export interface Region {
@@ -49,40 +49,25 @@ const OVERPASS_MAIN = 'https://overpass-api.de/api/interpreter'
 /** Overpass rejects Node's default User-Agent. */
 const USER_AGENT = 'osm2ottd-samples/0.1 (development tool)'
 
-const cacheFile = (url: string, body: string) =>
-  `${CACHE}${createHash('sha1').update(url).update(body).digest('hex')}`
+const cacheFile = (url: string, body: string) => requestFile(CACHE, url, body)
 
 /**
- * Overpass answers on disk. Kept through the `OverpassCache` interface, which only stores answers
- * the request has checked, so a server's error page is never kept. Every server gives the same
- * answer, so entries are keyed by the main server's address, as older entries were.
+ * Downloads on disk, through the `DownloadCache` interface, which only stores answers the request
+ * has checked, so a server's error page is never kept. Every server gives the same answer, so
+ * queries are filed under the main server's address, as older entries were.
  */
-const overpassDiskCache: OverpassCache = {
-  async get(query) {
-    const file = cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString())
-    return existsSync(file) ? readFileSync(file, 'utf8') : undefined
-  },
-  async put(query, text) {
-    mkdirSync(CACHE, { recursive: true })
-    writeFileSync(cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString()), text)
-  },
-  async delete(query) {
-    rmSync(cacheFile(OVERPASS_MAIN, new URLSearchParams({ data: query }).toString()), {
-      force: true,
-    })
-  },
-}
-setDefaultOverpassCache(overpassDiskCache)
+const diskCache = createDiskStore(CACHE, OVERPASS_MAIN)
+setDefaultDownloadCache(diskCache)
 
 /** The size of an Overpass answer as served, from the cache; 0 if it isn't cached. */
 export async function cachedOverpassBytes(query: string): Promise<number> {
-  const text = await overpassDiskCache.get(query)
-  return text === undefined ? 0 : new TextEncoder().encode(text).length
+  const [row] = await diskCache.rows([queryKey(query)])
+  return row?.size ?? 0
 }
 
 /**
  * Fetch that answers from the cache, or fetches and stores successful answers. Overpass requests
- * pass straight through: they are cached by `overpassDiskCache`.
+ * pass straight through: they are cached by `diskCache`.
  */
 export const cachedDeps: FetchDeps = {
   ...defaultFetchDeps,

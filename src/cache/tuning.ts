@@ -26,3 +26,12 @@ export const COARSEST_LEVELS = {
 } as const
 
 export type DownloadName = keyof typeof COARSEST_LEVELS
+
+/** Entries are reused for 7 days after they were downloaded. */
+export const CACHE_MAX_AGE_MS = 7 * 24 * 3600 * 1000
+
+/** Evict when the origin's storage passes this share of the browser's quota. */
+export const CACHE_QUOTA_SHARE = 0.8
+
+/** The limit where the browser can't say its quota (no `navigator.storage.estimate()`). */
+export const FALLBACK_MAX_BYTES = 500e6

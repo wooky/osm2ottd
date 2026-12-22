@@ -134,7 +134,7 @@ A run with everything covered makes no survey request at all.
 
 One IndexedDB database, `osm2ottd-cache`, shared by every output and every worker:
 
-- **`entries`:** `{ key, body }`. The body is a cell's answer text, a count, an elevation tile's PNG bytes as a `Blob`, or the text answer to a query that isn't a cell download.
+- **`entries`:** `{ key, body }`. The body is a cell's answer text, a count, an elevation tile's PNG bytes as an `ArrayBuffer` (they are decoded anyway, and an `ArrayBuffer` clones everywhere a `Blob` may not), or the text answer to a query that isn't a cell download.
 - **`index`:** `{ key, kind, size, fetched, used }`, small, read for coverage and eviction without loading the bodies. `fetched` is when it was downloaded, for the 7 days. `used` is when a run last read it, for eviction.
 - **Keys:**
   - `cell:<kind>:<cell name>`, for example `cell:buildings.1:52,5/0312`;

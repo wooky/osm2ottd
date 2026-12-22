@@ -14,7 +14,7 @@ import {
   type RetryInfo,
 } from '../fetch'
 import type { MapGrid } from '../tiles'
-import { defaultOverpassCache, type OverpassCache } from './overpassCache'
+import { defaultDownloadCache, queryKey, type DownloadCache } from '../../cache/store'
 
 /**
  * Public Overpass servers with world coverage, no key and answers for browsers (CORS), tried in
@@ -182,7 +182,7 @@ export interface OverpassRequestOptions {
   /** Servers to try, in order of preference; `OVERPASS_ENDPOINTS` by default. */
   endpoints?: readonly string[]
   /** Where answers are kept; the IndexedDB cache by default, none with null. */
-  cache?: OverpassCache | null
+  cache?: DownloadCache | null
   onRetry?: (info: RetryInfo) => void
   signal?: AbortSignal
 }
@@ -218,16 +218,17 @@ export async function overpassText(
 ): Promise<string> {
   const { source, signal } = opts
   const deps = opts.deps ?? defaultFetchDeps
-  const cache = opts.cache === undefined ? defaultOverpassCache() : opts.cache
+  const cache = opts.cache === undefined ? defaultDownloadCache() : opts.cache
+  const key = queryKey(query)
   const cancelled = () => new FetchError('The run was cancelled.', 'aborted', source)
 
-  const cached = await cache?.get(query)
-  if (cached !== undefined) {
+  const cached = await cache?.get(key)
+  if (typeof cached === 'string') {
     try {
       check(cached)
       return cached
     } catch {
-      await cache?.delete(query)
+      await cache?.delete(key)
     }
   }
 
@@ -265,7 +266,7 @@ export async function overpassText(
         }
         check(text)
         lastGood = order[i]
-        await cache?.put(query, text)
+        await cache?.put(key, 'query', text)
         return text
       } catch (e) {
         if (signal?.aborted) throw cancelled()

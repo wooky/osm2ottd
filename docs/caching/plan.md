@@ -101,7 +101,7 @@ src/
 - Every store failure is swallowed, as in `overpassCache.ts`, and the run goes on uncached.
 - `overpassText` takes a `DownloadCache` and keys its answers `query:<text>`. `overpassCache.ts` and its tests are removed. The disk cache in `sampleData.ts` implements `DownloadCache` (one file per key, no expiry).
 - Tests (fake IndexedDB):
-  - put/get of text and Blob bodies;
+  - put/get of text and byte bodies;
   - expiry;
   - LRU order after reads;
   - eviction under a faked `estimate()`;
@@ -112,6 +112,29 @@ src/
   - everything still works when `indexedDB` is missing.
 
 **Done when** the tests pass, and every existing Overpass test passes on the new store.
+
+**Status (December 2026):** done.
+
+- `cache/store.ts`:
+  - `Body` (`string | ArrayBuffer`), `IndexRow`, and `DownloadCache` with `get`, `put(key, kind, body)`, `delete`, `range(prefix)`, `rows(keys)`, `pin`, `usage` and `clear`;
+  - the key helpers `queryKey`, `cellKey`, `countKey`, `tileKey`, and `bodySize` (UTF-8 bytes for text);
+  - `createIndexedDbStore({ idb, now, estimate, maxBytes })`. Each put first drops expired entries (by the `fetched` index), then frees what is over `CACHE_QUOTA_SHARE` of `estimate()`'s quota, least recently used first (the `used` index). Without a quota it uses `FALLBACK_MAX_BYTES` (500 MB) of its own rows instead. A get marks the entry used.
+  - Everything a store object has read, written or pinned is spared, so one store per worker is one run's pins.
+  - A quota error on put evicts twice the entry's size and tries once more. That path isn't tested: `fake-indexeddb` has no quota.
+  - `OLD_DB_NAME` is deleted on open.
+  - `createMemoryStore` follows the same rules for tests.
+  - `defaultDownloadCache` and `setDefaultDownloadCache` replace the old per-worker default.
+  - `CACHE_MAX_AGE_MS`, `CACHE_QUOTA_SHARE` and `FALLBACK_MAX_BYTES` are in `cache/tuning.ts`.
+- `heightmap/sources/overpass.ts`: `overpassText` keys answers `queryKey(query)` with kind `query`, and ignores a cached body that isn't text. `overpassCache.ts` and its tests are gone.
+- `dev/diskStore.ts`: `createDiskStore(dir, queryUrl)`.
+  - Queries keep the old file names (a SHA-1 of the main server's address and the request body), so `.samples/cache/` stays valid.
+  - Other keys are files under `entries/`, ending in `.txt` or `.bin`, with the file time as their time.
+  - Nothing expires, and queries can't be listed by `range`.
+  - `sampleData.ts` uses it, and `cachedOverpassBytes` reads the row's size.
+- Tests:
+  - `store.test.ts`: keys and sizes; text and bytes; sharing between runs; expiry; prefix ranges, including that `52,5/` isn't a prefix of `52,50/`; rows in order with their times; least-recently-used eviction across runs; pins; the quota from `estimate()`; clear; the old database deleted; a refused database swallowed; the memory store.
+  - `diskStore.test.ts`: old query files read and written; cells, tiles, range, usage and clear.
+  - `overpassRequest.test.ts`: now on the memory store.
 
 ### 3. Cell requests and coverage
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { FetchError, type FetchDeps } from '../fetch'
 import { OVERPASS_RETRY_DELAYS_MS, overpassJson, overpassText } from './overpass'
-import type { OverpassCache } from './overpassCache'
+import { createMemoryStore, queryKey } from '../../cache/store'
 
 let serial = 0
 
@@ -35,15 +35,14 @@ function servers(n: number, answer: (server: number, call: number) => Response |
 
 const ok = (body = '{"elements":[]}') => new Response(body)
 
-/** A cache in a Map. */
-function memoryCache(entries: [string, string][] = []) {
-  const map = new Map(entries)
-  const cache: OverpassCache = {
-    get: vi.fn(async (q: string) => map.get(q)),
-    put: vi.fn(async (q: string, t: string) => void map.set(q, t)),
-    delete: vi.fn(async (q: string) => void map.delete(q)),
-  }
-  return { cache, map }
+/** A memory cache holding answers to queries, with its writes watched. */
+async function memoryCache(entries: [string, string][] = []) {
+  const cache = createMemoryStore()
+  for (const [q, text] of entries) await cache.put(queryKey(q), 'query', text)
+  vi.spyOn(cache, 'put')
+  vi.spyOn(cache, 'delete')
+  const answer = (q: string) => cache.get(queryKey(q))
+  return { cache, answer }
 }
 
 describe('overpassText', () => {
@@ -127,29 +126,30 @@ describe('overpassText', () => {
   })
 
   it('answers from the cache, and caches what it downloads', async () => {
-    const { cache, map } = memoryCache([['cached', 'old answer']])
+    const { cache, answer } = await memoryCache([['cached', 'old answer']])
     const s = servers(1, () => ok('new answer'))
     const opts = { ...s.opts, cache }
     expect(await overpassText('cached', opts)).toBe('old answer')
     expect(s.fetch).not.toHaveBeenCalled()
     expect(await overpassText('fresh', opts)).toBe('new answer')
-    expect(map.get('fresh')).toBe('new answer')
+    expect(await answer('fresh')).toBe('new answer')
+    expect(cache.put).toHaveBeenCalledWith(queryKey('fresh'), 'query', 'new answer')
   })
 
   it('drops a cached answer that fails the check and downloads it again', async () => {
-    const { cache, map } = memoryCache([['q', '<html>error</html>']])
+    const { cache, answer } = await memoryCache([['q', '<html>error</html>']])
     const s = servers(1, () => ok('{"elements":[1]}'))
     const json = await overpassJson<{ elements: number[]; remark?: string }>('q', {
       ...s.opts,
       cache,
     })
     expect(json.elements).toEqual([1])
-    expect(cache.delete).toHaveBeenCalledWith('q')
-    expect(map.get('q')).toBe('{"elements":[1]}')
+    expect(cache.delete).toHaveBeenCalledWith(queryKey('q'))
+    expect(await answer('q')).toBe('{"elements":[1]}')
   })
 
   it('caches nothing that failed', async () => {
-    const { cache } = memoryCache()
+    const { cache } = await memoryCache()
     const s = servers(1, () => new Response('', { status: 502 }))
     await expect(overpassText('q', { ...s.opts, cache })).rejects.toThrow()
     expect(cache.put).not.toHaveBeenCalled()
