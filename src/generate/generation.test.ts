@@ -158,7 +158,14 @@ describe('Generation', () => {
   it('asks about a large download and passes the answer on', () => {
     const { generation, runs } = setup()
     generation.start('heightmap', request())
-    const estimate = { ways: 200000, megabytes: 346, seconds: 248 }
+    const estimate = {
+      ways: 200000,
+      megabytes: 346,
+      seconds: 248,
+      cachedMegabytes: 0,
+      cells: [],
+      counts: new Map(),
+    }
     runs[0].handlers.onQuestion({ kind: 'coastline', estimate })
     expect(generation.state).toMatchObject({ question: { kind: 'coastline', estimate } })
     generation.answer('continue')
@@ -171,7 +178,14 @@ describe('Generation', () => {
     generation.start('heightmap', request())
     runs[0].handlers.onQuestion({
       kind: 'coastline',
-      estimate: { ways: 1, megabytes: 500, seconds: 600 },
+      estimate: {
+        ways: 1,
+        megabytes: 500,
+        seconds: 600,
+        cachedMegabytes: 0,
+        cells: [],
+        counts: new Map(),
+      },
     })
     generation.answer(null)
     expect(runs[0].cancel).toHaveBeenCalled()
@@ -248,8 +262,12 @@ describe('Generation', () => {
 })
 
 const townEstimate = {
-  buildingPieces: [],
-  landUsePieces: [],
+  buildingCells: [],
+  landUseCells: [],
+  buildingCounts: new Map(),
+  landUseCounts: new Map(),
+  buildingCachedMegabytes: 0,
+  landUseCachedMegabytes: 0,
   buildings: 16e6,
   landUseAreas: 150_000,
   buildingMegabytes: 480,

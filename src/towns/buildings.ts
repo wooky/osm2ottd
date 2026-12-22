@@ -180,9 +180,10 @@ export class TileCounts {
    * `building:levels` and `height`, one building per line, no header. Lines without a valid
    * position, and buildings outside the box, are skipped. Returns how many buildings were counted.
    *
-   * With `piece`, only buildings whose centre lies in it count (latitude in (south, north],
-   * longitude in [west, east)): Overpass returns every building that touches a piece, so one
-   * across a piece border arrives twice, and this counts it once.
+   * With `piece` (a cell), only buildings whose centre lies in it count (latitude in
+   * [south, north), longitude in [west, east), as cells hold their south and west edges):
+   * Overpass returns every building that touches a cell, so one across a cell border arrives
+   * twice, and this counts it once.
    */
   addCsv(text: string, piece?: PieceBounds): number {
     let counted = 0
@@ -199,7 +200,7 @@ export class TileCounts {
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) continue
       if (
         piece &&
-        (lat <= piece.south || lat > piece.north || lon < piece.west || lon >= piece.east)
+        (lat < piece.south || lat >= piece.north || lon < piece.west || lon >= piece.east)
       )
         continue
       const index = tileIndexAt(this.grid, gridPoint(this.grid, lat, lon))

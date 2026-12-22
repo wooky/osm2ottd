@@ -11,7 +11,8 @@ import type { ElevationSource } from '../heightmap/sources/terrarium'
 import { UNITS_PER_METRE } from '../heightmap/resample'
 import { mapGrid, SOURCE_TILE_SIZE } from '../heightmap/tiles'
 import type { OverpassPlaceElement } from '../towns/places'
-import type { CountedPiece, TownSource } from '../towns/sources/overpass'
+import type { Cell } from '../cache/cells'
+import type { TownSource } from '../towns/sources/overpass'
 import {
   generateScenario,
   requestSeed,
@@ -80,8 +81,15 @@ const tilted: ElevationSource = {
 
 const coastline: CoastlineSource = {
   attribution: 'Coastline: test',
-  estimate: async () => ({ ways: 0, megabytes: 0, seconds: 0 }),
-  fetchPieces: async () => {},
+  estimate: async () => ({
+    ways: 0,
+    megabytes: 0,
+    seconds: 0,
+    cachedMegabytes: 0,
+    cells: [],
+    counts: new Map(),
+  }),
+  fetchCoastlines: async () => {},
   nearest: async () => [],
 }
 
@@ -100,38 +108,33 @@ const csv = Array.from({ length: 9000 }, (_, i) => {
   return `${lat}\t${lon}\thouse\t\t`
 }).join('\n')
 
-const piece: CountedPiece = {
-  south: 51.5,
-  west: 5,
-  north: 52.5,
-  east: 6,
-  buildings: 9000,
-  landUse: 0,
-}
+/** The 1° cells on either side of 52° N, which share the houses between them. */
+const cells: Cell[] = [
+  { level: 0, i: 51, j: 5 },
+  { level: 0, i: 52, j: 5 },
+]
 
 function townSource(places: OverpassPlaceElement[] = [utrecht], buildingMegabytes = 0.27) {
   return {
     attribution: 'Town data: test',
     places: vi.fn<TownSource['places']>(async () => ({ elements: places })),
-    count: vi.fn<TownSource['count']>(),
-    survey: vi.fn<TownSource['survey']>(async () => ({
-      places: { elements: places },
-      estimate: places.length
-        ? {
-            buildingPieces: [piece],
-            landUsePieces: [],
-            buildings: 9000,
-            landUseAreas: 0,
-            buildingMegabytes,
-            landUseMegabytes: 0,
-          }
-        : null,
+    count: vi.fn<TownSource['count']>(async () => ({
+      buildingCells: cells,
+      landUseCells: [],
+      buildingCounts: new Map(),
+      landUseCounts: new Map(),
+      buildings: 9000,
+      landUseAreas: 0,
+      buildingMegabytes,
+      landUseMegabytes: 0,
+      buildingCachedMegabytes: 0,
+      landUseCachedMegabytes: 0,
     })),
-    fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (pieces, onData, o) => {
-      for (const p of pieces) onData(csv, p)
-      o?.onPiece?.(pieces.length, pieces.length)
+    fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (estimate, onData, o) => {
+      for (const c of estimate.buildingCells) onData(csv, c)
+      o?.onPiece?.(1, 1)
     }),
-    fetchLandUse: vi.fn<TownSource['fetchLandUse']>(async (_pieces, _onData, o) => {
+    fetchLandUse: vi.fn<TownSource['fetchLandUse']>(async (_estimate, _onData, o) => {
       o?.onPiece?.(1, 1)
     }),
   } satisfies TownSource
@@ -474,7 +477,7 @@ describe('generateScenario', () => {
     for (const f of ['fetchRoads', 'fetchWater', 'fetchForests', 'fetchStreets'] as const) {
       expect(d.data[f]).not.toHaveBeenCalled()
     }
-    expect(d.towns.survey).not.toHaveBeenCalled()
+    expect(d.towns.count).not.toHaveBeenCalled()
     expect(chunk(read(r.parts), 'CITY', 'table').records).toEqual([])
     expect([...tileClasses(r.parts).keys()].sort()).toEqual([0, 7])
   })

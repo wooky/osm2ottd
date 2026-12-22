@@ -6,7 +6,13 @@ import { FetchError } from './fetch'
 import { H_MIN } from './heights'
 import { generateHeightmap, heightmapFileName, type PipelineDeps, type Progress } from './pipeline'
 import { UNITS_PER_METRE } from './resample'
-import type { CoastlineEstimate, CoastlineSource } from './sources/overpass'
+import { createMemoryStore, type DownloadCache } from '../cache/store'
+import { fakeOverpass } from '../test/fakeOverpass'
+import {
+  createOverpassSource,
+  type CoastlineEstimate,
+  type CoastlineSource,
+} from './sources/overpass'
 import type { ElevationSource } from './sources/terrarium'
 import { mapGrid, SOURCE_TILE_SIZE, sourcePixelSize, type SourceTile } from './tiles'
 
@@ -61,10 +67,18 @@ function coastline(
 ): CoastlineSource {
   return {
     attribution: 'Coastline: test',
-    estimate: vi.fn(async () => ({ ways: 1, megabytes: 0.01, seconds: 0.1, ...opts.estimate })),
-    fetchPieces: vi.fn(async (pieces, onWay, o) => {
+    estimate: vi.fn(async () => ({
+      ways: 1,
+      megabytes: 0.01,
+      seconds: 0.1,
+      cachedMegabytes: 0,
+      cells: [],
+      counts: new Map<string, number>(),
+      ...opts.estimate,
+    })),
+    fetchCoastlines: vi.fn(async (_grid, _estimate, onWay, o) => {
       for (const w of opts.ways ?? []) onWay(w)
-      o?.onPiece?.(pieces.length, pieces.length)
+      o?.onPiece?.(1, 1)
     }),
     nearest: vi.fn(async () => opts.nearest ?? []),
   }
@@ -193,7 +207,7 @@ describe('generateHeightmap', () => {
       generateHeightmap(request, deps({ elevation, coastline: coast, confirmLarge })),
     ).rejects.toMatchObject({ kind: 'aborted' })
     expect(confirmLarge).toHaveBeenCalledWith(expect.objectContaining({ megabytes: 300 }))
-    expect(coast.fetchPieces).not.toHaveBeenCalled()
+    expect(coast.fetchCoastlines).not.toHaveBeenCalled()
     expect(elevation.calls).toBe(0)
   })
 
@@ -278,7 +292,7 @@ describe('generateHeightmap', () => {
       expect(row.slice(0, firstSea).every((g) => g >= 1)).toBe(true)
       expect(row.slice(firstSea).every((g) => g === 0)).toBe(true)
       expect(coast.estimate).not.toHaveBeenCalled()
-      expect(coast.fetchPieces).not.toHaveBeenCalled()
+      expect(coast.fetchCoastlines).not.toHaveBeenCalled()
       expect(coast.nearest).not.toHaveBeenCalled()
       expect(d.confirmLarge).not.toHaveBeenCalled()
     })
@@ -300,7 +314,7 @@ describe('generateHeightmap', () => {
   it('stops when cancelled', async () => {
     const controller = new AbortController()
     const coast = coastline({ ways: [coastNorth] })
-    vi.mocked(coast.fetchPieces).mockImplementation(async () => controller.abort())
+    vi.mocked(coast.fetchCoastlines).mockImplementation(async () => controller.abort())
     const elevation = elevationFrom(westHigh)
     await expect(
       generateHeightmap(request, deps({ coastline: coast, elevation, signal: controller.signal })),
@@ -316,5 +330,59 @@ describe('heightmapFileName', () => {
       map: { width: 256, height: 128 },
     })
     expect(heightmapFileName(g)).toBe('osm2ottd-256x128-0.000_-179.000.png')
+  })
+})
+
+describe('generateHeightmap with the download cache', () => {
+  const world = {
+    coastlines: [
+      {
+        type: 'way' as const,
+        id: 1,
+        geometry: coastNorth.map((p) => ({ lat: p.lat, lon: p.lng })),
+      },
+      // A second piece of coast far to the north, in cells only larger boxes need.
+      {
+        type: 'way' as const,
+        id: 2,
+        geometry: [
+          { lat: 53.4, lon: 3 },
+          { lat: 53.4, lon: 6 },
+        ],
+      },
+    ],
+  }
+  const run = async (req: GenerateRequest, cache: DownloadCache) => {
+    const server = fakeOverpass(world)
+    const result = await generateHeightmap(
+      req,
+      deps({
+        elevation: elevationFrom(westHigh),
+        coastline: createOverpassSource({ deps: server.deps, cache }),
+      }),
+    )
+    return { png: result.png, queries: server.queries }
+  }
+  const moved = (west: number, south: number, size: number): GenerateRequest => ({
+    ...request,
+    bounds: { west, east: west + size, south, north: south + size * 0.6 },
+  })
+
+  it('writes the same file whatever the cache holds, and downloads nothing the second time', async () => {
+    const empty = await run(request, createMemoryStore())
+    expect(empty.queries.length).toBeGreaterThan(0)
+
+    const cache = createMemoryStore()
+    // Coarser cells from a larger box, finer ones from a smaller one, and a neighbour's.
+    for (const other of [moved(3, 51.5, 2), moved(4.2, 52.1, 0.1), moved(4.3, 52, 0.5)]) {
+      await run(other, cache)
+    }
+    const filled = await run(request, cache)
+    expect(filled.png).toEqual(empty.png)
+    expect(filled.queries.length).toBeLessThan(empty.queries.length)
+
+    const again = await run(request, cache)
+    expect(again.queries).toEqual([])
+    expect(again.png).toEqual(empty.png)
   })
 })

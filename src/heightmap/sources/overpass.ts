@@ -1,9 +1,10 @@
 /**
- * OSM coastlines from the Overpass API. See docs/heightmap/spec.md, "Coastline queries".
+ * OSM coastlines from the Overpass API (docs/heightmap/spec.md, "Coastline queries"), and the
+ * Overpass requests every source makes.
  *
- * Queries run one at a time (Overpass gives each client only a couple of slots), and each piece's
- * ways are handed over as soon as it arrives, so the caller can turn them into crossings and drop
- * them before the next piece downloads.
+ * Coastlines come on the fixed world cells of the download cache (docs/caching/spec.md), so a
+ * moved box reuses the cells it has. Requests run one at a time (Overpass gives each client only
+ * a couple of slots), and each cell's ways are handed over as soon as it arrives.
  */
 import { fromMercator, type Bounds, type LatLng } from '../../geo/mercator'
 import {
@@ -14,7 +15,13 @@ import {
   type RetryInfo,
 } from '../fetch'
 import type { MapGrid } from '../tiles'
-import { defaultDownloadCache, queryKey, type DownloadCache } from '../../cache/store'
+import { fetchCells } from '../../cache/cellFetch'
+import type { Cell } from '../../cache/cells'
+import { elementIn } from '../../cache/clip'
+import { boxCells, JSON_HEADER, type CellDownload } from '../../cache/downloads'
+import { defaultDownloadCache, queryKey, storeOf, type DownloadCache } from '../../cache/store'
+import { surveyCells } from '../../cache/survey'
+import { COARSEST_LEVELS } from '../../cache/tuning'
 
 /**
  * Public Overpass servers with world coverage, no key and answers for browsers (CORS), tried in
@@ -40,8 +47,6 @@ const SOURCE = 'Coastline data'
 
 /** Tiles of padding around the box, so coastlines just outside still give crossings. */
 export const COASTLINE_PAD_TILES = 2
-/** Largest piece, in degrees on each side. */
-export const MAX_PIECE_DEGREES = 2
 
 /**
  * Download cost per coastline way, measured on western Norway (December 2026): 30,684 ways,
@@ -65,9 +70,16 @@ export interface QueryBox {
 }
 
 export interface CoastlineEstimate {
+  /** Ways to download (the cached ones aren't counted). */
   ways: number
   megabytes: number
   seconds: number
+  /** What the cache already holds. */
+  cachedMegabytes: number
+  /** The cells to fetch: cached, or to download with coastline in them. */
+  cells: Cell[]
+  /** The counts of the cells to download, by cell name. */
+  counts: ReadonlyMap<string, number>
 }
 
 export function needsConfirmation(estimate: CoastlineEstimate): boolean {
@@ -84,20 +96,18 @@ function split(from: number, to: number, max: number): [number, number][] {
 }
 
 /**
- * The query boxes for a map: the box padded by `COASTLINE_PAD_TILES`, cut at ±180° into pieces
- * within the world, then into pieces of at most `MAX_PIECE_DEGREES` on each side. Ordered north
- * to south, then west to east.
+ * The area coastlines are downloaded for: the box padded by `COASTLINE_PAD_TILES` (longitudes
+ * unwrapped, latitudes within the Mercator world).
  */
-export function coastlinePieces(grid: MapGrid): QueryBox[] {
+export function coastlineArea(grid: MapGrid): Bounds {
   const padX = COASTLINE_PAD_TILES * grid.tileWidth
   const padY = COASTLINE_PAD_TILES * grid.tileHeight
-  const padded = fromMercator({
+  return fromMercator({
     left: grid.rect.left - padX,
     right: grid.rect.right + padX,
     top: Math.max(0, grid.rect.top - padY),
     bottom: Math.min(1, grid.rect.bottom + padY),
   })
-  return splitBounds(padded, MAX_PIECE_DEGREES)
 }
 
 /**
@@ -136,37 +146,44 @@ export const bbox = (b: QueryBox) =>
   `(${fmt(b.south)},${fmt(b.west)},${fmt(b.north)},${fmt(b.east)})`
 const COASTLINE = 'way["natural"="coastline"]'
 
-export function coastlineQuery(piece: QueryBox): string {
-  return `[out:json][timeout:180];${COASTLINE}${bbox(piece)};out skel geom;`
-}
-
-export function countQuery(pieces: readonly QueryBox[]): string {
-  return `[out:json][timeout:90];(${pieces.map((p) => `${COASTLINE}${bbox(p)};`).join('')});out count;`
+/** The coastline ways of a cell, with their points and no tags. */
+export const COASTLINES: CellDownload = {
+  name: 'coastlines',
+  kind: 'coastlines.1',
+  format: 'json',
+  header: JSON_HEADER,
+  statements: (b) => `${COASTLINE}${bbox(b)};`,
+  output: 'out skel geom;',
+  coarsest: COARSEST_LEVELS.coastlines,
 }
 
 export function nearestQuery(center: LatLng, radiusM: number): string {
   return `[out:json][timeout:90];${COASTLINE}(around:${Math.round(radiusM)},${fmt(center.lat)},${fmt(center.lng)});out skel geom;`
 }
 
+interface OverpassElement {
+  type: string
+  id: number
+  geometry?: ({ lat: number; lon: number } | null)[]
+  tags?: Record<string, string>
+}
+
 interface OverpassResponse {
   remark?: string
-  elements?: {
-    type: string
-    geometry?: ({ lat: number; lon: number } | null)[]
-    tags?: Record<string, string>
-  }[]
+  elements?: OverpassElement[]
 }
 
 export interface CoastlineSource {
   readonly attribution: string
-  /** Count the coastline ways in `pieces` (deduplicated) and estimate the download. */
-  estimate(pieces: readonly QueryBox[], signal?: AbortSignal): Promise<CoastlineEstimate>
+  /** Which cells the map's coastlines need, and how much of them is to download. */
+  estimate(grid: MapGrid, signal?: AbortSignal): Promise<CoastlineEstimate>
   /**
-   * Download the pieces one at a time, calling `onWay` for each coastline way (in OSM order) and
-   * `onPiece` after each piece.
+   * Fetch the estimate's cells, calling `onWay` once for each coastline way that meets the
+   * padded box (whatever cells it came in) and `onPiece` after each request.
    */
-  fetchPieces(
-    pieces: readonly QueryBox[],
+  fetchCoastlines(
+    grid: MapGrid,
+    estimate: CoastlineEstimate,
     onWay: (way: LatLng[]) => void,
     opts?: { signal?: AbortSignal; onPiece?: (done: number, total: number) => void },
   ): Promise<void>
@@ -324,37 +341,57 @@ export type OverpassSourceOptions = Pick<
 >
 
 export function createOverpassSource(opts: OverpassSourceOptions = {}): CoastlineSource {
+  const store = storeOf(opts.cache)
+  const request = (signal?: AbortSignal): OverpassRequestOptions => ({
+    ...opts,
+    source: SOURCE,
+    busyMessage: OVERPASS_BUSY_MESSAGE,
+    signal,
+  })
   const query = (q: string, signal?: AbortSignal) =>
-    overpassJson<OverpassResponse>(q, {
-      ...opts,
-      source: SOURCE,
-      busyMessage: OVERPASS_BUSY_MESSAGE,
-      signal,
-    })
+    overpassJson<OverpassResponse>(q, request(signal))
 
+  const toLatLng = (e: OverpassElement): LatLng[] =>
+    e.geometry!.filter((g) => g !== null).map((g) => ({ lat: g.lat, lng: g.lon }))
   const ways = (json: OverpassResponse): LatLng[][] =>
-    (json.elements ?? [])
-      .filter((e) => e.type === 'way' && e.geometry)
-      .map((e) => e.geometry!.filter((g) => g !== null).map((g) => ({ lat: g.lat, lng: g.lon })))
+    (json.elements ?? []).filter((e) => e.type === 'way' && e.geometry).map(toLatLng)
 
   return {
     attribution: OVERPASS_ATTRIBUTION,
 
-    async estimate(pieces, signal) {
-      const json = await query(countQuery(pieces), signal)
-      const count = json.elements?.find((e) => e.type === 'count')
-      const n = Number(count?.tags?.ways)
-      if (!Number.isFinite(n)) {
-        throw new FetchError(`${SOURCE}: the server's count could not be read.`, 'invalid', SOURCE)
+    async estimate(grid, signal) {
+      const [found] = await surveyCells(
+        [{ download: COASTLINES, cells: boxCells(COASTLINES, coastlineArea(grid)) }],
+        { store, request: request(signal) },
+      )
+      const n = found.count
+      return {
+        ways: n,
+        megabytes: (n * BYTES_PER_WAY) / 1e6,
+        seconds: n * SECONDS_PER_WAY,
+        cachedMegabytes: found.cachedBytes / 1e6,
+        cells: found.cells,
+        counts: found.counts,
       }
-      return { ways: n, megabytes: (n * BYTES_PER_WAY) / 1e6, seconds: n * SECONDS_PER_WAY }
     },
 
-    async fetchPieces(pieces, onWay, { signal, onPiece } = {}) {
-      for (let i = 0; i < pieces.length; i++) {
-        for (const way of ways(await query(coastlineQuery(pieces[i]), signal))) onWay(way)
-        onPiece?.(i + 1, pieces.length)
-      }
+    async fetchCoastlines(grid, estimate, onWay, { signal, onPiece } = {}) {
+      const area = coastlineArea(grid)
+      // A way in more than one cell's answer is handed over once.
+      const seen = new Set<number>()
+      await fetchCells(COASTLINES, estimate.cells, {
+        store,
+        request: request(signal),
+        estimates: new Map([...estimate.counts].map(([c, n]) => [c, n * BYTES_PER_WAY])),
+        onCell: ({ text }) => {
+          for (const e of (JSON.parse(text) as OverpassResponse).elements ?? []) {
+            if (e.type !== 'way' || !e.geometry || seen.has(e.id)) continue
+            seen.add(e.id)
+            if (elementIn(area, e)) onWay(toLatLng(e))
+          }
+        },
+        onBatch: onPiece,
+      })
     },
 
     async nearest(center, radiusM, signal) {

@@ -41,3 +41,9 @@ export const CELL_BATCH = 16
 
 /** At most this many megabytes of estimated answer in one request (a larger cell goes alone). */
 export const BATCH_MEGABYTES = 25
+
+/**
+ * Counts in one request, two for each of 40 pieces as before cells: one such request took 67 s
+ * for the Netherlands box (December 2026).
+ */
+export const COUNTS_PER_REQUEST = 80

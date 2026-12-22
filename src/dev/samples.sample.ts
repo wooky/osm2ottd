@@ -18,7 +18,8 @@ import { mapGrid, type MapGrid } from '../heightmap/tiles'
 import type { MapSize } from '../state/mapSize'
 import { TileCounts } from '../towns/buildings'
 import { generateTowns, type TownProgress, type TownsResult } from '../towns/pipeline'
-import { createTownSource, townPieces } from '../towns/sources/overpass'
+import { cellBounds } from '../cache/cells'
+import { createTownSource } from '../towns/sources/overpass'
 import { CENTRE, classifyTiles, FLATS, HOUSES } from '../towns/tiles'
 import { generateScenario } from '../scenario/pipeline'
 import { readSavegame } from '../scenario/savegame/reader'
@@ -59,9 +60,9 @@ function stageTimer() {
 /** Building and tile statistics for the box, from the (cached) building downloads. */
 async function buildingStats(grid: MapGrid) {
   const source = createTownSource({ deps: cachedDeps })
-  const estimate = await source.count(townPieces(grid))
+  const estimate = await source.count(grid)
   const counts = new TileCounts(grid)
-  await source.fetchBuildings(estimate.buildingPieces, (csv, piece) => counts.addCsv(csv, piece))
+  await source.fetchBuildings(estimate, (csv, cell) => counts.addCsv(csv, cellBounds(cell)))
   const sum = (a: Uint16Array) => a.reduce((s, v) => s + v, 0)
   const [town, other, untyped, tall, mid] = [
     counts.town,

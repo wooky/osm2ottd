@@ -45,7 +45,10 @@ export function cellBatches(
 
 /** One request for `cells`: the header, then each cell's statements, output and `out count`. */
 export function batchQuery(download: CellDownload, cells: readonly Cell[]): string {
-  return download.header + cells.map((c) => `${download.query(cellBounds(c))}out count;`).join('')
+  return (
+    download.header +
+    cells.map((c) => `${download.statements(cellBounds(c))}${download.output}out count;`).join('')
+  )
 }
 
 /** One cell's part of an answer: its text, as stored, and how many elements it holds. */

@@ -2,18 +2,21 @@ import { describe, expect, it, vi } from 'vitest'
 import { fromMercator, toMercator } from '../../geo/mercator'
 import type { FetchDeps } from '../fetch'
 import { mapGrid } from '../tiles'
+import { cellBounds } from '../../cache/cells'
+import { batchQuery } from '../../cache/cellFetch'
+import { boxCells } from '../../cache/downloads'
+import { createMemoryStore } from '../../cache/store'
+import { fakeOverpass } from '../../test/fakeOverpass'
 import {
-  coastlinePieces,
-  coastlineQuery,
-  countQuery,
+  BYTES_PER_WAY,
+  coastlineArea,
+  COASTLINES,
   createOverpassSource,
-  MAX_PIECE_DEGREES,
   nearestQuery,
   needsConfirmation,
   OVERPASS_BUSY_MESSAGE,
   OVERPASS_RETRY_DELAYS_MS,
   OVERPASS_ENDPOINTS,
-  type QueryBox,
 } from './overpass'
 
 const json = (body: unknown, status = 200) =>
@@ -48,80 +51,37 @@ function gridFor(
   return mapGrid({ bounds: box, map: { width, height: width } })
 }
 
-describe('coastlinePieces', () => {
+describe('coastlineArea', () => {
   it('pads the box by two tiles', () => {
     const grid = gridFor(64, { west: 4, east: 5, north: 52.5, south: 51.9 })
-    const [piece] = coastlinePieces(grid)
-    const r = toMercator({
-      west: piece.west,
-      east: piece.east,
-      north: piece.north,
-      south: piece.south,
-    })
+    const r = toMercator(coastlineArea(grid))
     expect(r.left).toBeCloseTo(grid.rect.left - 2 * grid.tileWidth, 12)
     expect(r.right).toBeCloseTo(grid.rect.right + 2 * grid.tileWidth, 12)
     expect(r.top).toBeCloseTo(grid.rect.top - 2 * grid.tileHeight, 12)
     expect(r.bottom).toBeCloseTo(grid.rect.bottom + 2 * grid.tileHeight, 12)
   })
 
-  it(`splits large boxes into pieces of at most ${MAX_PIECE_DEGREES}°, north to south then west to east`, () => {
-    const grid = gridFor(256, { west: 0, east: 5, north: 64, south: 60 })
-    const pieces = coastlinePieces(grid)
-    for (const p of pieces) {
-      expect(p.east - p.west).toBeLessThanOrEqual(MAX_PIECE_DEGREES)
-      expect(p.north - p.south).toBeLessThanOrEqual(MAX_PIECE_DEGREES)
-    }
-    // Pieces tile the padded box without gaps.
-    const west = Math.min(...pieces.map((p) => p.west))
-    const east = Math.max(...pieces.map((p) => p.east))
-    const area = pieces.reduce((a, p) => a + (p.east - p.west) * (p.north - p.south), 0)
-    const north = Math.max(...pieces.map((p) => p.north))
-    const south = Math.min(...pieces.map((p) => p.south))
-    expect(area).toBeCloseTo((east - west) * (north - south), 9)
-    const order = pieces.map((p) => [-p.north, p.west])
-    expect(order).toEqual([...order].sort((a, b) => a[0] - b[0] || a[1] - b[1]))
-  })
-
-  it('splits a box across the antimeridian at 180°', () => {
-    // 1.8° tall, so the padded box stays under 2° and isn't also split north–south.
-    const grid = gridFor(64, { west: 179, east: 181, north: 0.9, south: -0.9 })
-    const pieces = coastlinePieces(grid)
-    expect(pieces).toHaveLength(2)
-    const [a, b] = [...pieces].sort((p, q) => q.west - p.west)
-    expect(a.east).toBe(180)
-    expect(a.west).toBeLessThan(179)
-    expect(b.west).toBe(-180)
-    expect(b.east).toBeGreaterThan(-179)
-  })
-
-  it('splits a box whose padding alone crosses the antimeridian', () => {
+  it('keeps longitudes unwrapped across the antimeridian', () => {
     const rect = toMercator({ west: 178, east: 180, north: 1, south: -1 })
     const grid = mapGrid({ bounds: fromMercator(rect), map: { width: 64, height: 64 } })
-    const pieces = coastlinePieces(grid)
-    expect(pieces.some((p) => p.west === -180)).toBe(true)
-    expect(pieces.every((p) => p.west >= -180 && p.east <= 180)).toBe(true)
+    const area = coastlineArea(grid)
+    expect(area.east).toBeGreaterThan(180)
+    // Its cells are on both sides.
+    const cells = boxCells(COASTLINES, area)
+    expect(cells.some((c) => cellBounds(c).west < -179)).toBe(true)
+    expect(cells.some((c) => cellBounds(c).east > 179)).toBe(true)
   })
 
   it('stays within the Mercator latitude limit', () => {
     const grid = gridFor(64, { west: 0, east: 1, north: 85.05, south: 84.5 })
-    const [piece] = coastlinePieces(grid)
-    expect(piece.north).toBeLessThanOrEqual(85.0511287798066)
+    expect(coastlineArea(grid).north).toBeLessThanOrEqual(85.0511287798066)
   })
 })
 
 describe('queries', () => {
-  const box: QueryBox = { south: 52.3, west: 4.4, north: 52.45, east: 4.65 }
-
-  it('asks for coastline geometry without tags', () => {
-    expect(coastlineQuery(box)).toBe(
-      '[out:json][timeout:180];way["natural"="coastline"](52.3,4.4,52.45,4.65);out skel geom;',
-    )
-  })
-
-  it('counts the union of all pieces', () => {
-    expect(countQuery([box, { ...box, west: 4.65, east: 5 }])).toBe(
-      '[out:json][timeout:90];(way["natural"="coastline"](52.3,4.4,52.45,4.65);' +
-        'way["natural"="coastline"](52.3,4.65,52.45,5););out count;',
+  it('asks for coastline geometry without tags, a cell at a time', () => {
+    expect(batchQuery(COASTLINES, [{ level: 1, i: 104, j: 8 }])).toBe(
+      '[out:json][timeout:180];way["natural"="coastline"](52,4,52.5,4.5);out skel geom;out count;',
     )
   })
 
@@ -133,62 +93,80 @@ describe('queries', () => {
 })
 
 describe('createOverpassSource', () => {
-  const pieces: QueryBox[] = [
-    { south: 0, west: 0, north: 1, east: 1 },
-    { south: 0, west: 1, north: 1, east: 2 },
-  ]
+  // A 0.6° box: cells of a quarter degree.
+  const grid = gridFor(64, { west: 4, east: 4.6, north: 52.6, south: 52 })
+  const line = (id: number, ...coords: [number, number][]) => ({
+    type: 'way' as const,
+    id,
+    geometry: coords.map(([lat, lon]) => ({ lat, lon })),
+  })
+  const world = {
+    coastlines: [
+      // Across two cells.
+      line(1, [52.1, 4.1], [52.1, 4.4]),
+      line(2, [52.4, 4.3], [52.45, 4.35]),
+      // In a cell the box needs, but well outside the padded box.
+      line(3, [52.7, 4.1], [52.72, 4.12]),
+    ],
+  }
 
-  it('estimates the download from the way count', async () => {
-    const o = overpass(() =>
-      json({ elements: [{ type: 'count', id: 0, tags: { ways: '30684', total: '30684' } }] }),
-    )
-    const estimate = await createOverpassSource({ deps: o.deps }).estimate(pieces)
-    expect(o.queries).toEqual([countQuery(pieces)])
-    expect(estimate.ways).toBe(30684)
-    expect(estimate.megabytes).toBeCloseTo(53.1, 1)
-    expect(estimate.seconds).toBeCloseTo(38, 6)
+  it('estimates the download from the way counts of the cells', async () => {
+    const server = fakeOverpass(world)
+    const estimate = await createOverpassSource({ deps: server.deps, cache: null }).estimate(grid)
+    expect(server.dataBoxes).toEqual([])
+    expect(server.countBoxes).toHaveLength(1)
+    // Way 1 is counted in both its cells.
+    expect(estimate.ways).toBe(4)
+    expect(estimate.megabytes).toBeCloseTo((4 * BYTES_PER_WAY) / 1e6, 9)
+    expect(estimate.cachedMegabytes).toBe(0)
+    expect(estimate.cells.length).toBeGreaterThan(0)
     expect(needsConfirmation(estimate)).toBe(false)
-    expect(needsConfirmation({ ways: 0, megabytes: 101, seconds: 10 })).toBe(true)
-    expect(needsConfirmation({ ways: 0, megabytes: 10, seconds: 121 })).toBe(true)
+    const big = { ...estimate, ways: 0, megabytes: 101, seconds: 10 }
+    expect(needsConfirmation(big)).toBe(true)
+    expect(needsConfirmation({ ...big, megabytes: 10, seconds: 121 })).toBe(true)
   })
 
-  it('downloads pieces one at a time and hands over each way', async () => {
-    let inFlight = 0
-    const o = overpass((q) => {
-      inFlight++
-      expect(inFlight).toBe(1)
-      inFlight--
-      return json({
-        elements: q.includes(',0,1,1)')
-          ? [way([0.5, 0.2], [0.6, 0.3])]
-          : [way([0.5, 1.2], [0.6, 1.3]), { type: 'node', id: 9 }],
-      })
-    })
+  it('hands over each way in the padded box once, in one request', async () => {
+    const server = fakeOverpass(world)
+    const source = createOverpassSource({ deps: server.deps, cache: null })
+    const estimate = await source.estimate(grid)
     const got: number[][] = []
     const progress: [number, number][] = []
-    await createOverpassSource({ deps: o.deps }).fetchPieces(
-      pieces,
-      (w) => got.push(w.map((p) => p.lng)),
-      {
-        onPiece: (done, total) => progress.push([done, total]),
-      },
-    )
-    expect(o.queries).toEqual(pieces.map(coastlineQuery))
-    expect(got).toEqual([
-      [0.2, 0.3],
-      [1.2, 1.3],
+    await source.fetchCoastlines(grid, estimate, (w) => got.push(w.map((p) => p.lng)), {
+      onPiece: (done, total) => progress.push([done, total]),
+    })
+    expect(server.dataBoxes).toHaveLength(1)
+    expect(got.sort()).toEqual([
+      [4.1, 4.4],
+      [4.3, 4.35],
     ])
     expect(progress).toEqual([
-      [1, 2],
-      [2, 2],
+      [0, 1],
+      [1, 1],
     ])
+  })
+
+  it('downloads nothing the second time, and counts the cache', async () => {
+    const cache = createMemoryStore()
+    const first = fakeOverpass(world)
+    const one = createOverpassSource({ deps: first.deps, cache })
+    await one.fetchCoastlines(grid, await one.estimate(grid), () => {})
+    const again = fakeOverpass(world)
+    const two = createOverpassSource({ deps: again.deps, cache })
+    const estimate = await two.estimate(grid)
+    let ways = 0
+    await two.fetchCoastlines(grid, estimate, () => ways++)
+    expect(again.queries).toEqual([])
+    expect(estimate.ways).toBe(0)
+    expect(estimate.cachedMegabytes).toBeGreaterThan(0)
+    expect(ways).toBe(2)
   })
 
   it('tries a busy Overpass 3 times with exponential backoff, then shows the busy message', async () => {
     for (const status of [429, 502, 504]) {
       const o = overpass(() => new Response('busy', { status }))
       await expect(
-        createOverpassSource({ deps: o.deps }).fetchPieces(pieces, () => {}),
+        createOverpassSource({ deps: o.deps, cache: null }).estimate(grid),
       ).rejects.toMatchObject({ kind: 'busy', message: OVERPASS_BUSY_MESSAGE })
       expect(o.fetch).toHaveBeenCalledTimes(3 * OVERPASS_ENDPOINTS.length)
       expect(o.sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
@@ -219,7 +197,7 @@ describe('createOverpassSource', () => {
       json({ elements: [], remark: 'runtime error: Query timed out in "query" at line 1' }),
     )
     await expect(
-      createOverpassSource({ deps: o.deps }).fetchPieces(pieces, () => {}),
+      createOverpassSource({ deps: o.deps, cache: null }).estimate(grid),
     ).rejects.toMatchObject({
       kind: 'invalid',
       message: expect.stringMatching(/too large.*timed out/),
@@ -228,7 +206,9 @@ describe('createOverpassSource', () => {
 
   it('reports an answer that is not JSON', async () => {
     const o = overpass(() => new Response('<html>oops</html>'))
-    await expect(createOverpassSource({ deps: o.deps }).estimate(pieces)).rejects.toMatchObject({
+    await expect(
+      createOverpassSource({ deps: o.deps, cache: null }).estimate(grid),
+    ).rejects.toMatchObject({
       kind: 'invalid',
     })
   })

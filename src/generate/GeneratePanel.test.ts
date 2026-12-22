@@ -69,10 +69,28 @@ describe('labels', () => {
   })
 
   it('describes a large download', () => {
-    expect(largeDownloadLabel({ ways: 1, megabytes: 299.6, seconds: 290 })).toBe(
+    expect(
+      largeDownloadLabel({
+        ways: 1,
+        megabytes: 299.6,
+        seconds: 290,
+        cachedMegabytes: 0,
+        cells: [],
+        counts: new Map(),
+      }),
+    ).toBe(
       'This area has a lot of coastline. Generating needs about 300 MB from OpenStreetMap and may take 5 minutes.',
     )
-    expect(largeDownloadLabel({ ways: 1, megabytes: 120, seconds: 20 })).toMatch(/1 minute\.$/)
+    expect(
+      largeDownloadLabel({
+        ways: 1,
+        megabytes: 120,
+        seconds: 20,
+        cachedMegabytes: 0,
+        cells: [],
+        counts: new Map(),
+      }),
+    ).toMatch(/1 minute\.$/)
   })
 })
 
@@ -98,7 +116,14 @@ describe('GeneratePanel', () => {
     generation.start('heightmap', request)
     handlers().onQuestion({
       kind: 'coastline',
-      estimate: { ways: 1, megabytes: 300, seconds: 300 },
+      estimate: {
+        ways: 1,
+        megabytes: 300,
+        seconds: 300,
+        cachedMegabytes: 0,
+        cells: [],
+        counts: new Map(),
+      },
     })
     expect(await screen.findByText(/a lot of coastline/)).toBeInTheDocument()
     await fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -199,8 +224,12 @@ describe('town labels', () => {
   it('describes a large building download', () => {
     expect(
       largeTownsLabel({
-        buildingPieces: [],
-        landUsePieces: [],
+        buildingCells: [],
+        landUseCells: [],
+        buildingCounts: new Map(),
+        landUseCounts: new Map(),
+        buildingCachedMegabytes: 0,
+        landUseCachedMegabytes: 0,
         buildings: 15_912_345,
         landUseAreas: 150_000,
         buildingMegabytes: 477.4,
@@ -236,8 +265,12 @@ describe('GeneratePanel for towns', () => {
     handlers().onQuestion({
       kind: 'towns',
       estimate: {
-        buildingPieces: [],
-        landUsePieces: [],
+        buildingCells: [],
+        landUseCells: [],
+        buildingCounts: new Map(),
+        landUseCounts: new Map(),
+        buildingCachedMegabytes: 0,
+        landUseCachedMegabytes: 0,
         buildings: 16e6,
         landUseAreas: 150_000,
         buildingMegabytes: 480,
@@ -505,8 +538,12 @@ describe('GeneratePanel for scenarios', () => {
     const { generation, run, handlers } = setup()
     generation.start('scenario', scenarioRequest)
     const towns = {
-      buildingPieces: [],
-      landUsePieces: [],
+      buildingCells: [],
+      landUseCells: [],
+      buildingCounts: new Map(),
+      landUseCounts: new Map(),
+      buildingCachedMegabytes: 0,
+      landUseCachedMegabytes: 0,
       buildings: 8e6,
       landUseAreas: 100_000,
       buildingMegabytes: 240,

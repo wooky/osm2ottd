@@ -6,6 +6,7 @@
  */
 import type { Bounds } from '../geo/mercator'
 import { bbox } from '../heightmap/sources/overpass'
+import { cellLevel, cellsCovering, type Cell } from './cells'
 import type { DownloadName } from './tuning'
 
 export interface CellDownload {
@@ -17,8 +18,10 @@ export interface CellDownload {
   format: 'json' | 'csv'
   /** The request's settings, e.g. `[out:json][timeout:180];`. A CSV header ends in `::count`. */
   header: string
-  /** A cell's statements and output, without `out count`. */
-  query(cell: Bounds): string
+  /** A cell's statements, ending with the set to output (Overpass's default set). */
+  statements(cell: Bounds): string
+  /** The output of a cell's set, e.g. `out center;`; `out count;` follows it. */
+  output: string
   /** The coarsest cell level, from `COARSEST_LEVELS`. */
   coarsest: number
 }
@@ -36,3 +39,8 @@ export function csvHeader(columns: readonly string[]): string {
 
 /** A cell's bounds as an Overpass bounding box. */
 export const cellBox = (cell: Bounds) => bbox(cell)
+
+/** The cells of `download` a run needs for `area` (longitudes unwrapped), at the run's level. */
+export function boxCells(download: CellDownload, area: Bounds): Cell[] {
+  return cellsCovering(area, cellLevel(area, download.coarsest))
+}

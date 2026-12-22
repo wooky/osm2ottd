@@ -1,307 +1,230 @@
 import { describe, expect, it, vi } from 'vitest'
+import { cellBounds, cellName } from '../../cache/cells'
+import { createMemoryStore } from '../../cache/store'
+import { FINEST_LEVEL } from '../../cache/tuning'
 import type { FetchDeps } from '../../heightmap/fetch'
-import {
-  OVERPASS_RETRY_DELAYS_MS,
-  OVERPASS_ENDPOINTS,
-  type QueryBox,
-} from '../../heightmap/sources/overpass'
+import { OVERPASS_ENDPOINTS, OVERPASS_RETRY_DELAYS_MS } from '../../heightmap/sources/overpass'
+import { fromMercator } from '../../geo/mercator'
 import { mapGrid } from '../../heightmap/tiles'
+import { fakeOverpass, type FakeBuilding, type FakeElement } from '../../test/fakeOverpass'
+import { TileCounts } from '../buildings'
 import {
-  buildingsQuery,
-  COUNT_BATCH,
-  countQuery,
+  BYTES_PER_BUILDING,
+  BYTES_PER_LAND_USE_AREA,
   createTownSource,
-  landUseQuery,
-  MAX_PIECE_BUILDINGS,
+  MAX_CELL_BUILDINGS,
   needsConfirmation,
-  PIECE_DEGREES,
-  placesQuery,
-  quarters,
-  SURVEY_MAX_PIECES,
-  surveyQuery,
   TOWN_BUSY_MESSAGE,
-  townPieces,
-  type CountedPiece,
 } from './overpass'
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+/** A 0.38° × 0.28° box away from cell edges: cells of 1/8°, four by four. */
+const grid = mapGrid({
+  bounds: { west: 5.01, east: 5.39, north: 52.39, south: 52.11 },
+  map: { width: 64, height: 64 },
+})
+/** The same box 0.15° east, which takes in one more column of cells. */
+const nudged = mapGrid({
+  bounds: { west: 5.16, east: 5.54, north: 52.39, south: 52.11 },
+  map: { width: 64, height: 64 },
+})
 
-/** Deps whose fetch answers from `answer(query)` and records each query. */
-function overpass(answer: (query: string) => Response | Promise<Response>) {
-  const queries: string[] = []
-  let inFlight = 0
-  const fetch = vi.fn<FetchDeps['fetch']>(async (url, init) => {
-    expect(OVERPASS_ENDPOINTS).toContain(url)
-    expect(init?.method).toBe('POST')
-    expect(++inFlight).toBe(1)
-    const query = new URLSearchParams(String(init?.body)).get('data')!
-    queries.push(query)
-    try {
-      return await answer(query)
-    } finally {
-      inFlight--
-    }
-  })
-  const sleep = vi.fn<FetchDeps['sleep']>(async () => {})
-  return { deps: { fetch, sleep }, queries, fetch, sleep }
-}
-
-/** Answers a count query from `buildingsIn(piece)` and `landUseIn(piece)`. */
-function counting(
-  buildingsIn: (p: QueryBox) => number,
-  landUseIn: (p: QueryBox) => number = () => 0,
-) {
-  return (q: string) => {
-    const boxes = [...q.matchAll(/way\["building"\]\(([^)]*)\)/g)].map((m) => {
-      const [south, west, north, east] = m[1].split(',').map(Number)
-      return { south, west, north, east }
-    })
-    return json({
-      elements: boxes.flatMap((b) => [
-        {
-          type: 'count',
-          id: 0,
-          tags: { nodes: '0', ways: String(buildingsIn(b)), relations: '0', total: '0' },
-        },
-        {
-          type: 'count',
-          id: 0,
-          tags: { nodes: '0', ways: String(landUseIn(b)), relations: '1', total: '0' },
-        },
-      ]),
-    })
+/** A building every 1/64° over the box and around it, off the cell edges: 64 a cell. */
+const buildings: FakeBuilding[] = []
+for (let i = 0; i < 40; i++) {
+  for (let j = 0; j < 48; j++) {
+    buildings.push({ lat: 52 + (i + 0.5) / 64, lon: 4.875 + (j + 0.5) / 64, building: 'house' })
   }
 }
 
-const box: QueryBox = { south: 52, west: 5, north: 52.5, east: 5.5 }
-const piece = (p: Partial<CountedPiece> = {}): CountedPiece => ({
-  ...box,
-  buildings: 3,
-  landUse: 1,
-  ...p,
+/** The buildings on a map. */
+const onMap = (g: typeof grid) => {
+  const a = fromMercator(g.rect)
+  return buildings.filter(
+    (b) => b.lat > a.south && b.lat < a.north && b.lon > a.west && b.lon < a.east,
+  ).length
+}
+
+const square = (id: number, lat: number, lon: number, d: number, tags: Record<string, string>) => ({
+  type: 'way' as const,
+  id,
+  tags,
+  geometry: [
+    { lat, lon },
+    { lat, lon: lon + d },
+    { lat: lat + d, lon: lon + d },
+    { lat: lat + d, lon },
+  ],
 })
 
-describe('townPieces', () => {
-  it(`splits the box into pieces of at most ${PIECE_DEGREES}°, without padding`, () => {
-    const grid = mapGrid({
-      bounds: { west: 3.4, east: 7.2, north: 53.4, south: 51.1 },
-      map: { width: 1024, height: 1024 },
-    })
-    const pieces = townPieces(grid)
-    expect(pieces).toHaveLength(8 * 5)
-    for (const p of pieces) {
-      expect(p.east - p.west).toBeLessThanOrEqual(PIECE_DEGREES)
-      expect(p.north - p.south).toBeLessThanOrEqual(PIECE_DEGREES)
-    }
-    expect(Math.min(...pieces.map((p) => p.west))).toBeCloseTo(3.4, 9)
-    expect(Math.max(...pieces.map((p) => p.north))).toBeCloseTo(53.4, 9)
-  })
-
-  it('splits at 180°', () => {
-    const grid = mapGrid({
-      bounds: { west: 179.8, east: 180.2, north: -17, south: -17.3 },
-      map: { width: 64, height: 64 },
-    })
-    const pieces = townPieces(grid)
-    expect(pieces.map((p) => [p.west, p.east].map((n) => Math.round(n * 10) / 10))).toEqual([
-      [179.8, 180],
-      [-180, -179.8],
-    ])
-  })
-})
-
-describe('queries', () => {
-  it('asks for places with their tags and centres, villages only when included', () => {
-    expect(placesQuery([box], true)).toBe(
-      '[out:json][timeout:180];(nwr["place"~"^(city|town|village)$"](52,5,52.5,5.5););out tags center;',
-    )
-    expect(placesQuery([box, { ...box, west: -180, east: -179 }], false)).toBe(
-      '[out:json][timeout:180];(nwr["place"~"^(city|town)$"](52,5,52.5,5.5);' +
-        'nwr["place"~"^(city|town)$"](52,-180,52.5,-179););out tags center;',
-    )
-  })
-
-  it('counts buildings and land use per piece', () => {
-    expect(countQuery([box])).toBe(
-      '[out:json][timeout:180];way["building"](52,5,52.5,5.5);out count;' +
-        'wr["landuse"~"^(residential|commercial|retail)$"](52,5,52.5,5.5);out count;',
-    )
-  })
-
-  it('asks for buildings as tab-separated CSV without a header', () => {
-    expect(buildingsQuery(box)).toBe(
-      '[out:csv(::lat,::lon,building,"building:levels",height;false;"\\t")][timeout:180];' +
-        'way["building"](52,5,52.5,5.5);out center;',
-    )
-  })
-
-  it('asks for land use with geometry', () => {
-    expect(landUseQuery(box)).toBe(
-      '[out:json][timeout:180];wr["landuse"~"^(residential|commercial|retail)$"](52,5,52.5,5.5);out geom;',
-    )
-  })
-})
-
-describe('quarters', () => {
-  it('splits a piece into four that cover it', () => {
-    expect(quarters(box)).toEqual([
-      { south: 52.25, west: 5, north: 52.5, east: 5.25 },
-      { south: 52.25, west: 5.25, north: 52.5, east: 5.5 },
-      { south: 52, west: 5, north: 52.25, east: 5.25 },
-      { south: 52, west: 5.25, north: 52.25, east: 5.5 },
-    ])
-  })
-})
+const places: FakeElement[] = [
+  { type: 'node', id: 1, lat: 52.2, lon: 5.2, tags: { place: 'town', name: 'A' } },
+  // An area across four cells, which arrives with each.
+  square(2, 52.2, 5.2, 0.1, { place: 'village', name: 'B' }),
+]
+const landUse: FakeElement[] = [square(10, 52.112, 5.02, 0.01, { landuse: 'residential' })]
+const world = { buildings, places, landUse }
 
 describe('createTownSource', () => {
-  it('fetches places for each world copy of the box', async () => {
-    const o = overpass(() =>
-      json({ elements: [{ type: 'node', id: 1, lat: 0, lon: 0, tags: {} }] }),
-    )
-    const grid = mapGrid({
+  it('fetches places in one request, each once, villages too', async () => {
+    const server = fakeOverpass(world)
+    const found = await createTownSource({ deps: server.deps, cache: null }).places(grid)
+    expect(server.queries).toHaveLength(1)
+    expect(server.queries[0]).toContain('nwr["place"~"^(city|town|village)$"]')
+    expect(found.elements.map((e) => e.id).sort()).toEqual([1, 2])
+  })
+
+  it('asks for the cells on both sides of the antimeridian', async () => {
+    const server = fakeOverpass({ places: [] })
+    const across = mapGrid({
       bounds: { west: 179, east: 181, north: 1, south: -1 },
       map: { width: 64, height: 64 },
     })
-    const places = await createTownSource({ deps: o.deps }).places(grid, false)
-    expect(places.elements).toHaveLength(1)
-    expect(o.queries).toHaveLength(1)
-    expect(o.queries[0].match(/nwr/g)).toHaveLength(2)
-    expect(o.queries[0]).toContain(',-180,')
+    await createTownSource({ deps: server.deps, cache: null }).places(across)
+    const wests = server.dataBoxes.flat().map((b) => b.west)
+    expect(Math.min(...wests)).toBe(-180)
+    expect(Math.max(...wests)).toBeGreaterThanOrEqual(179)
   })
 
-  it('counts in batches and estimates both downloads', async () => {
-    const pieces = Array.from({ length: COUNT_BATCH + 2 }, (_, i) => ({
-      ...box,
-      west: i,
-      east: i + 0.5,
-    }))
-    const o = overpass(
-      counting(
-        (p) => (p.west === 3 ? 0 : 100_000),
-        (p) => (p.west < 2 ? 10 : 0),
-      ),
-    )
+  it('counts buildings and land use of every cell in one request', async () => {
+    const server = fakeOverpass(world)
     const progress: [number, number][] = []
-    const e = await createTownSource({ deps: o.deps }).count(pieces, {
+    const e = await createTownSource({ deps: server.deps, cache: null }).count(grid, {
       onPiece: (done, total) => progress.push([done, total]),
     })
-    expect(o.queries).toEqual([
-      countQuery(pieces.slice(0, COUNT_BATCH)),
-      countQuery(pieces.slice(COUNT_BATCH)),
-    ])
+    expect(server.countBoxes).toHaveLength(1)
+    expect(server.countBoxes[0]).toHaveLength(32)
+    expect(server.dataBoxes).toEqual([])
     expect(progress).toEqual([
-      [COUNT_BATCH, COUNT_BATCH + 2],
-      [COUNT_BATCH + 2, COUNT_BATCH + 2],
+      [0, 1],
+      [1, 1],
     ])
-    expect(e.buildingPieces).toHaveLength(COUNT_BATCH + 1) // the empty one is dropped
-    expect(e.buildings).toBe((COUNT_BATCH + 1) * 100_000)
-    expect(e.buildingMegabytes).toBeCloseTo(e.buildings * 30e-6, 9)
-    // Land use: 10 ways and 1 relation in the first two pieces, 1 relation elsewhere.
-    expect(e.landUseAreas).toBe(2 * 11 + COUNT_BATCH)
-    expect(e.landUseMegabytes).toBeCloseTo(e.landUseAreas * 1.6e-3, 9)
-    expect(needsConfirmation(e)).toBe(true)
-    expect(needsConfirmation({ ...e, buildingMegabytes: 100 })).toBe(false)
+    expect(e.buildingCells).toHaveLength(16)
+    // The land-use area is in one cell; the empty ones aren't fetched.
+    expect(e.landUseCells.map(cellName)).toEqual(['52,5/222'])
+    expect(e.buildings).toBe(16 * 64)
+    expect(e.buildingMegabytes).toBeCloseTo((e.buildings * BYTES_PER_BUILDING) / 1e6, 9)
+    expect(e.landUseAreas).toBe(1)
+    expect(e.landUseMegabytes).toBeCloseTo(BYTES_PER_LAND_USE_AREA / 1e6, 9)
+    expect(e.buildingCachedMegabytes).toBe(0)
+    expect(needsConfirmation(e)).toBe(false)
+    expect(needsConfirmation({ ...e, buildingMegabytes: 101 })).toBe(true)
   })
 
-  it('splits pieces with over 1 million buildings into four, repeatedly, and keeps map order', async () => {
-    // Dense in the north-west corner: the piece and its north-west quarter both split.
-    const o = overpass(
-      counting((p) => {
-        const size = p.north - p.south
-        const nw = p.west === 5 && p.north === 52.5
-        return nw && size > 0.2 ? MAX_PIECE_BUILDINGS + 1 : 1000
-      }),
+  it('downloads a cell with too many buildings as its four children', async () => {
+    /** A server counting buildings from `dense(box)`: too many, or one; land use, none. */
+    const counting = (dense: (box: string) => boolean) =>
+      vi.fn<FetchDeps['fetch']>(async (_url, init) => {
+        const query = new URLSearchParams(String(init?.body)).get('data')!
+        const parts = query.split('out count;').slice(0, -1)
+        const total = (part: string) => {
+          if (!part.includes('building')) return 0
+          return dense(/\(([-\d.,]+)\)/.exec(part)![1]) ? MAX_CELL_BUILDINGS + 1 : 1
+        }
+        const elements = parts.map((p) => ({ type: 'count', tags: { total: String(total(p)) } }))
+        return new Response(JSON.stringify({ elements }))
+      })
+    const sleep = async () => {}
+
+    // The 1/8° cell at 52° N, 5° E is dense: its four 1/16° children are fetched instead.
+    const fetch = counting((box) => box === '52,5,52.125,5.125')
+    const e = await createTownSource({ deps: { fetch, sleep }, cache: null }).count(grid)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    const names = e.buildingCells.map(cellName)
+    expect(names).toHaveLength(15 + 4)
+    expect(names.filter((n) => n.startsWith('52,5/222'))).toHaveLength(4)
+    expect(names).not.toContain('52,5/222')
+
+    // Splitting stops at the finest level.
+    const always = counting(() => true)
+    const finest = await createTownSource({ deps: { fetch: always, sleep }, cache: null }).count(
+      grid,
     )
-    const e = await createTownSource({ deps: o.deps }).count([box])
-    expect(o.queries).toHaveLength(3)
-    expect(e.buildingPieces).toHaveLength(7)
-    expect(e.buildingPieces.every((p) => p.buildings === 1000)).toBe(true)
-    const order = e.buildingPieces.map((p) => [-p.north, p.west])
-    expect(order).toEqual([...order].sort((a, b) => a[0] - b[0] || a[1] - b[1]))
-    const area = e.buildingPieces.reduce((a, p) => a + (p.north - p.south) * (p.east - p.west), 0)
-    expect(area).toBeCloseTo(0.25, 12)
+    expect(finest.buildingCells.every((c) => c.level === FINEST_LEVEL)).toBe(true)
+    expect(finest.buildingCells).toHaveLength(16 * 4 ** (FINEST_LEVEL - 3))
   })
 
-  it('rejects counts it cannot read', async () => {
-    const o = overpass(() => json({ elements: [{ type: 'count', id: 0, tags: { ways: 'x' } }] }))
-    await expect(createTownSource({ deps: o.deps }).count([box])).rejects.toMatchObject({
-      kind: 'invalid',
+  it('downloads every building once, in one request, counted in its own cell', async () => {
+    const server = fakeOverpass(world)
+    const source = createTownSource({ deps: server.deps, cache: null })
+    const estimate = await source.count(grid)
+    const counts = new TileCounts(grid)
+    let counted = 0
+    await source.fetchBuildings(estimate, (csv, cell) => {
+      counted += counts.addCsv(csv, cellBounds(cell))
     })
+    expect(server.dataBoxes).toHaveLength(1)
+    // Every building on the map, once.
+    expect(counted).toBe(onMap(grid))
   })
 
-  it('downloads building pieces one at a time and hands over each CSV', async () => {
-    const pieces = [piece(), piece({ west: 5.5, east: 6, buildings: 2 })]
-    const o = overpass(
-      (q) =>
+  it('reuses the cache: the same box downloads nothing, a nudged one only its new column', async () => {
+    const cache = createMemoryStore()
+    const first = fakeOverpass(world)
+    const one = createTownSource({ deps: first.deps, cache })
+    await one.fetchBuildings(await one.count(grid), () => {})
+
+    const again = fakeOverpass(world)
+    const two = createTownSource({ deps: again.deps, cache })
+    const same = await two.count(grid)
+    await two.fetchBuildings(same, () => {})
+    expect(again.dataBoxes).toEqual([])
+    // The land-use counts are cached too; nothing is counted again.
+    expect(again.countBoxes).toEqual([])
+    expect(same.buildings).toBe(0)
+    expect(same.buildingCachedMegabytes).toBeGreaterThan(0)
+
+    const moved = fakeOverpass(world)
+    const three = createTownSource({ deps: moved.deps, cache })
+    const estimate = await three.count(nudged)
+    const counts = new TileCounts(nudged)
+    let counted = 0
+    await three.fetchBuildings(estimate, (csv, cell) => {
+      counted += counts.addCsv(csv, cellBounds(cell))
+    })
+    expect(moved.dataBoxes).toHaveLength(1)
+    expect(moved.dataBoxes[0].map((b) => b.west)).toEqual([5.5, 5.5, 5.5, 5.5])
+    expect(counted).toBe(onMap(nudged))
+  })
+
+  it('downloads a batch from the next server when one cuts it short', async () => {
+    const server = fakeOverpass(world)
+    const real = server.deps.fetch
+    let calls = 0
+    const fetch = vi.fn<FetchDeps['fetch']>(async (url, init) => {
+      const res = await real(url, init)
+      const text = await res.text()
+      // The first data answer loses a row.
+      if (calls++ === 1) return new Response(text.replace(/^[^\n]*\n/, ''))
+      return new Response(text)
+    })
+    const source = createTownSource({ deps: { ...server.deps, fetch }, cache: null })
+    const estimate = await source.count(grid)
+    let rows = 0
+    await source.fetchBuildings(estimate, (csv) => (rows += csv.split('\n').length - 1))
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(server.deps.sleep).not.toHaveBeenCalled()
+    expect(rows).toBe(estimate.buildings)
+  })
+
+  it('hands over each land-use cell', async () => {
+    const server = fakeOverpass(world)
+    const source = createTownSource({ deps: server.deps, cache: null })
+    const got: number[][] = []
+    await source.fetchLandUse(await source.count(grid), (j) =>
+      got.push(j.elements.map((e) => e.id)),
+    )
+    expect(got).toEqual([[10]])
+  })
+
+  it('reports a query the server gave up on', async () => {
+    const o = vi.fn<FetchDeps['fetch']>(
+      async () =>
         new Response(
-          q.includes(',5,')
-            ? '52.1\t5.1\thouse\t\t\n52.2\t5.2\tyes\t3\t\n52.3\t5.3\tshed\t\t\n'
-            : '52.1\t5.6\tyes\t\t\n52.2\t5.7\tyes\t\t\n',
+          JSON.stringify({ elements: [], remark: 'runtime error: Query run out of memory' }),
         ),
     )
-    const got: [string, number][] = []
-    const progress: [number, number][] = []
-    await createTownSource({ deps: o.deps }).fetchBuildings(
-      pieces,
-      (csv, p) => got.push([csv, p.west]),
-      {
-        onPiece: (d, t) => progress.push([d, t]),
-      },
-    )
-    expect(o.queries).toEqual(pieces.map(buildingsQuery))
-    expect(got.map(([csv, west]) => [csv.split('\n').length - 1, west])).toEqual([
-      [3, 5],
-      [2, 5.5],
-    ])
-    expect(progress).toEqual([
-      [1, 2],
-      [2, 2],
-    ])
-  })
-
-  it('rejects a building piece the server cut short', async () => {
-    const o = overpass(() => new Response('52.1\t5.1\thouse\t\t\n'.repeat(900)))
     await expect(
-      createTownSource({ deps: o.deps }).fetchBuildings([piece({ buildings: 1000 })], () => {}),
-    ).rejects.toMatchObject({
-      kind: 'invalid',
-      message: expect.stringMatching(/900 of about 1000/),
-    })
-    // A few missing lines are the data changing between count and download.
-    const ok = overpass(() => new Response('52.1\t5.1\thouse\t\t\r\n'.repeat(985)))
-    await createTownSource({ deps: ok.deps }).fetchBuildings([piece({ buildings: 1000 })], () => {})
-  })
-
-  it('downloads a piece from the next server when one cuts it short', async () => {
-    const answers = [900, 1000]
-    const o = overpass(() => new Response('52.1\t5.1\thouse\t\t\n'.repeat(answers.shift() ?? 0)))
-    const lines: number[] = []
-    await createTownSource({ deps: o.deps }).fetchBuildings([piece({ buildings: 1000 })], (csv) =>
-      lines.push(csv.split('\n').filter(Boolean).length),
-    )
-    expect(lines).toEqual([1000])
-    expect(o.fetch).toHaveBeenCalledTimes(2)
-    expect(o.sleep).not.toHaveBeenCalled()
-  })
-
-  it('downloads land-use pieces one at a time and hands over each answer', async () => {
-    const area = { type: 'way', id: 1, tags: { landuse: 'residential' }, geometry: [] }
-    const o = overpass(() => json({ elements: [area] }))
-    const got: unknown[] = []
-    await createTownSource({ deps: o.deps }).fetchLandUse([piece(), piece({ west: 6 })], (j) =>
-      got.push(j.elements),
-    )
-    expect(o.queries).toEqual([landUseQuery(piece()), landUseQuery(piece({ west: 6 }))])
-    expect(got).toEqual([[area], [area]])
-  })
-
-  it('reports a land-use query the server gave up on', async () => {
-    const o = overpass(() =>
-      json({ elements: [], remark: 'runtime error: Query run out of memory' }),
-    )
-    await expect(
-      createTownSource({ deps: o.deps }).fetchLandUse([piece()], () => {}),
+      createTownSource({ deps: { fetch: o, sleep: async () => {} }, cache: null }).places(grid),
     ).rejects.toMatchObject({
       kind: 'invalid',
       message: expect.stringMatching(/^Town data: .*memory/),
@@ -309,108 +232,37 @@ describe('createTownSource', () => {
   })
 
   it('retries a busy server, then shows the town data busy message', async () => {
-    const o = overpass(() => new Response('', { status: 504 }))
+    const fetch = vi.fn<FetchDeps['fetch']>(async () => new Response('', { status: 504 }))
+    const sleep = vi.fn<FetchDeps['sleep']>(async () => {})
     await expect(
-      createTownSource({ deps: o.deps }).fetchBuildings([piece()], () => {}),
-    ).rejects.toMatchObject({
-      kind: 'busy',
-      message: TOWN_BUSY_MESSAGE,
-    })
-    expect(o.fetch).toHaveBeenCalledTimes(3 * OVERPASS_ENDPOINTS.length)
-    expect(o.sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
+      createTownSource({ deps: { fetch, sleep }, cache: null }).count(grid),
+    ).rejects.toMatchObject({ kind: 'busy', message: TOWN_BUSY_MESSAGE })
+    expect(fetch).toHaveBeenCalledTimes(3 * OVERPASS_ENDPOINTS.length)
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([...OVERPASS_RETRY_DELAYS_MS])
   })
 
   it('reports retries and recovers', async () => {
+    const server = fakeOverpass(world)
+    const real = server.deps.fetch
     const answers = [new Response('', { status: 429 })]
-    const o = overpass(() => answers.shift() ?? new Response('52.1\t5.1\thouse\n'.repeat(3)))
+    const fetch = vi.fn<FetchDeps['fetch']>(async (url, init) => answers.shift() ?? real(url, init))
     const onRetry = vi.fn()
-    await createTownSource({ deps: o.deps, onRetry }).fetchBuildings([piece()], () => {})
+    await createTownSource({ deps: { ...server.deps, fetch }, cache: null, onRetry }).places(grid)
     expect(onRetry).toHaveBeenCalledWith(
       expect.objectContaining({ source: 'Town data', attempt: 1 }),
     )
   })
 
-  it('stops when aborted, between pieces too', async () => {
+  it('stops when aborted', async () => {
     const controller = new AbortController()
-    const o = overpass(() => {
-      controller.abort()
-      return new Response('52.1\t5.1\thouse\n'.repeat(3))
-    })
+    const server = fakeOverpass(world)
+    const source = createTownSource({ deps: server.deps, cache: null })
+    const estimate = await source.count(grid)
+    controller.abort()
     const onData = vi.fn()
     await expect(
-      createTownSource({ deps: o.deps }).fetchBuildings([piece(), piece({ west: 6 })], onData, {
-        signal: controller.signal,
-      }),
+      source.fetchBuildings(estimate, onData, { signal: controller.signal }),
     ).rejects.toMatchObject({ kind: 'aborted' })
-    expect(o.fetch).toHaveBeenCalledTimes(1)
-    expect(onData).toHaveBeenCalledTimes(1)
-  })
-
-  describe('survey', () => {
-    const grid = mapGrid({
-      bounds: { west: 5, east: 5.4, north: 52.4, south: 52.1 },
-      map: { width: 64, height: 64 },
-    })
-    const place = { type: 'node', id: 1, lat: 52.2, lon: 5.2, tags: { place: 'town', name: 'A' } }
-
-    it('asks for places and counts in one request for a small box', async () => {
-      const pieces = townPieces(grid)
-      expect(pieces.length).toBeLessThanOrEqual(SURVEY_MAX_PIECES)
-      const o = overpass(async (q) => {
-        const counted = await counting(
-          () => 500,
-          () => 2,
-        )(q).json()
-        return json({ elements: [place, ...counted.elements] })
-      })
-      const { places, estimate } = await createTownSource({ deps: o.deps }).survey(
-        grid,
-        true,
-        pieces,
-      )
-      expect(o.queries).toHaveLength(1)
-      expect(o.queries[0]).toContain('out tags center;way["building"]')
-      expect(places.elements).toEqual([place])
-      expect(estimate?.buildings).toBe(500 * pieces.length)
-    })
-
-    it('still splits a dense piece of a small box and counts its quarters', async () => {
-      const o = overpass(async (q) => {
-        const counted = await counting((p) =>
-          p.north - p.south > 0.3 ? MAX_PIECE_BUILDINGS + 1 : 10,
-        )(q).json()
-        return json({ elements: [place, ...counted.elements] })
-      })
-      const { estimate } = await createTownSource({ deps: o.deps }).survey(grid, false, [box])
-      expect(o.queries).toHaveLength(2)
-      expect(o.queries[1]).toBe(countQuery(quarters(box)))
-      expect(estimate?.buildingPieces).toHaveLength(4)
-    })
-
-    it('asks separately for a large box, and skips the counts without places', async () => {
-      const pieces = Array.from({ length: SURVEY_MAX_PIECES + 1 }, (_, i) => ({
-        ...box,
-        west: i,
-        east: i + 0.5,
-      }))
-      const empty = overpass(() => json({ elements: [] }))
-      const none = await createTownSource({ deps: empty.deps }).survey(grid, false, pieces)
-      expect(none.estimate).toBeNull()
-      expect(empty.queries).toHaveLength(1)
-      expect(empty.queries[0]).not.toContain('out count')
-
-      const o = overpass((q) =>
-        q.includes('out count') ? counting(() => 1)(q) : json({ elements: [place] }),
-      )
-      const found = await createTownSource({ deps: o.deps }).survey(grid, false, pieces)
-      expect(o.queries).toHaveLength(2)
-      expect(found.estimate?.buildingPieces).toHaveLength(pieces.length)
-    })
-
-    it('writes the places query followed by the counts', () => {
-      expect(surveyQuery([box], false, [box])).toBe(
-        placesQuery([box], false) + countQuery([box]).replace('[out:json][timeout:180];', ''),
-      )
-    })
+    expect(onData).not.toHaveBeenCalled()
   })
 })

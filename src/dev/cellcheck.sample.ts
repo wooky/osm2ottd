@@ -21,7 +21,8 @@ const csv: CellDownload = {
   kind: 'check.1',
   format: 'csv',
   header: csvHeader(['::lat', '::lon', 'building']),
-  query: (b) => `way["building"]${bbox(b)};out center;`,
+  statements: (b) => `way["building"]${bbox(b)};`,
+  output: 'out center;',
   coarsest: 1,
 }
 
@@ -30,7 +31,8 @@ const json: CellDownload = {
   kind: 'checkjson.1',
   format: 'json',
   header: JSON_HEADER,
-  query: (b) => `wr["landuse"]${bbox(b)};out geom;`,
+  statements: (b) => `wr["landuse"]${bbox(b)};`,
+  output: 'out geom;',
   coarsest: 1,
 }
 

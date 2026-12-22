@@ -19,12 +19,7 @@ import { FetchError } from './fetch'
 import { recommendedHeight, seaFromElevation, toGrey } from './heights'
 import { encodeGreyscalePng, type PngText } from './png'
 import { createResampler } from './resample'
-import {
-  coastlinePieces,
-  needsConfirmation,
-  type CoastlineEstimate,
-  type CoastlineSource,
-} from './sources/overpass'
+import { needsConfirmation, type CoastlineEstimate, type CoastlineSource } from './sources/overpass'
 import type { ElevationSource } from './sources/terrarium'
 import { planElevationTiles, type MapGrid } from './tiles'
 
@@ -150,19 +145,20 @@ export async function heightmapTerrain(
   // elevation.
   let crossings: CrossingIndex | null = null
   if (request.accurateCoastlines) {
-    const pieces = coastlinePieces(grid)
     progress('coastline-check', 0, 1)
-    const estimate = await deps.coastline.estimate(pieces, signal)
+    const estimate = await deps.coastline.estimate(grid, signal)
     progress('coastline-check', 1, 1)
     check()
     if (needsConfirmation(estimate) && !(await deps.confirmLarge(estimate))) throw cancelled()
 
     const index = new CrossingIndex(grid.width, grid.height)
-    progress('coastline', 0, pieces.length)
-    await deps.coastline.fetchPieces(pieces, (way) => index.addWay(wayToTileCoords(grid, way)), {
-      signal,
-      onPiece: (done, total) => progress('coastline', done, total),
-    })
+    progress('coastline', 0, 1)
+    await deps.coastline.fetchCoastlines(
+      grid,
+      estimate,
+      (way) => index.addWay(wayToTileCoords(grid, way)),
+      { signal, onPiece: (done, total) => progress('coastline', done, total) },
+    )
     check()
     crossings = index
   }

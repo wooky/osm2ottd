@@ -81,10 +81,10 @@ If OpenTTD reports towns it couldn't found, signs mark where they should have be
 
 It runs in a Web Worker, like the heightmap, with progress and Cancel.
 
-1. **Plan:** the tile grid (the heightmap's `mapGrid`) and the query pieces.
+1. **Plan:** the tile grid (the heightmap's `mapGrid`) and the cells of the download cache that cover it (see [../caching/spec.md](../caching/spec.md)).
 2. **Places:** download the box's settlements (see [Places](#places)).
 3. **Size check:** count the buildings. If the download would be large, ask the player (see [User interface](#user-interface)).
-4. **Buildings:** download building points piece by piece and add each to its map tile's counts. Or, if the player chose it, download land use instead, or skip this step for places only (see [Lighter alternatives for large boxes](#lighter-alternatives-for-large-boxes)).
+4. **Buildings:** download building points cell by cell and add each to its map tile's counts. Or, if the player chose it, download land use instead, or skip this step for places only (see [Lighter alternatives for large boxes](#lighter-alternatives-for-large-boxes)).
 5. **Town tiles:** classify every map tile (see [Town tiles](#town-tiles)).
 6. **Towns:** assign town tiles to places, add up populations, choose and order the towns, and compute positions (see [Choosing towns](#choosing-towns)).
 7. **Write:** the JSON file, handed to the page for download.
@@ -175,7 +175,7 @@ For boxes too large for buildings, the player can choose one of two lighter ways
 
 ### Land use
 
-Land use instead of buildings. It has far fewer elements (a 16 km box around Utrecht holds 194,000 buildings but only 452 land-use areas), but each area carries its full outline, so in bytes it saves less than that suggests: in the densest piece measured (Düsseldorf and the Ruhr), land use was 18.5 MB against 34.4 MB for buildings, about half.
+Land use instead of buildings. It has far fewer elements (a 16 km box around Utrecht holds 194,000 buildings but only 452 land-use areas), but each area carries its full outline, so in bytes it saves less than that suggests: in the densest 0.5° piece measured (Düsseldorf and the Ruhr), land use was 18.5 MB against 34.4 MB for buildings, about half.
 
 - **Source:** `landuse=residential`, `commercial` and `retail` ways and multipolygon relations, with geometry.
 - **Town tiles:** a tile whose centre lies inside a `residential` area is a **Houses** tile; inside `commercial` or `retail`, a **Flats** tile. Where areas overlap, flats win. Inside-tests use the even-odd rule over all of an area's member ways, so multipolygons don't need assembling. A way whose ends differ is closed; of relations only `type=multipolygon` counts.
@@ -190,20 +190,20 @@ No buildings and no land use: the towns come from the places query alone (1.3 MB
 
 ## Data sources
 
-Everything comes from the **Overpass API**, with the same servers, retries, cache, busy handling and messages as coastlines (see the heightmap spec's "Overpass servers": a failure moves on to the next public instance, and only after all have failed does it wait 2 s, then 4 s). A building piece whose CSV is cut short (see below) is downloaded again from the next server. OSM data is ODbL.
+Everything comes from the **Overpass API**, with the same servers, retries, cache, busy handling and messages as coastlines (see the heightmap spec's "Overpass servers": a failure moves on to the next public instance, and only after all have failed does it wait 2 s, then 4 s). A request whose answer is cut short (see below) is downloaded again from the next server. OSM data is ODbL.
 
 | Query | Form | Size |
 |---|---|---|
-| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` (`village` only with "Include villages"), one statement per side of 180° in a single request. For a box of up to 4 pieces the size check's counts go in the same request (see below) | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
-| Size check | One request with an `out count;` per piece, for buildings and for land use | Tiny. 40 pieces counted in 67 s. A single count over the whole box ran out of memory on the server (2 GB), so counts must be per piece |
-| Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per piece | About **30 bytes per building** (measured: 29.3 bytes over 1,175,003 buildings, 34.4 MB in 44 s, without timing out) |
-| Land use | `wr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per piece (ways and relations only: a land-use node has no area) | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense piece |
+| Places | `nwr["place"~"^(city\|town\|village)$"](S,W,N,E); out tags center;` per cell, villages always (dropped later without "Include villages"), so the same cells serve either choice | Small: 3,199 places (53 cities, 434 towns, 2,712 villages) in 1.3 MB for the Netherlands box below; 39 were relations and 3 ways |
+| Size check | One request with an `out count;` per cell not yet cached, for buildings and for land use | Tiny. 40 pieces counted in 67 s. A single count over the whole box ran out of memory on the server (2 GB), so counts must be per piece |
+| Buildings | `[out:csv(::lat,::lon,building,"building:levels",height;false;"\t")]; way["building"](S,W,N,E); out center;` per cell | About **30 bytes per building** (measured: 29.3 bytes over 1,175,003 buildings, 34.4 MB in 44 s, without timing out) |
+| Land use | `wr["landuse"~"^(residential\|commercial\|retail)$"](S,W,N,E); out geom;` per cell (ways and relations only: a land-use node has no area) | About **1.6 KB per area** (measured: 11,578 areas in 18.5 MB), about half the bytes of buildings in a dense 0.5° piece |
 
-- **Pieces:** the box is split into pieces of at most 0.5° × 0.5°, split at 180° like coastlines. A piece whose count is over 1 million buildings is split into four, repeatedly. Empty pieces aren't downloaded. Pieces download one at a time and are added to the tile counts and dropped before the next.
-- **Counting:** the counts go 40 pieces to a request, a building count and a land-use count per piece. Pieces aren't split below 0.01°. For a box of up to 4 pieces the places query and the counts are one request: when Overpass is busy every request waits for a slot (about 40 s each in December 2026, however small the request), so a small box saves one wait. Larger boxes keep them apart, so neither comes near the query's time limit, and skip the counts when there are no places.
-- **Borders between pieces:** Overpass returns every building that touches a piece, so one across a border arrives with both pieces. Each piece counts only the buildings whose centre lies in it (latitude in (south, north], longitude in [west, east)).
-- **Cut-off answers:** a CSV answer has no place for Overpass's error remark, so a building piece with more than 2% (and more than 10) fewer lines than its count is taken as cut off by the server and fails the run. JSON answers (places, counts, land use) fail on an error remark, as coastlines do.
-- **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below. Measured (December 2026): the Netherlands box (3.4–7.2° E, 51.1–53.4° N, which also takes in the Ruhr) has 15.9 million buildings, about 477 MB, in 36 non-empty pieces, 3 of them over 1 million; the western Norway fjord box has 471,000, about 14 MB.
+- **Cells:** every download asks for the fixed world cells of the download cache that cover the box ([../caching/spec.md](../caching/spec.md)): at most 0.5° for buildings and land use, 1° for places, smaller for small boxes. Cells the cache holds aren't downloaded or counted. A building cell whose count is over 1 million buildings is downloaded as its four children, repeatedly, down to 1/128°. Empty cells aren't downloaded. Up to 16 cells go in a request, each closed by an `out count`, and each cell is added to the tile counts and dropped before the next.
+- **Counting:** places come first, then the counts, 80 to a request (a building count and a land-use count per cell), only for cells not cached; counts are cached too. With no place to make a town of, nothing is counted.
+- **Borders between cells:** Overpass returns every building that touches a cell, so one across a border arrives with both cells. Each cell counts only the buildings whose centre lies in it (latitude in [south, north), longitude in [west, east)), and only those on the map count at all. A place in more than one cell is kept once.
+- **Cut-off answers:** each cell's answer must hold as many elements as its `out count` says, or the request fails and the next server is tried. JSON answers (places, counts, land use) also fail on an error remark, as coastlines do.
+- **Size check and threshold:** the count gives the download size at 30 bytes per building. Above **100 MB** (about 3.3 million buildings) the player is asked first. A typical town or city box stays well below. Measured (December 2026): the Netherlands box (3.4–7.2° E, 51.1–53.4° N, which also takes in the Ruhr) has 15.9 million buildings, about 477 MB, in 36 non-empty 0.5° pieces, 3 of them over 1 million; the western Norway fjord box has 471,000, about 14 MB.
 - **Buildings mapped as relations** (multipolygons, about 0.2% of buildings) are left out; nodes tagged `building` are left out too. Neither changes a tile's class noticeably.
 - **Attribution:** "Town data © OpenStreetMap contributors, ODbL", in the result panel.
 

@@ -4,7 +4,7 @@
  * Not part of the production build.
  */
 import { CrossingIndex, seaMask, wayToTileCoords } from '../heightmap/coastline'
-import { coastlinePieces, createOverpassSource } from '../heightmap/sources/overpass'
+import { createOverpassSource } from '../heightmap/sources/overpass'
 import { createTerrariumSource } from '../heightmap/sources/terrarium'
 import { mapGrid, type MapGrid } from '../heightmap/tiles'
 import { TileCounts } from '../towns/buildings'
@@ -12,7 +12,8 @@ import { chooseTowns, type Town } from '../towns/choose'
 import { landUseTiles } from '../towns/landuse'
 import { townsJson } from '../towns/output'
 import { parsePlaces } from '../towns/places'
-import { createTownSource, townPieces } from '../towns/sources/overpass'
+import { cellBounds } from '../cache/cells'
+import { createTownSource } from '../towns/sources/overpass'
 import { classifyTiles } from '../towns/tiles'
 
 /** Values for tile 10/525/337 decoded outside the browser (Python + Pillow), in 1/256 m. */
@@ -86,15 +87,14 @@ async function checkOverpass() {
       bounds: { north: 52.45, south: 52.3, west: 4.4, east: 4.65 },
       map: { width: 64, height: 64 },
     })
-    const pieces = coastlinePieces(grid)
-    const estimate = await source.estimate(pieces)
+    const estimate = await source.estimate(grid)
     out.line(
       `Estimate: ${estimate.ways} ways, ${estimate.megabytes.toFixed(2)} MB, ${estimate.seconds.toFixed(1)} s.`,
     )
     const index = new CrossingIndex(grid.width, grid.height)
     let ways = 0
     const start = performance.now()
-    await source.fetchPieces(pieces, (way) => {
+    await source.fetchCoastlines(grid, estimate, (way) => {
       ways++
       index.addWay(wayToTileCoords(grid, way))
     })
@@ -141,13 +141,12 @@ async function checkTowns() {
       map: { width: 64, height: 64 },
     })
     let start = performance.now()
-    const survey = await source.survey(grid, true, townPieces(grid))
-    const json = survey.places
-    const estimate = survey.estimate
-    if (!estimate) throw new Error('No places found.')
+    const json = await source.places(grid)
     const places = parsePlaces(json, grid, { includeVillages: true, englishNames: false })
+    if (!places.length) throw new Error('No places found.')
+    const estimate = await source.count(grid)
     out.line(
-      `Places and counts in one request: ${json.elements.length} elements, ${places.length} kept (${places.map((p) => `${p.name} (${p.type})`).join(', ')}), ${Math.round(performance.now() - start)} ms.`,
+      `Places and counts: ${json.elements.length} elements, ${places.length} kept (${places.map((p) => `${p.name} (${p.type})`).join(', ')}), ${Math.round(performance.now() - start)} ms.`,
       places.some((p) => p.name === 'Amersfoort') ? 'pass' : 'fail',
     )
     out.line(
@@ -158,9 +157,9 @@ async function checkTowns() {
     const counts = new TileCounts(grid)
     let bytes = 0
     let counted = 0
-    await source.fetchBuildings(estimate.buildingPieces, (csv, piece) => {
+    await source.fetchBuildings(estimate, (csv, cell) => {
       bytes += csv.length
-      counted += counts.addCsv(csv, piece)
+      counted += counts.addCsv(csv, cellBounds(cell))
     })
     out.line(
       `Buildings: ${counted} counted in the box, ${(bytes / 1e6).toFixed(2)} MB, ${(bytes / Math.max(1, estimate.buildings)).toFixed(1)} bytes each, ${Math.round(performance.now() - start)} ms.`,
@@ -176,7 +175,7 @@ async function checkTowns() {
 
     start = performance.now()
     const landUse = new Uint8Array(grid.width * grid.height)
-    await source.fetchLandUse(estimate.landUsePieces, (j) => landUseTiles(j, grid, landUse))
+    await source.fetchLandUse(estimate, (j) => landUseTiles(j, grid, landUse))
     const fromLandUse = chooseTowns(places, landUse, grid)
     out.line(
       `Land use: ${Math.round(performance.now() - start)} ms. Towns: ${fromLandUse.towns.map((t) => `${t.name} ${t.population}`).join(', ')}.`,

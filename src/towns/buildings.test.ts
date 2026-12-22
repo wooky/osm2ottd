@@ -135,18 +135,19 @@ describe('TileCounts', () => {
     expect(cols).toEqual([16, 48])
   })
 
-  it('counts only the buildings centred in the piece, when given one', () => {
+  it('counts only the buildings centred in the cell, when given one', () => {
     const grid = mapGrid({
       bounds: { west: 5, east: 6, north: 52.5, south: 51.5 },
       map: { width: 64, height: 64 },
     })
     const north = { south: 52, west: 5, north: 52.5, east: 6 }
     const south = { south: 51.5, west: 5, north: 52, east: 6 }
-    // A building on the border comes in both pieces' answers.
+    // A building on the border comes in both cells' answers, and counts in the northern one,
+    // as a cell holds its south edge.
     const csv = '52\t5.5\thouse\n52.1\t5.5\thouse\n51.9\t5.5\thouse'
     const c = new TileCounts(grid)
-    expect(c.addCsv(csv, north)).toBe(1)
-    expect(c.addCsv(csv, south)).toBe(2)
+    expect(c.addCsv(csv, north)).toBe(2)
+    expect(c.addCsv(csv, south)).toBe(1)
     expect(c.town.reduce((a, b) => a + b, 0)).toBe(3)
   })
 })

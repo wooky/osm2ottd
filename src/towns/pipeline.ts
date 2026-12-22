@@ -12,12 +12,8 @@ import { chooseTowns, type Town } from './choose'
 import { landUseTiles } from './landuse'
 import { townsFileName, townsJson } from './output'
 import { parsePlaces } from './places'
-import {
-  needsConfirmation,
-  townPieces,
-  type TownEstimate,
-  type TownSource,
-} from './sources/overpass'
+import { cellBounds } from '../cache/cells'
+import { needsConfirmation, type TownEstimate, type TownSource } from './sources/overpass'
 import { classifyTiles } from './tiles'
 
 export type TownStage = 'places' | 'count' | 'buildings' | 'land-use' | 'towns' | 'write'
@@ -109,17 +105,17 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   const englishNames = options.englishNames ?? false
   const grid = mapGrid(request)
 
-  // Places and the size check, in one request for a small box (see `TownSource.survey`).
-  const pieces = townPieces(grid)
+  // Places, then the size check, unless there is no place to make a town of.
   progress('places', 0, 1)
-  const survey = await source.survey(grid, includeVillages, pieces, {
+  const found = await source.places(grid, signal)
+  check()
+  const places = parsePlaces(found, grid, { includeVillages, englishNames })
+  if (places.length === 0) return { towns: [], dropped: 0, sizing: 'places' }
+  const estimate = await source.count(grid, {
     signal,
     onPiece: (done, total) => progress('count', done, total),
   })
   check()
-  const places = parsePlaces(survey.places, grid, { includeVillages, englishNames })
-  const estimate = survey.estimate
-  if (places.length === 0 || !estimate) return { towns: [], dropped: 0, sizing: 'places' }
 
   let sizing: TownSizing = 'buildings'
   if (deps.askAlways || needsConfirmation(estimate)) {
@@ -132,23 +128,19 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   let tiles: Uint8Array | undefined
   if (sizing === 'buildings') {
     const counts = new TileCounts(grid)
-    progress('buildings', 0, estimate.buildingPieces.length)
-    await source.fetchBuildings(
-      estimate.buildingPieces,
-      (csv, piece) => counts.addCsv(csv, piece),
-      {
-        signal,
-        onPiece: (done, total) => progress('buildings', done, total),
-      },
-    )
+    progress('buildings', 0, 1)
+    await source.fetchBuildings(estimate, (csv, cell) => counts.addCsv(csv, cellBounds(cell)), {
+      signal,
+      onPiece: (done, total) => progress('buildings', done, total),
+    })
     check()
     progress('towns', 0, 1)
     tiles = classifyTiles(counts)
   } else if (sizing === 'land-use') {
     tiles = new Uint8Array(grid.width * grid.height)
     const out = tiles
-    progress('land-use', 0, estimate.landUsePieces.length)
-    await source.fetchLandUse(estimate.landUsePieces, (json) => landUseTiles(json, grid, out), {
+    progress('land-use', 0, 1)
+    await source.fetchLandUse(estimate, (json) => landUseTiles(json, grid, out), {
       signal,
       onPiece: (done, total) => progress('land-use', done, total),
     })

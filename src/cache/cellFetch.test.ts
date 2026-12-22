@@ -14,7 +14,8 @@ const jsonDownload: CellDownload = {
   kind: 'test.1',
   format: 'json',
   header: JSON_HEADER,
-  query: (b) => `way["landuse"="forest"](${b.south},${b.west},${b.north},${b.east});out body geom;`,
+  statements: (b) => `way["landuse"="forest"](${b.south},${b.west},${b.north},${b.east});`,
+  output: 'out body geom;',
   coarsest: 1,
 }
 
@@ -24,7 +25,8 @@ const csvDownload: CellDownload = {
   kind: 'testcsv.1',
   format: 'csv',
   header: csvHeader(['::lat', '::lon', 'building']),
-  query: (b) => `way["building"](${b.south},${b.west},${b.north},${b.east});out center;`,
+  statements: (b) => `way["building"](${b.south},${b.west},${b.north},${b.east});`,
+  output: 'out center;',
 }
 
 describe('cellBatches', () => {

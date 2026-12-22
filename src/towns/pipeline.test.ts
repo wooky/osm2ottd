@@ -3,7 +3,10 @@ import type { GenerateRequest } from '../generate/request'
 import { findTowns, generateTowns, type TownDeps, type TownProgress } from './pipeline'
 import type { OverpassLandUse } from './landuse'
 import type { OverpassPlaceElement } from './places'
-import type { CountedPiece, TownEstimate, TownSource } from './sources/overpass'
+import type { Cell } from '../cache/cells'
+import { createMemoryStore, type DownloadCache } from '../cache/store'
+import { fakeOverpass, type FakeBuilding } from '../test/fakeOverpass'
+import { createTownSource, type TownEstimate, type TownSource } from './sources/overpass'
 
 const request: GenerateRequest = {
   version: 1,
@@ -57,28 +60,29 @@ const landUse: OverpassLandUse = {
   ],
 }
 
-const piece: CountedPiece = {
-  south: 51.5,
-  west: 5,
-  north: 52.5,
-  east: 5.5,
-  buildings: 9000,
-  landUse: 1,
-}
+/** The 1° cells on either side of 52° N, which share the houses between them. */
+const cells: Cell[] = [
+  { level: 0, i: 51, j: 5 },
+  { level: 0, i: 52, j: 5 },
+]
 
 function source(opts: { places?: OverpassPlaceElement[]; estimate?: Partial<TownEstimate> } = {}) {
   const places = vi.fn<TownSource['places']>(async () => ({
     elements: opts.places ?? [utrecht, zeist],
   }))
-  const count = vi.fn<TownSource['count']>(async (_pieces, o) => {
+  const count = vi.fn<TownSource['count']>(async (_grid, o) => {
     o?.onPiece?.(1, 1)
     return {
-      buildingPieces: [piece],
-      landUsePieces: [piece],
+      buildingCells: cells,
+      landUseCells: cells,
+      buildingCounts: new Map(),
+      landUseCounts: new Map(),
       buildings: 9000,
       landUseAreas: 1,
       buildingMegabytes: 0.27,
       landUseMegabytes: 0.0016,
+      buildingCachedMegabytes: 0,
+      landUseCachedMegabytes: 0,
       ...opts.estimate,
     }
   })
@@ -86,21 +90,14 @@ function source(opts: { places?: OverpassPlaceElement[]; estimate?: Partial<Town
     attribution: 'Town data: test',
     places,
     count,
-    fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (pieces, onData, o) => {
-      for (const p of pieces) {
-        onData(csv, p)
-        o?.onPiece?.(1, pieces.length)
-      }
+    fetchBuildings: vi.fn<TownSource['fetchBuildings']>(async (estimate, onData, o) => {
+      for (const c of estimate.buildingCells) onData(csv, c)
+      o?.onPiece?.(1, 1)
     }),
-    fetchLandUse: vi.fn<TownSource['fetchLandUse']>(async (pieces, onData, o) => {
-      for (const p of pieces) {
-        onData(landUse, p)
-        o?.onPiece?.(1, pieces.length)
-      }
-    }),
-    survey: vi.fn<TownSource['survey']>(async (grid, villages, pieces, o) => {
-      const found = await places(grid, villages, o?.signal)
-      return { places: found, estimate: found.elements.length ? await count(pieces, o) : null }
+    fetchLandUse: vi.fn<TownSource['fetchLandUse']>(async (estimate, onData, o) => {
+      // Each cell's answer has the area that meets it: both have this one.
+      for (const c of estimate.landUseCells) onData(landUse, c)
+      o?.onPiece?.(1, 1)
     }),
   } satisfies TownSource
   return s
@@ -124,7 +121,7 @@ describe('generateTowns', () => {
     const s = source()
     const { deps: d, progress } = deps(s)
     const r = await generateTowns(request, d)
-    expect(s.places).toHaveBeenCalledWith(expect.anything(), false, undefined)
+    expect(s.places).toHaveBeenCalledWith(expect.anything(), undefined)
     expect(d.chooseLarge).not.toHaveBeenCalled()
     expect(s.fetchLandUse).not.toHaveBeenCalled()
     expect(r.sizing).toBe('buildings')
@@ -154,8 +151,14 @@ describe('generateTowns', () => {
       { ...request, features: { towns: { includeVillages: true, englishNames: true } } },
       deps(s).deps,
     )
-    expect(s.places).toHaveBeenCalledWith(expect.anything(), true, undefined)
     expect(r.towns.map((t) => t.name)).toEqual(['Utrecht City', 'Bunnik'])
+  })
+
+  it('drops villages when not asked for, counting nothing for villages alone', async () => {
+    const s = source({ places: [{ ...zeist, id: 3, tags: { place: 'village', name: 'Bunnik' } }] })
+    const r = await generateTowns(request, deps(s).deps)
+    expect(r.towns).toEqual([])
+    expect(s.count).not.toHaveBeenCalled()
   })
 
   it('finds nothing without places, and downloads no buildings', async () => {
@@ -221,5 +224,45 @@ describe('findTowns', () => {
     expect(r.towns).toHaveLength(2)
     expect(r.tiles).toBeUndefined()
     expect(r.owners).toBeUndefined()
+  })
+})
+
+describe('generateTowns with the download cache', () => {
+  /** Houses around Utrecht and Zeist. */
+  const houses: FakeBuilding[] = []
+  for (let i = 0; i < 60; i++) {
+    for (let j = 0; j < 60; j++) {
+      houses.push({ lat: 51.97 + i / 1000, lon: 5.47 + j / 1000, building: 'house' })
+      if (i < 20 && j < 20)
+        houses.push({ lat: 52.19 + i / 1000, lon: 5.79 + j / 1000, building: 'yes' })
+    }
+  }
+  const world = { places: [utrecht, zeist], buildings: houses }
+  const run = async (req: GenerateRequest, cache: DownloadCache) => {
+    const server = fakeOverpass(world)
+    const r = await generateTowns(req, deps(createTownSource({ deps: server.deps, cache })).deps)
+    return { json: r.json, queries: server.queries }
+  }
+  const moved = (west: number, south: number, size: number): GenerateRequest => ({
+    ...request,
+    bounds: { west, east: west + size, south, north: south + size },
+  })
+
+  it('writes the same file whatever the cache holds, and downloads nothing the second time', async () => {
+    const empty = await run(request, createMemoryStore())
+    expect(JSON.parse(empty.json).length).toBe(2)
+
+    const cache = createMemoryStore()
+    // Coarser cells from a larger box, finer ones from a smaller one, and a neighbour's.
+    for (const other of [moved(4, 50.5, 3), moved(5.45, 51.95, 0.1), moved(5.3, 51.7, 1)]) {
+      await run(other, cache)
+    }
+    const filled = await run(request, cache)
+    expect(filled.json).toBe(empty.json)
+    expect(filled.queries.length).toBeLessThan(empty.queries.length)
+
+    const again = await run(request, cache)
+    expect(again.queries).toEqual([])
+    expect(again.json).toBe(empty.json)
   })
 })

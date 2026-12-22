@@ -3,8 +3,12 @@ import type { TownEstimate } from '../towns/sources/overpass'
 import { largeWaterShare, needsQuestion, offersLighterTowns, scenarioEstimate } from './size'
 
 const towns = (buildingMegabytes: number): TownEstimate => ({
-  buildingPieces: [],
-  landUsePieces: [],
+  buildingCells: [],
+  landUseCells: [],
+  buildingCounts: new Map(),
+  landUseCounts: new Map(),
+  buildingCachedMegabytes: 0,
+  landUseCachedMegabytes: 0,
   buildings: 0,
   landUseAreas: 0,
   buildingMegabytes,

@@ -60,8 +60,15 @@ const elevation: ElevationSource = {
 
 const coastline: CoastlineSource = {
   attribution: '',
-  estimate: async () => ({ ways: 0, megabytes: 0, seconds: 0 }),
-  fetchPieces: async () => {},
+  estimate: async () => ({
+    ways: 0,
+    megabytes: 0,
+    seconds: 0,
+    cachedMegabytes: 0,
+    cells: [],
+    counts: new Map(),
+  }),
+  fetchCoastlines: async () => {},
   nearest: async () => [],
 }
 
@@ -73,34 +80,30 @@ const line = (lon0: number, lat0: number, lon1: number, lat1: number, n = 400) =
 
 const towns: TownSource = {
   attribution: 'Towns: made up',
-  places: async () => ({ elements: [] }),
-  count: async () => {
-    throw new Error('unused')
-  },
-  survey: async () => ({
-    places: {
-      elements: [{ type: 'node', id: 1, lat: 47, lon: 11, tags: { place: 'city', name: 'Town' } }],
-    },
-    estimate: {
-      buildingPieces: [
-        { south: 46.9, west: 10.9, north: 47.1, east: 11.1, buildings: 1, landUse: 1 },
-      ],
-      landUsePieces: [],
-      buildings: 200_000,
-      landUseAreas: 0,
-      buildingMegabytes: 6,
-      landUseMegabytes: 0,
-    },
+  places: async () => ({
+    elements: [{ type: 'node', id: 1, lat: 47, lon: 11, tags: { place: 'city', name: 'Town' } }],
+  }),
+  count: async () => ({
+    buildingCells: [{ level: 0, i: 46, j: 10 }],
+    landUseCells: [],
+    buildingCounts: new Map(),
+    landUseCounts: new Map(),
+    buildings: 200_000,
+    landUseAreas: 0,
+    buildingMegabytes: 6,
+    landUseMegabytes: 0,
+    buildingCachedMegabytes: 0,
+    landUseCachedMegabytes: 0,
   }),
   // A town of 200,000 buildings in a 0.2° square.
-  async fetchBuildings(pieces, onData) {
+  async fetchBuildings(estimate, onData) {
     const rows: string[] = []
     for (let k = 0; k < 200_000; k++) {
       rows.push(
         `${46.9 + ((k * 7919) % 1000) / 5000}\t${10.9 + ((k * 104729) % 1000) / 5000}\thouse\t\t`,
       )
     }
-    onData(rows.join('\n'), pieces[0])
+    onData(rows.join('\n'), estimate.buildingCells[0])
   },
   fetchLandUse: async () => {},
 }

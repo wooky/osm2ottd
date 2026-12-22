@@ -377,6 +377,11 @@ export function defaultDownloadCache(): DownloadCache | null {
   return shared
 }
 
+/** The cache a source uses: its own if given (null for none), else the default. */
+export function storeOf(cache: DownloadCache | null | undefined): DownloadCache | null {
+  return cache === undefined ? defaultDownloadCache() : cache
+}
+
 /** Replace the default cache (the sample scripts keep theirs on disk). */
 export function setDefaultDownloadCache(cache: DownloadCache | null): void {
   shared = cache

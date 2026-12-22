@@ -200,6 +200,43 @@ src/
 
 **Done when** the tests pass. The town JSON's expected outputs are updated where clipping changed them.
 
+**Status (December 2026):** done.
+
+- **`cache/`:**
+  - `CellDownload` now has `statements(cell)` and `output` instead of `query`, so a count reuses the statements.
+  - `boxCells(download, area)`.
+  - `storeOf(cache)`: a source's own cache, or the default.
+  - `COUNTS_PER_REQUEST` 80, two for each of the old 40 pieces.
+  - `cache/survey.ts`: `surveyCells(items, { store, request, onProgress })`.
+    - For each download it covers the run's cells from the cache. It then counts the rest: cached counts first, the others in shared requests (`countQuery`), each stored under `count:<kind>:<cell>`.
+    - It replaces a cell over `maxCount` by its children, down to `FINEST_LEVEL`, and drops empty cells.
+    - It gives each download's cells to fetch (the cached entries' cells and the counted cells), their counts and the cached bytes.
+- **`towns/sources/overpass.ts`:**
+  - `PLACES` (villages always), `BUILDINGS` (CSV with `::count`) and `LAND_USE` (`places.1`, `buildings.1`, `landUse.1`), and `townArea`.
+  - `TownSource.places(grid)` keeps a place once, whatever cells it came in.
+  - `count(grid)` surveys buildings (with `MAX_CELL_BUILDINGS`, 1M) and land use together.
+  - `fetchBuildings(estimate, …)` and `fetchLandUse(estimate, …)` hand on each cell with its `Cell`, batched by the counts' estimated bytes.
+  - `TownEstimate` has `buildingCells`, `landUseCells`, their counts, and `buildingCachedMegabytes`/`landUseCachedMegabytes`, ready for Phase 7. Its sizes count only what is to download.
+  - Gone: `townPieces`, `quarters`, `MIN_PIECE_DEGREES`, `INCOMPLETE_SHARE`, `SURVEY_MAX_PIECES`, the piece queries and `survey`. `COUNT_BATCH` stays for the scenario's count until Phase 5.
+- **`towns/pipeline.ts`:** asks for places, drops villages unless wanted, and only then counts. So a box with only villages counts nothing.
+  - Places and counts are now two requests even for a small box, where they used to be one. A second run makes neither.
+- **`towns/buildings.ts`:** `addCsv` takes a cell's bounds, half-open at the north and east as cells are (it was open at the south). A building exactly on a border now counts in the northern cell.
+- **Coastlines (`heightmap/sources/overpass.ts`):**
+  - `COASTLINES` (`coastlines.1`, `out skel geom`, 1° coarsest) and `coastlineArea(grid)`, the padded box.
+  - `CoastlineSource.estimate(grid)` surveys the cells. `CoastlineEstimate` adds `cachedMegabytes`, `cells` and `counts`.
+  - `fetchCoastlines(grid, estimate, onWay)` hands each way on once, and only if it meets the padded box.
+  - Gone: `coastlinePieces`, `coastlineQuery`, `countQuery` and `MAX_PIECE_DEGREES`. `nearestQuery` stays text-keyed. `splitBounds` stays for the scenario until Phase 5.
+- **`src/test/fakeOverpass.ts`:** a fake server that answers cell data, CSV and count requests from a made-up world, and records the boxes asked for.
+- **Tests:**
+  - `survey.test.ts`: shared requests; empty cells; cached counts; the cache's size; the request limit and progress; unreadable counts.
+  - The town source: places once, villages included; the antimeridian; one count request for 32 counts; dense cells split, down to the finest level; every building once; the cache reused, the same box downloading nothing, a nudged one only its new column of four cells; a cut answer retried from the next server; land use; error remarks, busy, retries and abort.
+  - Coastlines: the padded area; the cell query; the estimate; each way once, clipped; nothing downloaded the second time.
+  - The town and heightmap pipelines write the same file from an empty cache and from caches filled by a larger, a smaller and a neighbouring box, with fewer requests. A second run makes none.
+- **Behaviour to know:**
+  - A box's edges come from Mercator and can land a hair past a cell edge (4.99999999999997° for 5°), which adds a row or column of cells. It's harmless, and the clipping keeps the outputs the same.
+  - The sample scripts' disk cache holds the old piece answers under their query text. The town data is downloaded again once, under cell keys, on the next `npm run samples` or `npm run scenarios`.
+  - The progress still says "pieces", now counting requests, until Phase 7.
+
 ### 5. Scenario downloads on cells
 
 - **Road layers:** four `CellDownload`s, one per class group. Main roads take the first layer, and the second with secondary roads. Streets take the layers `streetClasses` gives, less those the main roads have, on cells of at most 1/16° that touch a town's street box (`streetBoxes`). `streetsQuery` and `STREET_BOX_BATCH` go.
