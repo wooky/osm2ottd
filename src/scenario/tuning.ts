@@ -76,6 +76,12 @@ export const SITE_JOIN_METRES = 1000
  */
 export const SITE_SEARCH_TILES = 8
 /**
+ * The smallest forest that becomes a forest industry, in hectares of its tiles, after joining the
+ * forest areas that touch: 100 ha gives 13 to 29 forests in each 40 km sample region where forests
+ * are common, against 34,401 forest areas around Utrecht (docs/industries/plan.md, Phase 8).
+ */
+export const FOREST_SITE_MIN_HECTARES = 100
+/**
  * Farms and plantations (docs/industries/spec.md, "Farms"): candidate spots on a square grid this
  * many tiles apart, the distance at which neighbouring farms' fields don't overlap.
  */

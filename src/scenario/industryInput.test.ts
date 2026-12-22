@@ -12,7 +12,7 @@ import {
 } from './industryInput'
 import { industryType } from './industryTypes'
 import { tileMetres } from './towns'
-import { SITE_JOIN_METRES } from './tuning'
+import { FOREST_SITE_MIN_HECTARES, SITE_JOIN_METRES } from './tuning'
 
 const SIZE = 256
 const grid = mapGrid({
@@ -69,6 +69,8 @@ describe('siteKind', () => {
       [{ industrial: 'factory' }, 'factory'],
       [{ landuse: 'forest' }, 'forest'],
       [{ landuse: 'farmyard' }, 'farmland'],
+      [{ landuse: 'meadow' }, 'farmland'],
+      [{ landuse: 'meadow', meadow: 'pasture' }, 'farmland'],
       [{ landuse: 'orchard' }, 'orchard'],
       [{ landuse: 'plantation', crop: 'tea' }, 'orchard'],
       [{ landuse: 'plantation', crop: 'rubber' }, 'rubber'],
@@ -91,6 +93,7 @@ describe('siteKind', () => {
     expect(siteKind({ landuse: 'quarry' })).toBeNull()
     expect(siteKind({ power: 'plant', 'plant:source': 'solar' })).toBeNull()
     expect(siteKind({ power: 'plant' })).toBeNull()
+    expect(siteKind({ landuse: 'meadow', meadow: 'wildflower' })).toBeNull()
     expect(siteKind(undefined)).toBeNull()
   })
 })
@@ -164,6 +167,24 @@ describe('IndustryCollector', () => {
     expect(sum(c.masks.orchard)).toBe(4)
     expect(sum(c.masks.rubber)).toBe(1)
     expect(c.masks.farmland[cellTile(grid, 10, 10)]).toBe(1)
+  })
+
+  it('joins touching forests into one, keeping only those of 100 ha or more', () => {
+    const hectares = tileMetres(grid) ** 2 / 1e4 // about 1.8 ha a tile
+    const side = Math.ceil(Math.sqrt(FOREST_SITE_MIN_HECTARES / hectares)) // tiles for 100 ha
+    const c = new IndustryCollector(grid)
+    const forest = { landuse: 'forest' }
+    c.addElements([
+      // Two halves of one large forest, side by side, and a small wood apart.
+      area(1, forest, [20, 20, 20 + side / 2 + 1, 20 + side]),
+      area(2, forest, [20 + side / 2 + 1, 20, 20 + side + 1, 20 + side]),
+      area(3, forest, [150, 150, 153, 153]),
+      node(4, forest, 200, 200),
+    ])
+    const sites = c.sites()
+    expect(sites.map((s) => [s.kind, s.id])).toEqual([['forest', 'way/1']])
+    expect(sites[0].tiles.length * hectares).toBeGreaterThanOrEqual(FOREST_SITE_MIN_HECTARES)
+    expect(sites[0].tiles.length).toBe((side + 1) * side)
   })
 
   it('places a site smaller than a tile on the tile of its middle', () => {

@@ -21,6 +21,8 @@ export interface PlaceFarmsOptions {
   towns: readonly number[]
   /** The request's hash, which offsets the grid of farm spots. */
   seed: number
+  /** Counts for the samples' report, as for `placeSites`. */
+  stats?: { levelRefused: number }
 }
 
 /** The grid's offset from the map's corner, from the request's hash. */
@@ -40,7 +42,7 @@ export function placeFarms(
   map: ScenarioMap,
   masks: Readonly<Record<SpreadKind, Uint8Array>>,
   industries: Industry[],
-  { climate, snowLine, towns, seed }: PlaceFarmsOptions,
+  { climate, snowLine, towns, seed, stats }: PlaceFarmsOptions,
 ): number {
   if (!towns.length) return 0
   const centres = new Set(towns)
@@ -68,6 +70,7 @@ export function placeFarms(
           snowLine,
           towns,
           centres,
+          stats,
           tileOk: (i) => mask[i] === 1,
         })
       }

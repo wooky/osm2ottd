@@ -22,10 +22,12 @@ export const BYTES_PER_FOREST = 1700
 /** A desert, mangrove or swamp area with its geometry: not measured, taken as a forest's. */
 export const BYTES_PER_ZONE_AREA = BYTES_PER_FOREST
 /**
- * An industries element: mostly farmland areas with their geometry, besides works, mines and
- * points. A first guess, near a forest's, to measure on the samples (industries plan, Phase 8).
+ * An industries element: mostly farmland and meadow areas with their geometry, besides works,
+ * mines and points. Measured on the samples (industries plan, Phase 8): 670 to 980 bytes around
+ * Hong Kong and Las Vegas, 1,700 around Utrecht, 2,800 around Innsbruck and 23,000 around Cluj,
+ * whose farmland is a few huge areas; 2,000 keeps the common case a little over.
  */
-export const BYTES_PER_INDUSTRY_ELEMENT = 1500
+export const BYTES_PER_INDUSTRY_ELEMENT = 2000
 
 /**
  * The share of water areas at least a tile across, whose geometry is downloaded: 18% on 156 m

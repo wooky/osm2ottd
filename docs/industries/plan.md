@@ -165,6 +165,32 @@ src/
 
 **Done when** the report is in this plan and the open questions are answered.
 
+**Status (December 2026):** done.
+
+- `npm run scenarios` builds the industries in every climate as the pipeline does (sites, farms, houses, town industries, forests, fields), collecting each climate's sites in turn to keep the 2048 maps within memory. The previews show site industries magenta, farms orange with their fields light orange, and town industries cyan. The report adds, per climate: industries by type, sites by kind and the sites left out by reason, farms on how much farmland with their field tiles, town industries, corners levelled and positions refused by levelling, and the industries download (elements, MB served against the size check's guess). `placeSites` and `placeFarms` take an optional `stats` to count the refused positions.
+- Changes from the first run (Utrecht, 256 tiles), where 34,401 forest areas (34,008 under 4 tiles) made 34,058 sites with no room and 2.4 million refused positions, and farmland (`landuse=farmland` only) covered 6.8% of the polders and gave no farm:
+  - **Forests:** `IndustryCollector` joins forest areas whose tiles touch (OSM splits one forest into many ways) and keeps the joined forests of `FOREST_SITE_MIN_HECTARES` (100 ha) or more; forest points are ignored.
+  - **Meadow is farmland:** `landuse=meadow` (not `meadow=wildflower`) counts as farmland and is downloaded with it. Around Utrecht 16,735 of 17,090 meadows have no `meadow` tag and are the polders' pasture; farmland went from 6.8% to 30.5% of the map.
+  - **The size check:** `BYTES_PER_INDUSTRY_ELEMENT` 2,000 (was a guess of 1,500).
+- **The report** (40 km boxes, 30 km for Cluj and Hong Kong; temperate unless said; 256 / 1024 / 2048 tiles):
+
+| Region | Industries | Farms | Forests | Sites left out (no room) | Notes |
+|---|---|---|---|---|---|
+| Utrecht | 75 / 384 / 1,279 | 11 / 303 / 1,192 | 9 / 14 / 19 | 23 / 7 / 6 | 24–36 factories of 42 works, 4 power stations, a steel mill, 26 banks; sub-arctic: no farms (the flat land is all within 2 of the 40% snow line), 8–10 food plants |
+| Cluj | 68 / 523 / 1,848 | 39 / 469 / 1,781 | 18 / 26 / 27 | 52 / 27 / 15 | farmland 65% of the map; 10–39 factories of 54 works, many close together |
+| Innsbruck | 54 / 272 / 804 | 5 / 187 / 698 | 3 / 17 / 29 | 38 / 12 / 2 | 15–25 sawmills; sub-tropical: 14–19 lumber mills where the forests make rainforest |
+| Hong Kong | 25 / 44 / 60 | 0 / 2 / 17 | 0 / 1 / 1 | 26 / 13 / 11 | 2 power stations, a refinery; 5 offshore platforms, none with room for an oil rig |
+| Las Vegas | 27 / 27 / 33 | 0 / 1 / 8 | 0 | 1 / 0 / 0 | 5 power stations; sub-tropical: a copper ore mine, 2–6 water towers, 1–2 water supplies |
+
+  Toyland gets one toy shop per town and nothing else. Levelling: 29 to 20,370 corners levelled per map; hundreds of thousands of positions refused by levelling at 2048 in Cluj and Innsbruck, but few sites end with no room, so the search finds level enough land nearby. The industries download: 0.1 MB (Las Vegas) to 36.5 MB (Utrecht, 21,230 elements), 670 to 23,000 bytes an element. The whole run (5 regions, 3 sizes, 4 climates) takes 7 minutes from the cache, the industries at most 14 s of a 2048 map.
+
+- **The open questions, answered:**
+  - **The tags** catch the regions' power stations, refineries, works and sawmills; no sample has a real coal or ore mine (Las Vegas's copper mine is the only mine). `man_made=works` is common (33 to 54 per region) and most become factories where the climate has them; works that sit together share the room, so at 256 tiles only some fit. Meadow joins farmland (above). Offshore platforms in harbours (Hong Kong) find no open sea for an oil rig.
+  - **The site join distance** (1 km) is kept: point sites are few in the samples (wells, shafts), and joined fields stay single sites.
+  - **The farm spacing** (32 tiles) is kept: it gives each map the same density of farms per tile area at every size, as OpenTTD's industry density does, from about 11 farms on a 256-tile map of farmland country to 1,000–1,800 on a 2048 one (about 28 per 256 × 256 tiles, under OpenTTD's "normal" 55 industries of all types).
+  - **Forests:** joined forests of at least 100 ha (above): 9 to 29 forest industries per region.
+  - **Levelling in hills:** kept at the full platform: in Innsbruck and Cluj levelling refuses many positions, but at 1024 and 2048 tiles only 2 to 27 sites end with no room.
+
 ## Deferred
 
 - **Checks in OpenTTD,** as for the scenario: `4-industries.scn` from `npm run testmaps` (Phase 2) and a scenario with industries in each climate loads in OpenTTD 16 in the Scenario Editor and with Play Scenario; the tiles finish building within the first seconds, power stations smoke and oil rigs get their station; industries produce, accept and grow; farms keep and plant fields; the Scenario Editor can remove and fund industries next to them.
@@ -172,5 +198,5 @@ src/
 
 ## Open questions that affect this plan
 
-- **The tags, join distance, farm spacing, forest sites and levelling** (spec): settled in Phase 8 on the samples; changing them touches `industryInput.ts`, `farms.ts`, `tuning.ts` and the query only.
-- **The industries download's size per element:** a guess until Phase 8 measures it.
+- **The tags, join distance, farm spacing, forest sites and levelling** (spec): settled in Phase 8 on the samples (see its status); changing them touches `industryInput.ts`, `farms.ts`, `tuning.ts` and the query only.
+- **The industries download's size per element:** measured in Phase 8 (670 to 23,000 bytes by region); 2,000 bytes in the size check.

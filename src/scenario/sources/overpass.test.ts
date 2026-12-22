@@ -203,7 +203,7 @@ describe('industries', () => {
     )
     expect(temperate).toContain('nwr["man_made"="offshore_platform"]')
     expect(temperate).toContain('nwr["man_made"="works"](52,5,52.3,5.5);')
-    expect(temperate).toContain('wr["landuse"~"^(farmland|farmyard)$"]')
+    expect(temperate).toContain('wr["landuse"~"^(farmland|farmyard|meadow)$"]')
     expect(temperate).not.toContain('orchard')
     expect(temperate).not.toContain('water_works')
     expect(temperate).not.toContain('forest')

@@ -208,7 +208,7 @@ export function industryStatements(climate: Climate): string {
   else if (products.length)
     out.push(`nwr["man_made"="works"]["product"~"${products.join('|')}"]{bbox};`)
   if (want('sawmill')) out.push('nwr["craft"="sawmill"]{bbox};')
-  if (want('farmland')) out.push('wr["landuse"~"^(farmland|farmyard)$"]{bbox};')
+  if (want('farmland')) out.push('wr["landuse"~"^(farmland|farmyard|meadow)$"]{bbox};')
   if (want('orchard') || want('rubber')) out.push('wr["landuse"~"^(orchard|plantation)$"]{bbox};')
   if (want('water_works')) out.push('nwr["man_made"="water_works"]{bbox};')
   return out.join('')

@@ -54,8 +54,8 @@ A site's tags give its **kind**; the climate decides which industry, if any, tha
 | Food plant | `industrial=food_industry`, `slaughterhouse`, `dairy` or `brewery`; `man_made=works` with `product` food, dairy, meat or beer | – | food processing plant | food processing plant | – |
 | Sawmill | `industrial=sawmill`, `craft=sawmill` | sawmill | – | lumber mill (in the rainforest) | – |
 | Factory | `man_made=works` or `industrial=factory` not matching a row above | factory | – | factory | – |
-| Forest | `landuse=forest` | forest | forest (2 above the snow line) | – | – |
-| Farmland | `landuse=farmland`, `landuse=farmyard` | farms | farms (below the snow line) | farms (outside the desert) | – |
+| Forest | `landuse=forest` areas, joined where they touch, of 100 ha or more | forest | forest (2 above the snow line) | – | – |
+| Farmland | `landuse=farmland`, `landuse=farmyard`, `landuse=meadow` (not `meadow=wildflower`) | farms | farms (below the snow line) | farms (outside the desert) | – |
 | Orchard | `landuse=orchard`; `landuse=plantation` without `crop=rubber` | – | – | fruit plantations | – |
 | Rubber | `landuse=plantation` with `crop=rubber` | – | – | rubber plantations | – |
 | Water works | `man_made=water_works` | – | – | water supply (in the desert) | – |
@@ -177,7 +177,10 @@ The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gain
 
 ## Open questions
 
-- **The tags,** measured on the sample regions: how many sites each kind has, how many are dropped, and whether the kinds catch the region's main industries.
-- **The site join distance** (1 km) and the **farm spacing** (32 tiles), on the samples: whether farms look evenly spread at every map size (32 tiles is 5 km on a 256-tile map of 40 km, 640 m on a 2048-tile one, where farmland can give thousands of farms).
-- **Forests:** a large forest area is one site, so one forest industry; whether small forest areas need a minimum size.
-- **Levelling in hills:** how often levelling refuses every position in hilly regions (Innsbruck, Cluj), and whether industries should then stand on a smaller platform.
+Settled on the samples (`docs/industries/plan.md`, Phase 8):
+
+- **The tags** catch the samples' power stations, refineries, works and sawmills. `landuse=meadow` (not `meadow=wildflower`) counts as farmland, since most pasture is tagged so.
+- **The site join distance** stays at 1 km.
+- **The farm spacing** stays at 32 tiles, the same density of farms per tile area at every map size.
+- **Forests:** forest areas that touch are joined, and only forests of 100 ha or more become forest industries.
+- **Levelling in hills** keeps the full platform: few sites end with no room in Innsbruck and Cluj.

@@ -74,6 +74,12 @@ const overpassDiskCache: OverpassCache = {
 }
 setDefaultOverpassCache(overpassDiskCache)
 
+/** The size of an Overpass answer as served, from the cache; 0 if it isn't cached. */
+export async function cachedOverpassBytes(query: string): Promise<number> {
+  const text = await overpassDiskCache.get(query)
+  return text === undefined ? 0 : new TextEncoder().encode(text).length
+}
+
 /**
  * Fetch that answers from the cache, or fetches and stores successful answers. Overpass requests
  * pass straight through: they are cached by `overpassDiskCache`.

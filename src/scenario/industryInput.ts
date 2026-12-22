@@ -11,9 +11,10 @@ import { latToY, lngToX } from '../geo/mercator'
 import { areaLines, fillArea, type OverpassAreaElement, type Line } from '../geo/raster'
 import type { MapGrid } from '../heightmap/tiles'
 import type { Climate } from '../state/climate'
-import { cellTile, innerCell } from './cells'
+import { cellTile, innerCell, tileCell } from './cells'
 import { tileMetres } from './towns'
-import { SITE_JOIN_METRES } from './tuning'
+import { orientedSize } from '../geo/orientation'
+import { FOREST_SITE_MIN_HECTARES, SITE_JOIN_METRES } from './tuning'
 
 /** The kinds of site, in the spec's table order: a site matching several takes the first. */
 export const SITE_KINDS = [
@@ -135,7 +136,13 @@ export function siteKind(tags: Record<string, string> | undefined): SiteKind | n
   if (tags.industrial === 'sawmill' || tags.craft === 'sawmill') return 'sawmill'
   if (works || tags.industrial === 'factory') return 'factory'
   if (tags.landuse === 'forest') return 'forest'
-  if (tags.landuse === 'farmland' || tags.landuse === 'farmyard') return 'farmland'
+  if (
+    tags.landuse === 'farmland' ||
+    tags.landuse === 'farmyard' ||
+    (tags.landuse === 'meadow' && tags.meadow !== 'wildflower')
+  ) {
+    return 'farmland'
+  }
   if (tags.landuse === 'plantation' && tags.crop === 'rubber') return 'rubber'
   if (tags.landuse === 'orchard' || tags.landuse === 'plantation') return 'orchard'
   if (tags.man_made === 'water_works') return 'water_works'
@@ -211,6 +218,8 @@ export class IndustryCollector {
       if (!kind || this.seen.has(key)) continue
       this.seen.add(key)
       if (e.type === 'node') {
+        // A forest is its area: a point can't say how large it is.
+        if (kind === 'forest') continue
         if (e.lat === undefined || e.lon === undefined) continue
         const point = gridPoint(this.grid, e.lat, e.lon)
         if (point) this.points.push({ kind, id: key, ...point })
@@ -275,13 +284,78 @@ export class IndustryCollector {
   }
 
   /**
+   * Forest areas joined where their tiles touch (OSM often splits one forest into many ways), each
+   * joined forest one site at the middle of its tiles with its first area's id, kept only from
+   * `FOREST_SITE_MIN_HECTARES`; other areas as they are, in the same order.
+   */
+  private joinForests(areas: Site[]): Site[] {
+    const { grid } = this
+    const forests = areas.filter((s) => s.kind === 'forest')
+    if (!forests.length) return areas
+    const { sizeX } = orientedSize(grid.width, grid.height, grid.orientation)
+    const parent = forests.map((_, k) => k)
+    const find = (k: number): number => {
+      while (parent[k] !== k) k = parent[k] = parent[parent[k]]
+      return k
+    }
+    const join = (a: number, b: number) => {
+      const [ra, rb] = [find(a), find(b)]
+      if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb)
+    }
+    const owner = new Map<number, number>()
+    forests.forEach((f, k) => {
+      for (const t of f.tiles) {
+        const o = owner.get(t)
+        if (o === undefined) owner.set(t, k)
+        else join(k, o)
+      }
+    })
+    for (const [t, k] of owner) {
+      const east = t % sizeX === sizeX - 1 ? undefined : owner.get(t + 1)
+      const south = owner.get(t + sizeX)
+      if (east !== undefined) join(k, east)
+      if (south !== undefined) join(k, south)
+    }
+    const groups = new Map<number, number[]>()
+    for (const [t, k] of owner) {
+      const root = find(k)
+      const tiles = groups.get(root)
+      if (tiles) tiles.push(t)
+      else groups.set(root, [t])
+    }
+    const hectares = tileMetres(grid) ** 2 / 1e4
+    const joined = new Map<Site, Site>()
+    for (const [root, tiles] of groups) {
+      if (tiles.length * hectares < FOREST_SITE_MIN_HECTARES) continue
+      tiles.sort((a, b) => a - b)
+      let col = 0
+      let row = 0
+      for (const t of tiles) {
+        const c = tileCell(grid, t)
+        col += c.col
+        row += c.row
+      }
+      const first = forests[root]
+      joined.set(first, {
+        ...first,
+        centre: cellTile(grid, Math.round(col / tiles.length), Math.round(row / tiles.length)),
+        tiles,
+        points: forests.filter((_, k) => find(k) === root).reduce((a, f) => a + f.points, 0),
+      })
+    }
+    return areas.flatMap((s) => (s.kind !== 'forest' ? [s] : joined.has(s) ? [joined.get(s)!] : []))
+  }
+
+  /**
    * The sites: every area, then the points that aren't inside an area of their kind, joined into
    * groups of points within `SITE_JOIN_METRES` of each other (single linkage), each group one site
    * at its middle. Areas come in OSM id order, then the groups by their first point.
    */
   sites(): Site[] {
     const { grid } = this
-    const areas = [...this.areas].sort((a, b) => compareOsmIds(a.id, b.id)).map((s) => ({ ...s }))
+    const areas = this.joinForests(
+      [...this.areas].sort((a, b) => compareOsmIds(a.id, b.id)).map((s) => ({ ...s })),
+    )
     // Points inside an area of their kind join it.
     const byTile = new Map<string, Site>()
     for (const s of areas) for (const t of s.tiles) byTile.set(`${s.kind}:${t}`, s)

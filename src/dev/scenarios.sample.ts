@@ -8,9 +8,9 @@
  * does (counter clockwise, as OpenTTD imports it), builds what the scenario has built so far and
  * writes `.samples/scenarios/<region>/<size>.scn` with a report. So far that is the terrain
  * (heights, sea and shore), lakes and rivers, towns with their streets and houses, main roads,
- * forests, and the void edges, once for each climate (`<size>-<climate>.scn`, nothing added
- * for temperate), with each climate's snow, desert, rainforest, houses and trees. Downloads are
- * cached in `.samples/cache/`.
+ * forests, industries (docs/industries/plan.md, Phase 8) and the void edges, once for each climate
+ * (`<size>-<climate>.scn`, nothing added for temperate), with each climate's snow, desert,
+ * rainforest, houses, trees and industries. Downloads are cached in `.samples/cache/`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -54,7 +54,28 @@ import { CLIMATE_LABELS, CLIMATES, isClimate, type Climate } from '../state/clim
 import { zlibSync } from 'fflate'
 import { unproject } from '../geo/mercator'
 import type { MapSize } from '../state/mapSize'
-import { cachedDeps, decodePng, REGIONS, regionBounds, ROOT, SIZES } from './sampleData'
+import {
+  cachedDeps,
+  cachedOverpassBytes,
+  decodePng,
+  REGIONS,
+  regionBounds,
+  ROOT,
+  SIZES,
+} from './sampleData'
+import { placeFarms, plantFields } from '../scenario/farms'
+import { placeSites, type Industry } from '../scenario/industries'
+import {
+  climateSiteKinds,
+  IndustryCollector,
+  SITE_INDUSTRIES,
+  type SiteKind,
+} from '../scenario/industryInput'
+import { INDUSTRY_TYPES } from '../scenario/industryTypes'
+import { industriesQuery } from '../scenario/sources/overpass'
+import { BYTES_PER_INDUSTRY_ELEMENT } from '../scenario/size'
+import { placeTownIndustries } from '../scenario/townIndustries'
+import { droppedLine, industriesLine } from '../generate/industrySummary'
 
 const OUT = `${ROOT}scenarios/`
 
@@ -73,12 +94,20 @@ async function retry<T>(what: string, run: () => Promise<T>): Promise<T> {
     }
   }
 }
+/** What an industry is, for the preview's colours. */
+const enum IndustryKind {
+  site = 1,
+  farm = 2,
+  town = 3,
+}
+
 /**
  * A picture of the map, north up as on the world map (pixel (c, r) is tile (W − 1 − c, r)): water
  * blue, roads red, houses black, forest green (darker in the rainforest), snow white, desert
- * yellow, other land grey by height.
+ * yellow, site industries magenta, farms orange with their fields light orange, town industries
+ * cyan, other land grey by height.
  */
-function preview(map: ScenarioMap): Uint8Array {
+function preview(map: ScenarioMap, industryKinds: readonly IndustryKind[] = []): Uint8Array {
   const top = Math.max(1, map.maxHeight())
   const rgb = new Uint8Array(map.size * 3)
   for (let r = 0; r < map.sizeY; r++) {
@@ -87,24 +116,33 @@ function preview(map: ScenarioMap): Uint8Array {
       const cls = map.tileClass(i)
       const grey = 90 + Math.round((map.height[i] / top) * 110)
       const treeGround = (map.m2[i] >> 6) & 7
-      const colour =
-        cls === TileClass.water
-          ? [40, 60, 110]
-          : cls === TileClass.road || cls === TileClass.tunnelBridge
-            ? [200, 40, 40]
-            : cls === TileClass.house
-              ? [0, 0, 0]
-              : cls === TileClass.trees
-                ? treeGround === 2 || treeGround === 4
-                  ? [170, 200, 170]
-                  : tropicZone(map, i) === TropicZone.rainforest
-                    ? [20, 70, 30]
-                    : [50, 110, 50]
-                : cls === TileClass.clear && map.m3[i] & 0x10
-                  ? [245, 245, 255]
-                  : cls === TileClass.clear && ((map.m5[i] >> 2) & 7) === 5
-                    ? [230, 200, 110]
-                    : [grey, grey, grey]
+      const industry = cls === TileClass.industry ? industryKinds[map.m2[i]] : 0
+      const field = cls === TileClass.clear && ((map.m5[i] >> 2) & 7) === 3
+      const colour = industry
+        ? industry === IndustryKind.site
+          ? [200, 40, 200]
+          : industry === IndustryKind.farm
+            ? [230, 130, 20]
+            : [30, 200, 220]
+        : field
+          ? [240, 200, 140]
+          : cls === TileClass.water
+            ? [40, 60, 110]
+            : cls === TileClass.road || cls === TileClass.tunnelBridge
+              ? [200, 40, 40]
+              : cls === TileClass.house
+                ? [0, 0, 0]
+                : cls === TileClass.trees
+                  ? treeGround === 2 || treeGround === 4
+                    ? [170, 200, 170]
+                    : tropicZone(map, i) === TropicZone.rainforest
+                      ? [20, 70, 30]
+                      : [50, 110, 50]
+                  : cls === TileClass.clear && map.m3[i] & 0x10
+                    ? [245, 245, 255]
+                    : cls === TileClass.clear && ((map.m5[i] >> 2) & 7) === 5
+                      ? [230, 200, 110]
+                      : [grey, grey, grey]
       rgb.set(colour, (r * map.sizeX + c) * 3)
     }
   }
@@ -317,6 +355,37 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       }
       const forestTime = performance.now() - tf
 
+      // Industrial sites per climate (toyland has none), with the forests where the climate has
+      // forest industries; their count and the size check's guess against the bytes served.
+      // Collected inside the climate loop, one climate at a time, to keep memory down.
+      let industryTime = 0
+      const collectIndustries = async (climate: Climate) => {
+        if (!climateSiteKinds(climate).length) return { collector: undefined, download: '' }
+        const ti = performance.now()
+        const collector = new IndustryCollector(grid)
+        const source = createScenarioSource({ deps: cachedDeps })
+        const pieces = scenarioPieces(grid)
+        await retry('industries', () =>
+          source.fetchIndustries(pieces, climate, (e) => collector.addElements(e)),
+        )
+        if (SITE_INDUSTRIES.forest[climate]) {
+          await retry('forests', () => source.fetchForests(pieces, (a) => collector.addElements(a)))
+        }
+        const counted = await retry('industry count', () =>
+          source.count(pieces, { industries: { climate } }),
+        )
+        let served = 0
+        for (const p of pieces) served += await cachedOverpassBytes(industriesQuery(p, climate)!)
+        industryTime += performance.now() - ti
+        return {
+          collector,
+          download:
+            `${counted.industries} elements, ${(served / 1e6).toFixed(1)} MB served, ` +
+            `${((counted.industries * BYTES_PER_INDUSTRY_ELEMENT) / 1e6).toFixed(1)} MB guessed ` +
+            `(${counted.industries ? Math.round(served / counted.industries) : 0} bytes each)`,
+        }
+      }
+
       let townTiles = 0
       let townRoads = 0
       for (let i = 0; i < map.size; i++) {
@@ -359,12 +428,52 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         const tc = performance.now()
         const m = cloneMap(base)
         const snow = climate === 'arctic' ? snowLine(m, SNOW_COVERAGE) : null
+        const zoneStats = climate === 'tropic' ? writeZones(m, zones.mask) : null
+        // Industries as the pipeline builds them: sites, farms, houses, town industries, forests
+        // and fields.
+        const industries: Industry[] = []
+        const kinds: IndustryKind[] = []
+        const mark = (kind: IndustryKind) => {
+          while (kinds.length < industries.length) kinds.push(kind)
+        }
+        const level = { levelRefused: 0 }
+        const { collector, download } = await collectIndustries(climate)
+        const sites = collector?.sites() ?? []
+        const dropped = collector
+          ? placeSites(m, sites, industries, {
+              climate,
+              snowLine: snow,
+              towns: area.centres,
+              stats: level,
+            })
+          : { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
+        mark(IndustryKind.site)
+        if (collector) {
+          placeFarms(m, collector.masks, industries, {
+            climate,
+            snowLine: snow,
+            towns: area.centres,
+            seed: 1,
+            stats: level,
+          })
+        }
+        mark(IndustryKind.farm)
+        let levelled = 0
+        for (let i = 0; i < m.size; i++) if (m.height[i] !== base.height[i]) levelled++
         const houses = buildHouses(m, area, 1950, (maxZ) =>
           houseSetAt(climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
         )
+        const townIndustries = placeTownIndustries(m, industries, houses, {
+          climate,
+          snowLine: snow,
+          towns: area.centres,
+        })
+        mark(IndustryKind.town)
         const towns = townInputs(found.towns, area, houses)
-        const zoneStats = climate === 'tropic' ? writeZones(m, zones.mask) : null
         const planted = plantForests(m, forests.mask, climate)
+        const fieldTiles = collector
+          ? plantFields(m, industries, collector.masks.farmland, climate, snow)
+          : 0
         setVoidEdges(m)
         const snowy = snow === null ? null : writeSnow(m, snow)
         const desert = climate === 'tropic' ? writeDesert(m) : null
@@ -381,6 +490,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
               climate,
               snowLine: snow ?? undefined,
               towns,
+              industries,
               seed: 1,
             }),
           ),
@@ -388,7 +498,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         readSavegame(file)
         const suffix = climate === 'temperate' ? '' : `-${climate}`
         writeFileSync(`${out}${size}${suffix}.scn`, file)
-        writeFileSync(`${out}${size}${suffix}-preview.png`, preview(m))
+        writeFileSync(`${out}${size}${suffix}-preview.png`, preview(m, kinds))
 
         let houseTiles = 0
         for (let i = 0; i < m.size; i++) if (m.tileClass(i) === TileClass.house) houseTiles++
@@ -450,6 +560,38 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
               `town centres in the desert: ${dry}`,
           )
         }
+        {
+          const byKind = new Map<SiteKind, number>()
+          for (const site of sites) byKind.set(site.kind, (byKind.get(site.kind) ?? 0) + 1)
+          const counts: Record<string, number> = {}
+          for (const ind of industries) {
+            const { name } = INDUSTRY_TYPES[ind.type]
+            counts[name] = (counts[name] ?? 0) + 1
+          }
+          const masks = collector?.masks
+          const maskTiles = (k: 'farmland' | 'orchard' | 'rubber') =>
+            masks ? masks[k].reduce((a, b) => a + b, 0) : 0
+          const farms = kinds.filter((k) => k === IndustryKind.farm).length
+          lines.push(
+            `    - industries: ${industriesLine(counts)} (${Object.entries(counts)
+              .sort(([, a], [, b]) => b - a)
+              .map(([k, v]) => `${k} ${v}`)
+              .join(', ')})`,
+            `    - sites: ${sites.length} (${[...byKind]
+              .sort(([, a], [, b]) => b - a)
+              .map(([k, v]) => `${k} ${v}`)
+              .join(', ')}); ${droppedLine(dropped) ?? 'none left out'}` +
+              `${dropped.noTown ? `, ${dropped.noTown} with no town` : ''}`,
+            `    - farms ${farms} on ${maskTiles('farmland')} farmland tiles ` +
+              `(${pct(maskTiles('farmland'), inner)}; orchard ${maskTiles('orchard')}, rubber ${maskTiles('rubber')}), ` +
+              `${fieldTiles} field tiles; ${townIndustries} town industries for ${found.towns.length} towns; ` +
+              `${levelled} corners levelled, ${level.levelRefused} positions refused by levelling`,
+          )
+          if (download) lines.push(`    - industries download: ${download}`)
+        }
+        lines.push(
+          `    - industries download and sites: ${(industryTime / 1000).toFixed(1)} s so far`,
+        )
         report.push(...lines)
         console.log(`${region.id} ${size} ${climate} done`)
       }

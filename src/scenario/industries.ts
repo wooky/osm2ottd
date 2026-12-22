@@ -192,6 +192,8 @@ export interface PlaceSitesOptions {
   snowLine: number | null
   /** Each town's centre tile, by town index. */
   towns: readonly number[]
+  /** Counts for the samples' report: positions whose tiles fit but whose land couldn't be levelled. */
+  stats?: { levelRefused: number }
 }
 
 /**
@@ -294,7 +296,7 @@ export function placeIndustry(
   centre: number,
   reach: number,
   industries: Industry[],
-  { climate, snowLine, towns, centres, tileOk }: PlaceIndustryOptions,
+  { climate, snowLine, towns, centres, tileOk, stats }: PlaceIndustryOptions,
 ): 'placed' | 'notAllowed' | 'noRoom' {
   const water = type.behaviours.includes('BuiltOnWater')
   const cx = map.x(centre)
@@ -322,7 +324,10 @@ export function placeIndustry(
       const origin = map.index(x0, y0)
       if (!climateAllows(map, type, origin, climate, snowLine)) continue
       allowed = true
-      if (!water && !levelPlatform(map, layout, origin)) continue
+      if (!water && !levelPlatform(map, layout, origin)) {
+        if (stats) stats.levelRefused++
+        continue
+      }
       const town = nearestTown(map, origin, towns)
       industries.push(
         buildIndustry(map, industries.length, { type: type.id, layout: l, origin, town }),
@@ -344,7 +349,7 @@ export function placeSites(
   map: ScenarioMap,
   sites: readonly Site[],
   industries: Industry[],
-  { climate, snowLine, towns }: PlaceSitesOptions,
+  { climate, snowLine, towns, stats }: PlaceSitesOptions,
 ): Record<SiteDrop, number> {
   const dropped: Record<SiteDrop, number> = { climate: 0, notAllowed: 0, noRoom: 0, noTown: 0 }
   const centres = new Set(towns)
@@ -372,6 +377,7 @@ export function placeSites(
       snowLine,
       towns,
       centres,
+      stats,
     })
     if (result !== 'placed') dropped[result]++
   }
