@@ -96,7 +96,7 @@ Uncached cells of one download are batched into a request, in cell order. A batc
 (…cell B…);out body geom;out count;
 ```
 
-- **Splitting:** in JSON, a `count` element closes each cell's elements. In CSV (buildings), the header adds a `::count` column, and the row of a cell's `out count` has an empty position and its total in that column. A cell's answer is the elements before its count and after the previous one.
+- **Splitting:** in JSON, a `count` element closes each cell's elements. In CSV (buildings), the header adds a `::count` column, and the row of a cell's `out count` has every other column empty and its total in that column (an element's row leaves that column empty; checked on overpass-api.de with `npm run cellcheck`, December 2026). A cell's answer is the elements before its count and after the previous one.
 - **Checking:** a cell's answer is complete when it holds as many elements as its count says. This replaces the buildings' `INCOMPLETE_SHARE` guess with an exact check, and every download gets it. If a cell is incomplete, its batch fails as a whole, and the next try (another server, as now) asks again.
 - **Storing:** each cell's answer is stored, as the text the server gave for that cell, as soon as its batch arrives and checks. A run that fails partway keeps every batch already done.
 - **Memory:** a batch's answer is split and handed on cell by cell. No more than one batch's text is held at a time, as no more than one piece's text is today.
@@ -112,7 +112,7 @@ Ways and relations are also deduplicated by type and id, as the collectors' `see
 
 **Order:** cached and downloaded cells arrive in a different order from run to run. Every collector must give the same result whatever order its elements come in. Where one doesn't today, it sorts first, as `IndustryCollector` sorts its sites by OSM id.
 
-**Mixed ages:** cells downloaded on different days may hold different versions of the same element, edited in between. The copy kept is the one from the cell read first, with cells read in name order. So the output depends only on what is cached, not on timing. Data at most 7 days old is fine for a game map.
+**Mixed ages:** cells downloaded on different days may hold different versions of the same element, edited in between. The copy kept is the one from the cell read first: the cached cells first, then the downloaded ones, each in name order. So the output depends only on what is cached, not on timing. Data at most 7 days old is fine for a game map.
 
 ## The survey and the size check
 
@@ -197,7 +197,6 @@ One IndexedDB database, `osm2ottd-cache`, shared by every output and every worke
 
 To settle on the samples and live servers (in the plan):
 
-- **CSV separators:** whether `out count` in CSV mode gives the row this spec expects, with the total in a `::count` column. A live test was cut short by busy servers. If it doesn't, buildings go one cell per request.
 - **Cell sizes:** whether half the box's shorter side, and 0.5° at most, keeps a small box's overhang and a large box's request count reasonable; and whether 1/16° suits town streets.
 - **The cost of not narrowing:** how much more is downloaded for water areas of every size, the desert and rainforest areas in temperate regions, and every climate's industries. These are measured on the samples against today's downloads.
 - **Bytes per element** for whole cells, and per elevation tile.

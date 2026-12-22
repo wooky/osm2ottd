@@ -35,3 +35,9 @@ export const CACHE_QUOTA_SHARE = 0.8
 
 /** The limit where the browser can't say its quota (no `navigator.storage.estimate()`). */
 export const FALLBACK_MAX_BYTES = 500e6
+
+/** At most this many cells in one request. */
+export const CELL_BATCH = 16
+
+/** At most this many megabytes of estimated answer in one request (a larger cell goes alone). */
+export const BATCH_MEGABYTES = 25

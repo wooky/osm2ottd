@@ -157,6 +157,32 @@ src/
 
 **Done when** the tests pass and `npm run cellcheck` has been run once (its outcome written in this plan).
 
+**Status (December 2026):** done.
+
+- `cache/tuning.ts`: `CELL_BATCH` 16, `BATCH_MEGABYTES` 25.
+- `cache/downloads.ts`: `CellDownload` (`name`, `kind` with its version, `format`, `header`, `query(cell bounds)`, `coarsest`); `JSON_HEADER`; `csvHeader(columns)`, which adds the `::count` column last; `cellBox`.
+- `cache/coverage.ts`: `cover(store, kind, cells)` gives `{ cached, missing }`.
+  - One `rows` call looks up every needed cell and its ancestors. A `range` call per cell not found finds what lies inside it, and the recursion keeps the covered children and lists the gaps.
+  - The covering entries are pinned.
+  - `entryCell(kind, key)` gives the cell an entry is for.
+- `cache/cellFetch.ts`:
+  - `cellBatches(cells, estimates)`;
+  - `batchQuery(download, cells)`;
+  - `splitAnswer(format, text, source)`. It rejects error pages and error remarks, and answers cut off after the last count. In CSV an element's row ends in an empty count column; a count row has only the count.
+  - `fetchCells(download, cells, { store, request, estimates, onCell, onBatch })`:
+    - reads the covered entries first (one gone since it was looked up is downloaded instead);
+    - then requests the batches through `overpassText` with its text cache off;
+    - fails a batch whose cells don't all match their counts, so the next server is tried;
+    - stores each cell (JSON as `{"elements":[…]}`, CSV as its rows) and hands every cell's text on as `{ cell, text, cached }`;
+    - returns the bytes read from the cache, the bytes downloaded and the requests made.
+  - The spec's mixed-ages rule now reads "the cached cells first, then the downloaded ones, each in name order", which is the order `fetchCells` hands them on.
+- `src/dev/cellcheck.sample.ts`, `npm run cellcheck`: two neighbouring 1/128° cells in Utrecht, in CSV (buildings) and in JSON (land use), each in one request through `fetchCells`.
+  - Outcome on overpass-api.de, December 2026: CSV split into 1,914 and 1,434 rows and JSON into 34 and 116 elements, each matching its count.
+  - So CSV batches like JSON, and `CELL_BATCH` stays 16 for both.
+- Tests:
+  - `coverage.test.ts`: no store; a cell's own entry; a larger cell, read once; children; a partly covered cell downloading only its gaps; other kinds and look-alike names ignored; expiry; pins.
+  - `cellFetch.test.ts`: both batch limits; the query; JSON and CSV splitting with an empty cell; rejected answers; one request for three cells, stored and handed on; none the second time; a larger cell reused; a short cell failing its batch with nothing stored; after a failed batch only the cells that never arrived; no store; progress.
+
 ### 4. Town downloads on cells
 
 - Places, buildings and land use become `CellDownload`s:
@@ -257,5 +283,4 @@ Checks that need a real browser, to do by hand:
 
 ## Open questions that affect this plan
 
-- **CSV separators** (Phase 3): whether buildings can be batched or go one cell per request.
 - **Cell sizes and the cost of not narrowing** (Phase 8): whether the overhang, all water areas, zones in every climate and every climate's industries cost little enough. If one costs too much, the spec's choice for it is revisited, for example a size floor for water areas.

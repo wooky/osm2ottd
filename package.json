@@ -16,7 +16,8 @@
     "testmaps": "vitest run --config vitest.samples.config.ts src/dev/testmaps.sample.ts",
     "scenarios": "vitest run --config vitest.samples.config.ts src/dev/scenarios.sample.ts",
     "houses": "vitest run --config vitest.samples.config.ts src/dev/houses.sample.ts",
-    "industries": "vitest run --config vitest.samples.config.ts src/dev/industries.sample.ts"
+    "industries": "vitest run --config vitest.samples.config.ts src/dev/industries.sample.ts",
+    "cellcheck": "vitest run --config vitest.samples.config.ts src/dev/cellcheck.sample.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

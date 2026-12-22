@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 /**
- * Runs the development scripts in `src/dev/` (`npm run samples`, `testmaps`, `scenarios`, `houses`
- * and `industries`). Kept apart from `npm test`: they download real data and take minutes, or need an
+ * Runs the development scripts in `src/dev/` (`npm run samples`, `testmaps`, `scenarios`, `houses`,
+ * `industries` and `cellcheck`). Kept apart from `npm test`: they download real data and take minutes, or need an
  * OpenTTD checkout.
  */
 import { defineConfig } from 'vite'
