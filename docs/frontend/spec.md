@@ -89,9 +89,9 @@ The terrain (heightmap) is always generated. On top of it, the user chooses whic
 | Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
 | Water | on | `natural=water`, `waterway=river` | Lakes and rivers above sea level (the sea comes from the terrain, so it is always there) |
 | Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
-| Industries *(tentative)* | off | e.g. `landuse=quarry`, `man_made=works`, power plants | Closest OpenTTD industry type |
+| Industries *(designed, not built)* | off | mines, power plants, works, oil wells, farmland and more (`docs/industries/spec.md`) | The climate's matching OpenTTD industry; sites with none are left out |
 
-"Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are tentative, because OpenTTD's industry types don't line up neatly with real-world ones.
+"Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are designed in `docs/industries/`: a real site becomes the climate's industry of the same kind, or is left out.
 
 Features apply only to scenarios. A plain heightmap ignores them. The sea is part of the terrain, so it is in the heightmap whether or not Water is on.
 
@@ -125,5 +125,5 @@ The map overlay and the configuration bar both read from this state and write ba
 - Is there a minimum or maximum real-world size for the region? A very large area at 64×64 tiles would make each tile kilometres wide.
 - Should the box be rotatable, or always aligned north-up?
 - Which candidate features (water, forests, industries) are worth supporting, and are there others to add?
-- Should industries be included? If so, how should real-world sites map to OpenTTD industry types, which also differ by climate and NewGRF set? Should industries that don't match anything be dropped, or replaced by the nearest type?
+- Should industries be included? Answered in `docs/industries/`: yes, real sites only, mapped by kind to the climate's base industries, and dropped when the climate has no match.
 - How should town size be chosen when OSM population data is missing?

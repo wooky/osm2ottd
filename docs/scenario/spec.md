@@ -325,7 +325,7 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 
 ## Out of scope
 
-- Industries (to be dealt with later), railways, stations, airports, vehicles, companies, signs and story pages.
+- Industries (designed in `docs/industries/spec.md`, not built yet), railways, stations, airports, vehicles, companies, signs and story pages.
 - NewGRFs. (Climates other than temperate are in `docs/climate/`.)
 - Choosing OpenTTD settings other than the start year; the player changes them in the Scenario Editor.
 - Roads wider than one tile, trams, one-way roads and road works.

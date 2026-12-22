@@ -1,0 +1,122 @@
+# Industries Plan
+
+This is the order for building what [spec.md](spec.md) describes: a region's real industrial sites as OpenTTD's base industries of the chosen climate, in the scenario. Each phase ends with tests; checks in OpenTTD are deferred, as for the scenario and the climates (see [Deferred](#deferred)).
+
+## Approach
+
+- **Nothing changes until the feature is on.** Every phase keeps a scenario without Industries exactly as it is today: the same tiles, records and file. A test checks it from Phase 2 on.
+- **The checkbox is turned on last.** Phases 1–6 build industries behind the request's `features.industries` while Scenario settings lists Industries as "coming soon" (`supported: false`, as the frontend already shows unsupported features). Phase 7 turns it on.
+- **Follow OpenTTD's own rules exactly.** The layouts, cargo slots, production, placement checks, levelling and the state of the tiles are OpenTTD's own (`table/build_industry.h`, `table/cargo_const.h`, `DoCreateNewIndustry`, `CheckIfCanLevelIndustryPlatform`, `CheckNewIndustry_*`, `MakeIndustry`, `MakeField`). Their tests use small hand-made maps whose answers are worked out from the source.
+- **Data, not code, for the industry table.** The 37 base industry types, their layouts and tile graphics come from `table/build_industry.h`, checked against it by a dev script, as the house table is.
+- **Keep stages pure,** as in the scenario: kinds, sites, placement, farms and town industries are plain functions over the map's arrays and the downloaded elements, tested with synthetic maps. Only the source adapter touches the network.
+- **Tuning constants in one place:** the site join distance, the search radius, the farm spacing and the like go in `src/scenario/tuning.ts`.
+
+## Stack
+
+No new dependencies. Suggested changes:
+
+```
+src/
+  state/
+    features.ts           the Industries feature (supported: false until Phase 7)
+  scenario/
+    industryTypes.ts      the 37 base types: climates, layouts, cargo, rates, rules, tile slopes
+    cargo.ts              each climate's cargo slots (table/cargo_const.h)
+    industryInput.ts      OSM elements to kinds and sites (IndustryCollector)
+    industries.ts         placing sites, levelling, towns, dropped sites with reasons
+    farms.ts              farms and plantations over farmland, fields and fences
+    townIndustries.ts     banks, water towers, toy shops
+    chunks.ts             INDY, IBLD, ITBL
+    tiles.ts              MP_INDUSTRY tiles, field tiles
+    sources/overpass.ts   the industries query
+    size.ts               the industries download in the size check
+  config/
+    ScenarioSettings.svelte  the Industries checkbox and its hint
+  generate/
+    ScenarioResult.svelte    industries by type, sites left out
+  dev/
+    industries.sample.ts  reads ~/OpenTTD's build_industry.h and compares it with industryTypes.ts
+```
+
+## Phases
+
+### 1. Industry table
+
+- `industryTypes.ts`: for each of the 37 base types (ids 0–36), its climates, layouts (tile offsets and graphics, with the oil rig's water-check entries), produced cargo labels and rates, accepted cargo labels, its placement check (`CHECK_*`), its town behaviour (`OnlyInTown`, `Town1200More`, `OnlyNearTown`, `BuiltOnWater`, `PlantFields`); for each industry tile graphic, its refused slopes.
+- `cargo.ts`: each climate's cargo slots (`table/cargo_const.h`), and a lookup from a label to the climate's slot.
+- `src/dev/industries.sample.ts`, run as `npm run industries`: parses `~/OpenTTD/src/table/build_industry.h` and `cargo_const.h` and compares every field with the tables, as `npm run houses` does.
+- Tests: the climates of a few types (coal mine temperate and sub-arctic, water tower sub-tropical); every layout's tiles distinct and non-negative; every produced and accepted label a cargo of each of the type's climates; bank tiles the only ones that accept slopes.
+
+**Done when** the tests and `npm run industries` pass.
+
+### 2. Industries in the file
+
+- `tiles.ts`: `setIndustryTile(map, i, id, gfx, water)`: class 8, tropic zone kept, m1 counter 3 and stage 2 (not completed), water class, m2 the id, m3 random bits from the tile's hash, m5 and m6 bit 2 the graphics, the rest 0. `setField(map, i, farm, fieldType, fences)` for Phase 5.
+- `industries.ts`: `buildIndustry(map, type, layout, origin, town, seed)`: writes the tiles and returns the record's values; `levelPlatform(map, type, layout, origin)`: OpenTTD's levelling with its one-tile margin, refusing (and changing nothing) where a corner that would change touches anything but clear land or trees, or would change by more than 1 at the margin's edge, or the margin leaves the map.
+- `chunks.ts`: `INDY` (every field at version 362, with the `accepted` and `produced` struct lists and 61 history records for each produced cargo), `IBLD` (`wanted_inds` = count × 65536) and `ITBL` (every type reset), only when there are industries. `ScenarioOptions.industries`.
+- `npm run testmaps` gets a fourth map: one of each temperate industry on a flat map with a town, levelled where needed.
+- Tests: the tile bits; a record read back with the reader (types, cargo slots per climate, production from the hash within 0.5–1.5 × the rate, last month's history, `valid_history` 2); levelling on a slope, refused next to a road and at the map edge; the oil rig on sea with land class 0; a scenario without industries unchanged, byte for byte.
+
+**Done when** the tests pass.
+
+### 3. Sites from OSM
+
+- `state/features.ts`: the Industries feature, `supported: false`; `features.industries` in the request and the URL (`features=…,industries`).
+- `sources/overpass.ts`: `industriesQuery(piece, climate)`: the tags of the spec's table, areas with `out body geom`, points with their position; farmland, orchards and plantations only in the climates that use them. `fetchIndustries`, in `count` and `ScenarioCounts`.
+- `size.ts`: bytes per industries element (a first guess, measured in Phase 8), `industriesMegabytes`; GeneratePanel's "Industries" row and the stage label "Downloading industries: …".
+- `industryInput.ts`: `siteKind(tags)` by the spec's table (first row wins); `IndustryCollector`: areas to sites (centroid, area, tiles via `fillArea`), each once; points inside an area of their kind join it; other points of a kind within `SITE_JOIN_METRES` (1,000) of each other make one site; farmland, orchard and rubber masks for Phase 5.
+- Tests: kinds for each row and the first-row rule; `landuse=industrial` and gravel quarries not sites; a well field of points joined into one site, two fields 2 km apart two sites; a point inside a works area joining it; the query per climate; the size check and its row.
+
+**Done when** the tests pass.
+
+### 4. Placing site industries
+
+- `industries.ts`: `industryFor(kind, climate)` by the spec's table; `placeSites(map, sites, climate, snowLine, towns)`: largest first (area, then OSM id); positions spiralling from the site's centre up to the site's size or `SITE_SEARCH_TILES` (8), each layout of the type; the fit rules (free land, no bridge above, not a town centre, road, water, house or industry; the oil rig on flat sea at height 0); the climate check on the first tile (forest, farm, plantation, water supply, lumber mill); levelling; the nearest town by Manhattan distance to its centre. Dropped sites counted by reason: no industry in the climate, not allowed here, no room; with no towns, none placed.
+- `pipeline.ts`: the download with Industries on; the snow line moved before the industries; site industries after the roads and town centres and before the houses; houses and forests skip industry tiles; the records into `scenarioChunks`; `stats.industries` (by type) and `stats.sitesDropped` (by reason).
+- Tests: a coal mine in temperate and the same site dropped in sub-tropical; a sub-arctic forest below the snow line dropped; a water supply only in the desert zone; a lumber mill only in the rainforest; a site next to a river placed on the other side of its centre; two overlapping sites, the larger placed first; the industry's town the nearest; no towns, no industries; a pipeline run with industries whose map passes `heightsValid` and whose houses and trees avoid industry tiles.
+
+**Done when** the tests pass.
+
+### 5. Farms, plantations and fields
+
+- `farms.ts`: `placeFarms(map, masks, climate, snowLine, seed)`: grid points `FARM_SPACING` (32) apart, offset by the request's hash; at each point on farmland, the climate's farm (or fruit or rubber plantation) placed as a site, searching up to a quarter of the spacing, its tiles on farmland tiles; `plantFields(map, farms, mask, climate, snowLine)`: farmland tiles still clear, within 16 tiles of a farm, become fields of the nearest farm, field type from the hash, fence 3 on edges facing non-field tiles; none above the snow line − 2 in sub-arctic or in the desert in sub-tropical; no fields for plantations.
+- `pipeline.ts`: farms after the site industries; fields after the forests.
+- Tests: a field of farmland 100 tiles across getting farms about 32 apart; a patch smaller than a farm getting none; fields only on farmland and within 16 tiles, each owned by the nearest farm, fenced only at their outer edges; sub-arctic farms and fields only below the snow line; sub-tropical farms outside the desert, orchards as fruit plantations without fields.
+
+**Done when** the tests pass.
+
+### 6. Town industries
+
+- `townIndustries.ts`: `placeTownIndustries(map, area, towns, houses, climate)`: for each town, its climate's town industry if the town qualifies (temperate bank: 1,200 people or more; sub-arctic and sub-tropical bank: every town; water tower: house tiles in the desert; toy shop: every toyland town), on the nearest fitting tiles to the centre: banks on two house tiles of the town (their tiles' allowed slopes), the water tower on one house tile in the desert, the toy shop within 9 tiles of the centre on house tiles or free land (levelled); the replaced houses removed from the town's counts.
+- `pipeline.ts`: after the houses.
+- Tests: a temperate town of 1,000 people without a bank and one of 1,500 with one; banks on house tiles only, on a slope the bank tile accepts; a sub-tropical town with a water tower only if it has houses in the desert; a toy shop within 9 tiles; the town's house count and population after the replacement.
+
+**Done when** the tests pass.
+
+### 7. Panel and turning it on
+
+- `state/features.ts`: Industries supported, off by default, with the spec's hint; the hint saying industries need towns while Cities and towns is off.
+- `ScenarioResult.svelte`: the industry count with the most common types, and the sites left out by reason, or "No industries: OpenTTD needs a town first."
+- Docs: the frontend spec's feature table, the scenario spec (the industries in the build and the file), the intent's "What we have now", CLAUDE.md.
+- Tests: the checkbox and its hints; the panel lines with industries, with sites left out, and with no town.
+
+**Done when** the tests pass, and a scenario with industries generates under `npm run dev`.
+
+### 8. Samples and tuning
+
+- `npm run scenarios` gets Industries on, and writes the industries into the preview (one colour for site industries, one for farms and fields, one for town industries).
+- The report, for each region, size and climate: sites by kind, industries by type, sites dropped by reason; farms and field tiles; town industries; levelled corners and refused positions; the download's size against the size check's guess.
+- Settle the spec's open questions on the samples: the tags (whether they catch each region's main industries), the site join distance, the farm spacing at each map size, a minimum size for forest sites, and levelling in hilly regions (Innsbruck, Cluj).
+- Docs in step with what was built.
+
+**Done when** the report is in this plan and the open questions are answered.
+
+## Deferred
+
+- **Checks in OpenTTD,** as for the scenario: a scenario with industries in each climate loads in OpenTTD 16 in the Scenario Editor and with Play Scenario; the tiles finish building within the first seconds, power stations smoke and oil rigs get their station; industries produce, accept and grow; farms keep and plant fields; the Scenario Editor can remove and fund industries next to them.
+- **Checks in a browser:** the checkbox, the progress and the result panel under `npm run dev`, with the downloads of a real region.
+
+## Open questions that affect this plan
+
+- **The tags, join distance, farm spacing, forest sites and levelling** (spec): settled in Phase 8 on the samples; changing them touches `industryInput.ts`, `farms.ts`, `tuning.ts` and the query only.
+- **The industries download's size per element:** a guess until Phase 8 measures it.
