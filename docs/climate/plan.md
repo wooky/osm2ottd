@@ -276,6 +276,26 @@ Dry regions (spec, [Dry regions](spec.md#dry-regions)), added in December 2026 a
 
 **Done when** the report is in this plan, Las Vegas's valley is desert apart from its parks, golf courses and farms, the other regions are unchanged, and the open questions are answered.
 
+**Status (December 2026):** done. The run in OpenTTD waits with the other checks (see [Deferred](#deferred)).
+
+- `src/dev/scenarios.sample.ts`: loads the grid with `diskAridity()`, surveys and downloads the green areas where the box touches a dry region, runs `fillDry` before `writeZones` in sub-tropical, and draws the dry fill's desert in a lighter yellow than mapped desert. The report gets the green download (areas, bytes served and guessed, areas and tiles by tag) and, for sub-tropical, the dry share at the centre, the dry tiles, desert from OSM areas and from the fill, and green tiles kept normal.
+- The run: all five regions, three sizes and four climates in 12 minutes, from the cache apart from Las Vegas's green areas (14 cells, 18 MB, live). Only Las Vegas touches a dry region; the other four regions' zones are as in Phase 8, tile for tile.
+
+| Las Vegas, sub-tropical | 256 | 1024 | 2048 |
+|---|---|---|---|
+| Desert, all | 96.2% | 96.2% | 96.2% |
+| from sand and rock (OSM) | 28.4% | 28.7% | 28.8% |
+| from the dry fill | 67.8% | 67.5% | 67.4% |
+| Green, kept normal | 3.8% | 3.7% | 3.7% |
+| Town centres in the desert | 9 of 10 | 9 of 10 | 9 of 10 |
+
+- **Green land:** 10,492 areas around Las Vegas, mostly lawns (5,691 `landuse=grass`), pitches (2,534), gardens and parks; by tiles at 1024, golf courses lead (18,179), then parks. 18.0 MB over 14 cells, 1,716 bytes an area, so `BYTES_PER_GREEN_AREA` is 1,800 (it was the zones' 3,800).
+- **Heath:** the first run kept `natural=heath` green, and it covered 17,514 tiles at 1024, the grey streaks over the bare hills east of the city (Frenchman Mountain): the Mojave's shrubland, mapped as heath. It is now desert like scrub; the download no longer asks for it (`green.2`), which dropped 164 areas.
+- **The edge** (a one-off check against the 1 km GeoTIFF, not kept as a script): the dry mask at 512 × 512 points agreed with the 1 km map's `BW*` on 97.6% of a 120 km box over Phoenix (58.8% dry in both) and 97.2% of an 80 km box over Tucson (23.7% and 23.3% dry), and all of a 60 km box over Cairo. The mask's edge is smooth where the grid's cells would make steps.
+- **The towns:** every town centre in the box but one is now in the desert, so those towns need food and water to grow past 60 people, as in an OpenTTD desert. Their houses don't change (the zone doesn't choose houses), so the populations are as before.
+
+The open questions, answered on the samples (spec, [Open questions](spec.md#open-questions)): steppe stays out (Delhi, the Sahel and Monterrey would become desert; the Tucson basin is the cost); 0.1° and a half are right; scrub and heath are desert, grassland and wetland stay green.
+
 ## Deferred
 
 - **Checks in OpenTTD,** as for the scenario: each climate's samples load in OpenTTD 16 in the Scenario Editor and with Play Scenario, show the right climate, snow and desert, keep them unchanged after a few game months (the tile loop agrees with what was written), and their towns grow when given food and water.
@@ -286,4 +306,4 @@ Dry regions (spec, [Dry regions](spec.md#dry-regions)), added in December 2026 a
 
 - **The desert and rainforest tags** (spec): settled in Phase 8 on the samples, as they were; changing them is a change to `zones.ts` and the query only.
 - **A sub-tropical sample region:** Las Vegas (Phase 8).
-- **Dry regions** (spec): whether steppe is dry, whether 0.1° and a half are right, and whether scrub and grassland are classed right; settled in Phase 12.
+- **Dry regions** (spec): settled in Phase 12: steppe stays out, 0.1° and a half are right, scrub and heath are desert.

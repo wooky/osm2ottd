@@ -23,7 +23,7 @@ import { heightLimit, scenarioChunks } from '../scenario/chunks'
 import { ScenarioMap, TileClass } from '../scenario/map'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
-import { createScenarioSource, INDUSTRIES } from '../scenario/sources/overpass'
+import { createScenarioSource, GREEN, INDUSTRIES } from '../scenario/sources/overpass'
 import { seaAndShore, terrainMap } from '../scenario/terrain'
 import { setVoidEdges } from '../scenario/tiles'
 import { RoadCollector } from '../scenario/roadInput'
@@ -49,7 +49,17 @@ import { DEFAULT_SNOW_LINE_HEIGHT } from '../scenario/climate'
 import { writeDesert, writeSnow } from '../scenario/ground'
 import { houseSetAt } from '../scenario/houses'
 import { snowLine } from '../scenario/snowLine'
-import { TropicZone, tropicZone, writeZones, ZoneCollector } from '../scenario/zones'
+import {
+  fillDry,
+  greenArea,
+  TropicZone,
+  tropicZone,
+  writeZones,
+  ZoneBit,
+  ZoneCollector,
+} from '../scenario/zones'
+import { dryShare, dryTiles, touchesDry } from '../scenario/aridity'
+import { BYTES_PER_GREEN_AREA } from '../scenario/size'
 import { isForest } from '../scenario/forests'
 import { CLIMATE_LABELS, CLIMATES, isClimate, type Climate } from '../state/climate'
 import { zlibSync } from 'fflate'
@@ -59,6 +69,7 @@ import {
   cachedCellBytes,
   cachedDeps,
   decodePng,
+  diskAridity,
   REGIONS,
   regionBounds,
   ROOT,
@@ -104,10 +115,14 @@ const enum IndustryKind {
 /**
  * A picture of the map, north up as on the world map (pixel (c, r) is tile (W − 1 − c, r)): water
  * blue, roads red, houses black, forest green (darker in the rainforest), snow white, desert
- * yellow, site industries magenta, farms orange with their fields light orange, town industries
+ * yellow (lighter where it is a dry region's open land rather than mapped desert), site industries magenta, farms orange with their fields light orange, town industries
  * cyan, other land grey by height.
  */
-function preview(map: ScenarioMap, industryKinds: readonly IndustryKind[] = []): Uint8Array {
+function preview(
+  map: ScenarioMap,
+  industryKinds: readonly IndustryKind[] = [],
+  zoneMask?: Uint8Array,
+): Uint8Array {
   const top = Math.max(1, map.maxHeight())
   const rgb = new Uint8Array(map.size * 3)
   for (let r = 0; r < map.sizeY; r++) {
@@ -141,7 +156,9 @@ function preview(map: ScenarioMap, industryKinds: readonly IndustryKind[] = []):
                   : cls === TileClass.clear && map.m3[i] & 0x10
                     ? [245, 245, 255]
                     : cls === TileClass.clear && ((map.m5[i] >> 2) & 7) === 5
-                      ? [230, 200, 110]
+                      ? zoneMask && !(zoneMask[i] & ZoneBit.desert)
+                        ? [240, 225, 170] // the dry fill, lighter than mapped desert
+                        : [230, 200, 110]
                       : [grey, grey, grey]
       rgb.set(colour, (r * map.sizeX + c) * 3)
     }
@@ -263,6 +280,8 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       seaAndShore(map)
 
       const grid = mapGrid(request)
+      const aridity = await diskAridity().load()
+      const dry = touchesDry(aridity, request.bounds)
       // One survey for every download; the cells come from the disk cache after the first run.
       const source = createScenarioSource({ deps: cachedDeps })
       const survey = await retry('survey', () =>
@@ -271,6 +290,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
           water: true,
           forests: true,
           zones: true,
+          green: dry,
           industries: true,
         }),
       )
@@ -370,6 +390,54 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       if (climates.includes('tropic')) {
         await retry('zones', () => source.fetchZones(survey, addZones))
       }
+      // Green land where the box touches a dry region, with what each area costs to download.
+      const green = {
+        areas: new Set<string>(),
+        byTag: new Map<string, number>(),
+        tiles: new Map<string, ZoneCollector>(),
+        line: '',
+      }
+      if (dry) {
+        await retry('green', () =>
+          source.fetchGreen(survey, (a) => {
+            zones.addAreas(a)
+            for (const e of a) {
+              const key = `${e.type}/${e.id}`
+              if (green.areas.has(key) || !greenArea(e.tags)) continue
+              green.areas.add(key)
+              const t = e.tags ?? {}
+              const tag = t.landuse
+                ? `landuse=${t.landuse}`
+                : t.leisure
+                  ? `leisure=${t.leisure}`
+                  : `natural=${t.natural}`
+              green.byTag.set(tag, (green.byTag.get(tag) ?? 0) + 1)
+              if (!green.tiles.has(tag)) green.tiles.set(tag, new ZoneCollector(grid))
+              green.tiles.get(tag)!.addAreas([e])
+            }
+          }),
+        )
+        const cells = survey.parts.green?.[0].result.cells ?? []
+        const served = await cachedCellBytes(GREEN.kind, cells)
+        const n = green.areas.size
+        green.line =
+          `${n} areas, ${(served / 1e6).toFixed(1)} MB served in ${cells.length} cells, ` +
+          `${((n * BYTES_PER_GREEN_AREA) / 1e6).toFixed(1)} MB guessed ` +
+          `(${n ? Math.round(served / n) : 0} bytes each); ` +
+          [...green.byTag]
+            .sort(([, a], [, b]) => b - a)
+            .slice(0, 10)
+            .map(([k, v]) => `${k} ${v}`)
+            .join(', ') +
+          '; tiles under each: ' +
+          [...green.tiles]
+            .map(([k, c]) => [k, c.mask.reduce((a, b) => a + (b ? 1 : 0), 0)] as const)
+            .sort(([, a], [, b]) => b - a)
+            .slice(0, 10)
+            .map(([k, v]) => `${k} ${v}`)
+            .join(', ')
+      }
+      const dryMask = dry ? dryTiles(aridity, grid) : null
       const forestTime = performance.now() - tf
 
       // Industrial sites per climate (toyland has none), with the forests where the climate has
@@ -432,6 +500,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         `  - streets: ${metres.toFixed(0)} m tiles, classes ${classes.join(', ')}; ${boxes.length} town boxes, ` +
           `${roads.size - mainWays} more ways`,
         `  - forests: ${forests.size} areas; ${(forestTime / 1000).toFixed(1)} s with the zones`,
+        ...(dry ? [`  - green land (the box touches a dry region): ${green.line}`] : []),
         `  - roads: ${roads.size} ways, ${plan.lines.length} lines; ${placed.roadTiles} road tiles, ` +
           `${crossings} crossings without a junction (${placed.roadBridges} bridged, ${placed.joinedCrossings} joined), ` +
           `${placed.bridges} bridges, ${placed.tunnels} tunnels, ${placed.detours} detours (${placed.detourTiles} net tiles), ${placed.endsCut} ends cut, ` +
@@ -447,7 +516,9 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         const tc = performance.now()
         const m = cloneMap(base)
         const snow = climate === 'arctic' ? snowLine(m, SNOW_COVERAGE) : null
-        const zoneStats = climate === 'tropic' ? writeZones(m, zones.mask) : null
+        const zoneMask = climate === 'tropic' ? zones.mask.slice() : null
+        if (zoneMask && dryMask) fillDry(m, zoneMask, dryMask)
+        const zoneStats = zoneMask ? writeZones(m, zoneMask) : null
         // Industries as the pipeline builds them: sites, farms, houses, town industries, forests
         // and fields.
         const industries: Industry[] = []
@@ -518,7 +589,10 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         readSavegame(file)
         const suffix = climate === 'temperate' ? '' : `-${climate}`
         writeFileSync(`${out}${size}${suffix}.scn`, file)
-        writeFileSync(`${out}${size}${suffix}-preview.png`, preview(m, kinds))
+        writeFileSync(
+          `${out}${size}${suffix}-preview.png`,
+          preview(m, kinds, zoneMask ?? undefined),
+        )
 
         let houseTiles = 0
         for (let i = 0; i < m.size; i++) if (m.tileClass(i) === TileClass.house) houseTiles++
@@ -572,6 +646,25 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
             return `${k} ${n}`
           }).join(', ')
           const dry = townsWhere((k) => tropicZone(m, towns[k].xy) === TropicZone.desert)
+          if (dryMask && zoneMask) {
+            let [dryTilesN, greenKept] = [0, 0]
+            for (let y = 1; y < m.maxY; y++) {
+              for (let x = 1; x < m.maxX; x++) {
+                const i = m.index(x, y)
+                if (!dryMask[i]) continue
+                dryTilesN++
+                if (zoneMask[i] & ZoneBit.green && tropicZone(m, i) === TropicZone.normal)
+                  greenKept++
+              }
+            }
+            const centre = unproject(tileCenter(grid, grid.width / 2, grid.height / 2))
+            lines.push(
+              `    - dry region: share ${dryShare(aridity, centre.lat, centre.lng).toFixed(2)} at the centre, ` +
+                `${pct(dryTilesN, inner)} of tiles dry; desert from OSM areas ` +
+                `${zoneStats.desertTiles - zoneStats.dryFillTiles} tiles, from the dry fill ${zoneStats.dryFillTiles} ` +
+                `(${pct(zoneStats.dryFillTiles, inner)}); green tiles kept normal ${greenKept} (${pct(greenKept, inner)})`,
+            )
+          }
           lines.push(
             `    - desert ${zoneStats.desertTiles} tiles (${pct(zoneStats.desertTiles, inner)}; ` +
               `${desert.desertGround} desert ground, ${desert.desertRoads} desert roads), ` +

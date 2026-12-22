@@ -147,7 +147,6 @@ describe('greenArea', () => {
       ].map((landuse) => ({ landuse })),
       ...['park', 'garden', 'golf_course', 'pitch'].map((leisure) => ({ leisure })),
       { natural: 'grassland' },
-      { natural: 'heath' },
       { natural: 'wetland', wetland: 'marsh' },
       { natural: 'wood', leaf_type: 'needleleaved' },
     ]
@@ -157,6 +156,7 @@ describe('greenArea', () => {
   it('leaves out scrub, the zones’ own areas and everything else', () => {
     const others: Record<string, string>[] = [
       { natural: 'scrub' },
+      { natural: 'heath' },
       { natural: 'sand' },
       { natural: 'wetland', wetland: 'mangrove' },
       { natural: 'wetland', wetland: 'swamp' },

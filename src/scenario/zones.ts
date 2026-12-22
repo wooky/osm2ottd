@@ -53,13 +53,13 @@ const GREEN_LANDUSE = new Set([
   'cemetery',
 ])
 const GREEN_LEISURE = new Set(['park', 'garden', 'golf_course', 'pitch'])
-const GREEN_NATURAL = new Set(['grassland', 'heath', 'wetland'])
+const GREEN_NATURAL = new Set(['grassland', 'wetland'])
 
 /**
  * Whether an area is green land, which keeps a tile in a dry region out of the desert: farmland,
  * grass and parks, wild green land, and the forests that aren't rainforest (needle-leaved ones).
- * Mangroves and swamps are rainforest, and scrub is the desert's own (docs/climate/spec.md, "Dry
- * regions").
+ * Mangroves and swamps are rainforest; scrub and heath are the desert's own shrubland, as around
+ * Las Vegas (docs/climate/spec.md, "Dry regions").
  */
 export function greenArea(tags: Record<string, string> | undefined): boolean {
   if (!tags || areaZone(tags) !== TropicZone.normal) return false

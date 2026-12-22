@@ -94,12 +94,12 @@ describe('downloads', () => {
   })
 
   it('asks for the green areas: farmland, grass and parks, wild green land', () => {
-    expect(GREEN.kind).toBe('green.1')
+    expect(GREEN.kind).toBe('green.2')
     expect(GREEN.statements(cell)).toBe(
       '(wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|' +
         'recreation_ground|allotments|cemetery)$"](52,5,53,6);' +
         'wr["leisure"~"^(park|garden|golf_course|pitch)$"](52,5,53,6);' +
-        'wr["natural"~"^(grassland|heath|wetland)$"](52,5,53,6););',
+        'wr["natural"~"^(grassland|wetland)$"](52,5,53,6););',
     )
     expect(GREEN.output).toBe('out body geom;')
   })

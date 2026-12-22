@@ -145,15 +145,15 @@ const GREEN_STATEMENTS =
   '(wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|' +
   'recreation_ground|allotments|cemetery)$"]{bbox};' +
   'wr["leisure"~"^(park|garden|golf_course|pitch)$"]{bbox};' +
-  'wr["natural"~"^(grassland|heath|wetland)$"]{bbox};);'
+  'wr["natural"~"^(grassland|wetland)$"]{bbox};);'
 
 /**
- * Green areas, with geometry; downloaded in every climate, but only where the box touches a dry
+ * Green areas, with geometry (kind 2: heath left out after the samples); downloaded in every climate, but only where the box touches a dry
  * region.
  */
 export const GREEN: CellDownload = {
   name: 'green',
-  kind: 'green.1',
+  kind: 'green.2',
   format: 'json',
   header: JSON_HEADER,
   statements: (b) => GREEN_STATEMENTS.replaceAll('{bbox}', bbox(b)),

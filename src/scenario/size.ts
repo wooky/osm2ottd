@@ -28,10 +28,10 @@ export const BYTES_PER_FOREST = 2000
 export const BYTES_PER_ZONE_AREA = 3800
 /**
  * A green area (farmland, grass, park, grassland) with its geometry, downloaded where the box
- * touches a dry region. Taken as a desert area's until measured on the samples (climate plan,
- * Phase 12).
+ * touches a dry region: 1,784 bytes over Las Vegas's 10,656 areas (19 MB; climate plan, Phase 12),
+ * most of them small lawns, pitches and gardens.
  */
-export const BYTES_PER_GREEN_AREA = 3800
+export const BYTES_PER_GREEN_AREA = 1800
 /**
  * An industries element: mostly farmland and meadow areas with their geometry, besides works,
  * mines and points: 2,200 bytes (117 MB), from 760 around Hong Kong to 22,000 around Cluj,

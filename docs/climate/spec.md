@@ -104,9 +104,9 @@ OSM maps a desert's sand and rock, but not the dry land between them, and not th
   |---|---|
   | Farmland | `landuse` farmland, farmyard, meadow, orchard, vineyard, plantation |
   | Grass and parks | `landuse` grass, village_green, recreation_ground, allotments, cemetery; `leisure` park, garden, golf_course, pitch |
-  | Wild green land | `natural` grassland, heath, wetland (other than mangrove and swamp, which are rainforest) |
+  | Wild green land | `natural` grassland, wetland (other than mangrove and swamp, which are rainforest) |
 
-  Forests are already rainforest, and needle-leaved forests count as green, so they stay normal as they are in any region. `natural=scrub` is left out: in a desert it is the desert's own bushes (the Mojave around Las Vegas).
+  Forests are already rainforest, and needle-leaved forests count as green, so they stay normal as they are in any region. `natural=scrub` and `natural=heath` are left out: in a desert they are the desert's own shrubland (around Las Vegas, heath covered as many tiles as the golf courses, in streaks over the bare hills east of the city).
 - **Overlaps:** rainforest, then desert from OSM areas, then green areas (normal), then the dry fill. A sand area inside a park is desert; a park inside a dry region is normal.
 - **Towns are desert too** where their land isn't green. A desert city is a desert town in OpenTTD: past 60 people it grows only in months it receives food and water (see [Town records](#town-records)). Houses, roads and water keep the zone as in [Onto the grid](#onto-the-grid); only clear land shows it, as desert ground.
 - **Lakes and rivers** get the zone like every other tile; it only shows on their banks. **The sea and its shore** stay normal (OpenTTD's own desert keeps away from water too).
@@ -118,7 +118,7 @@ OSM maps a desert's sand and rock, but not the dry land between them, and not th
 - The rainforest's forests are the Forests feature's download, which in sub-tropical runs even with Forests off (then the forests only give the zone, and no trees are planted).
 - Counted in the survey (`out count`) and the size check at 3.8 KB per area (`BYTES_PER_ZONE_AREA`, measured on the samples' cells in the caching plan's Phase 8), listed in the large-download question as "Desert and rainforest", and shown in progress as "Downloading desert and rainforest".
 - Only the tags above (and `leaf_type`) are read.
-- **Green areas,** only where the box touches a dry region (some tile's share above 0), in every climate as for the zones: `wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|recreation_ground|allotments|cemetery)$"]; wr["leisure"~"^(park|garden|golf_course|pitch)$"]; wr["natural"~"^(grassland|heath|wetland)$"]`, with `out body geom`, on cells, in the survey and the size check (bytes per area measured on the samples), listed in the large-download question as "Green land" and shown in progress as "Downloading green land". Areas smaller than a tile mostly disappear, as for the other areas. The industries' farmland download overlaps it; each stays its own cell download.
+- **Green areas,** only where the box touches a dry region (some tile's share above 0), in every climate as for the zones: `wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|recreation_ground|allotments|cemetery)$"]; wr["leisure"~"^(park|garden|golf_course|pitch)$"]; wr["natural"~"^(grassland|wetland)$"]`, with `out body geom`, on cells, in the survey and the size check at 1.8 KB per area (`BYTES_PER_GREEN_AREA`, measured on Las Vegas: most are small lawns, pitches and gardens), listed in the large-download question as "Green land" and shown in progress as "Downloading green land". Areas smaller than a tile mostly disappear, as for the other areas. The industries' farmland download overlaps it; each stays its own cell download.
 - **The climate data** isn't an Overpass download: every scenario, in any climate, loads the grid from the app's own site once per run (76 KB, a hashed file name, so the browser caches it), since whether the box touches a dry region decides the green download; the sample scripts read it from disk. A failed load fails the run like any download.
 
 ## Ground
@@ -219,11 +219,11 @@ OpenTTD then applies them during growth: a sub-arctic town whose centre is at or
 
 ## Open questions
 
-On dry regions, to settle on the samples (plan, Phase 12):
+On dry regions, settled on the samples (plan, Phase 12):
 
-- **Steppe.** Whether `BSh` (hot steppe) should be dry too, for places like the edges of the Sahara or Australia's interior, where OSM maps little.
-- **The grid and the share.** Whether 0.1° and a half are right at a region's edge, or a finer grid is worth its size.
-- **Scrub and grassland.** Whether `natural=scrub` should stay desert and `natural=grassland` stay normal in a dry region, on what the samples show.
+- **Steppe stays out.** Hot steppe (`BSh`) takes in Delhi, the Sahel's farmland and Monterrey, which would all become desert towns. The cost is cities that look like deserts but are classed steppe: most of the Tucson basin is `BSh`, so its open land stays normal. Adding steppe is a change to the classes `npm run aridity` counts.
+- **0.1° and a half are right.** Against the 1 km map, the dry mask agrees on 97.6% of a 120 km box across Phoenix's desert edge and 97.2% of an 80 km box round Tucson, with the same share dry; the edge is smooth, and the disagreements are the 1 km map's small islands and inlets. A finer grid isn't worth its size.
+- **Scrub and heath are desert, grassland stays green.** Heath around Las Vegas is desert shrubland on the bare hills (17,500 tiles at 1024, as many as the golf courses), so it moved out of the green areas with scrub. Grassland and wetland are rare there (the wetland is the Las Vegas Wash, really green), so they stay.
 
 Settled on the samples (plan, Phase 8):
 
