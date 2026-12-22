@@ -19,6 +19,7 @@ export const TileClass = {
   trees: 4,
   water: 6,
   void: 7,
+  industry: 8,
   tunnelBridge: 9,
 } as const
 export type TileClass = (typeof TileClass)[keyof typeof TileClass]

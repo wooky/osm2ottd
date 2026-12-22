@@ -1,10 +1,15 @@
 /**
  * The chunks of a scenario file, in OpenTTD's own order (docs/scenario/spec.md, "Savegame").
  * Field names and types are OpenTTD 15.3's at savegame version 362 (`saveload/map_sl.cpp`,
- * `misc_sl.cpp`, `settings_sl.cpp`, `town_sl.cpp`, `game_sl.cpp`, `newgrf_sl.cpp`).
+ * `misc_sl.cpp`, `settings_sl.cpp`, `town_sl.cpp`, `industry_sl.cpp`, `game_sl.cpp`,
+ * `newgrf_sl.cpp`).
  */
 import type { Climate } from '../state/climate'
 import { DEFAULT_SNOW_LINE_HEIGHT, LANDSCAPE } from './climate'
+import { cargoSlot, INVALID_CARGO } from './cargo'
+import { Salt, tileHash } from './hash'
+import type { Industry } from './industries'
+import { INDUSTRY_TYPES } from './industryTypes'
 import { ScenarioMap } from './map'
 import type { Chunk } from './savegame/writer'
 import type { Field, TableRecord } from './savegame/table'
@@ -29,6 +34,8 @@ export interface ScenarioOptions {
   /** The sub-arctic snow line; other climates write OpenTTD's default. */
   snowLine?: number
   towns: readonly TownInput[]
+  /** Industries, ids from 0 in order; with none, no industry chunks are written. */
+  industries?: readonly Industry[]
   /** Seeds the game's random state, so the same request gives the same file. */
   seed: number
 }
@@ -388,6 +395,7 @@ export function scenarioChunks(map: ScenarioMap, options: ScenarioOptions): Chun
       fields: TOWN_FIELDS,
       records: options.towns.map((t, k) => townRecord(t, k, options.climate)),
     },
+    ...industryChunks(options),
     // No records: no GameScript, rather than the player's configured one.
     {
       tag: 'GSDT',
@@ -413,6 +421,202 @@ export function scenarioChunks(map: ScenarioMap, options: ScenarioOptions): Chun
         { name: 'palette', type: 'u8' },
       ],
       records: [],
+    },
+  ]
+}
+
+/** `HISTORY_RECORDS`: this month, 24 months, 17 quarters and 19 years. */
+export const HISTORY_RECORDS = 61
+const LAST_MONTH = 1
+/** `PRODLEVEL_DEFAULT`. */
+const PRODLEVEL_DEFAULT = 0x10
+/** `OWNER_NONE` and `INVALID_OWNER`. */
+const OWNER_NONE = 0x10
+const INVALID_OWNER = 0xff
+/** `IndustryConstructionType::MapGeneration`. */
+const CONSTRUCTION_MAP_GENERATION = 2
+/** `NUM_INDUSTRYTYPES`: the builder keeps a row for every possible type, new ones included. */
+const NUM_INDUSTRYTYPES = 240
+
+const INDUSTRY_FIELDS: readonly Field[] = [
+  { name: 'location.tile', type: 'u32' },
+  { name: 'location.w', type: 'u8' },
+  { name: 'location.h', type: 'u8' },
+  // References are saved as index + 1, 0 for none.
+  { name: 'town', type: 'u32' },
+  { name: 'neutral_station', type: 'u32' },
+  { name: 'prod_level', type: 'u8' },
+  { name: 'counter', type: 'u16' },
+  { name: 'type', type: 'u8' },
+  { name: 'owner', type: 'u8' },
+  { name: 'random_colour', type: 'u8' },
+  { name: 'last_prod_year', type: 'i32' },
+  { name: 'was_cargo_delivered', type: 'u8' },
+  { name: 'ctlflags', type: 'u8' },
+  { name: 'founder', type: 'u8' },
+  { name: 'construction_date', type: 'i32' },
+  { name: 'construction_type', type: 'u8' },
+  { name: 'selected_layout', type: 'u8' },
+  { name: 'exclusive_supplier', type: 'u8' },
+  { name: 'exclusive_consumer', type: 'u8' },
+  { name: 'psa', type: 'u32' },
+  { name: 'random', type: 'u16' },
+  { name: 'text', type: 'string' },
+  { name: 'valid_history', type: 'u64' },
+  {
+    name: 'accepted',
+    type: 'struct',
+    fields: [
+      { name: 'cargo', type: 'u8' },
+      { name: 'waiting', type: 'u16' },
+      { name: 'last_accepted', type: 'i32' },
+      { name: 'accumulated_waiting', type: 'u32' },
+      {
+        name: 'history',
+        type: 'struct',
+        fields: [
+          { name: 'accepted', type: 'u16' },
+          { name: 'waiting', type: 'u16' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'produced',
+    type: 'struct',
+    fields: [
+      { name: 'cargo', type: 'u8' },
+      { name: 'waiting', type: 'u16' },
+      { name: 'rate', type: 'u8' },
+      {
+        name: 'history',
+        type: 'struct',
+        fields: [
+          { name: 'production', type: 'u16' },
+          { name: 'transported', type: 'u16' },
+        ],
+      },
+    ],
+  },
+]
+
+/** A list of cargo slots, with the trailing invalid ones dropped, as the industry keeps them. */
+function cargoSlots(climate: Climate, cargos: readonly (string | readonly string[])[]): number[] {
+  const slots = cargos.map((c) => cargoSlot(climate, c))
+  while (slots.length && slots[slots.length - 1] === INVALID_CARGO) slots.pop()
+  return slots
+}
+
+/**
+ * A production rate as OpenTTD's smooth economy randomises it for a new industry:
+ * `(RandomRange(256) + 128) * rate >> 8`, at most 255, the random part from `hash`.
+ */
+export function initialProductionRate(rate: number, hash: number): number {
+  return Math.min(255, (((hash % 256) + 128) * rate) >> 8)
+}
+
+/**
+ * An industry's `INDY` record, as `DoCreateNewIndustry` sets it for an industry built at map
+ * generation (docs/industries/spec.md, "Industry records"): random fields from the industry's
+ * hash, each produced cargo's rate randomised and last month's production set to 8 × the rate.
+ */
+export function industryRecord(
+  industry: Industry,
+  climate: Climate,
+  startYear: number,
+): TableRecord {
+  const type = INDUSTRY_TYPES[industry.type]
+  const seed = industry.seed
+  const produced = cargoSlots(
+    climate,
+    type.produced.map((p) => p.cargo),
+  ).map((cargo, k) => {
+    if (cargo === INVALID_CARGO) return { cargo, waiting: 0, rate: 0, history: [] }
+    const rate = initialProductionRate(
+      type.produced[k].rate,
+      tileHash(industry.tile, Salt.industryProduction + 16 * k),
+    )
+    const history = Array.from({ length: HISTORY_RECORDS }, (_, r) => ({
+      production: r === LAST_MONTH ? rate * 8 : 0,
+      transported: 0,
+    }))
+    return { cargo, waiting: 0, rate, history }
+  })
+  const accepted = cargoSlots(climate, type.accepted).map((cargo) => ({
+    cargo,
+    waiting: 0,
+    last_accepted: 0,
+    accumulated_waiting: 0,
+    history: [],
+  }))
+  return {
+    'location.tile': industry.tile,
+    'location.w': industry.w,
+    'location.h': industry.h,
+    town: industry.town + 1,
+    neutral_station: 0,
+    prod_level: PRODLEVEL_DEFAULT,
+    counter: (seed >>> 4) & 0xfff,
+    type: industry.type,
+    owner: OWNER_NONE,
+    random_colour: seed & 0xf,
+    last_prod_year: startYear,
+    was_cargo_delivered: 0,
+    ctlflags: 0,
+    founder: OWNER_NONE,
+    construction_date: dateAtStartOfYear(startYear),
+    construction_type: CONSTRUCTION_MAP_GENERATION,
+    selected_layout: industry.layout + 1,
+    exclusive_supplier: INVALID_OWNER,
+    exclusive_consumer: INVALID_OWNER,
+    psa: 0,
+    random: (seed >>> 16) & 0xffff,
+    text: '',
+    // `UpdateValidHistory` after the first month: only last month is valid.
+    valid_history: 2n,
+    accepted,
+    produced,
+  }
+}
+
+/**
+ * The industries and the industry builder's state as OpenTTD leaves it after generating a map
+ * (`IndustryBuildData::Reset`): `wanted_inds` the number of industries × 65536, every type's row
+ * reset, so new industries open during the game at the usual pace. Nothing without industries.
+ */
+function industryChunks(options: ScenarioOptions): Chunk[] {
+  const industries = options.industries ?? []
+  if (industries.length === 0) return []
+  return [
+    {
+      tag: 'INDY',
+      kind: 'table',
+      fields: INDUSTRY_FIELDS,
+      records: industries.map((ind) => industryRecord(ind, options.climate, options.startYear)),
+    },
+    {
+      tag: 'IBLD',
+      kind: 'table',
+      fields: [{ name: 'wanted_inds', type: 'u32' }],
+      records: [{ wanted_inds: industries.length * 65536 }],
+    },
+    {
+      tag: 'ITBL',
+      kind: 'table',
+      fields: [
+        { name: 'probability', type: 'u32' },
+        { name: 'min_number', type: 'u8' },
+        { name: 'target_count', type: 'u16' },
+        { name: 'max_wait', type: 'u16' },
+        { name: 'wait_count', type: 'u16' },
+      ],
+      records: Array.from({ length: NUM_INDUSTRYTYPES }, () => ({
+        probability: 0,
+        min_number: 0,
+        target_count: 0,
+        max_wait: 1,
+        wait_count: 0,
+      })),
     },
   ]
 }

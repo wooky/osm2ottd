@@ -66,6 +66,15 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `map.ts`: `TileClass.industry` (8). `hash.ts`: salts for industries, their tiles' random bits, production and fields.
+- `tiles.ts`: `setIndustryTile(map, i, { industry, gfx, randomBits, water })` (not completed, counter 3, stage 2, water class 3 or 0 for the sea, graphics in m5 and m6 bit 2, the tropic zone kept); `setField(map, i, { industry, type, fences })` with the fences in m3, m4 and m6.
+- `industries.ts`: `Industry` (type, layout, first tile, width and height, town, seed); `layoutTiles`, `layoutExtent`; `levelPlatform(map, layout, origin)`, OpenTTD's levelling: the layout and a one-tile margin to the first tile's north corner height, refused (changing nothing) within 2 tiles of the north edges or 1 of the south ones, where a changing corner touches anything but clear land or trees (`CheckCanTerraformSurroundingTiles`, its north-west look included), or where a corner just outside the area is more than 1 from the level; `buildIndustry(map, id, { type, layout, origin, town })`, which writes the tiles (skipping water checks) and returns the industry, its location always including the first tile.
+- `chunks.ts`: `ScenarioOptions.industries`; `INDY` after `CITY` with every field at version 362 (references as index + 1), `industryRecord` (random fields from the seed, production rates by `initialProductionRate`, 61 history records with last month's production 8 × the rate, accepted entries with an empty history, trailing invalid cargo slots dropped), `IBLD` and 240 `ITBL` rows; none of the three without industries.
+- `npm run testmaps`: `4-industries.scn`, 128 × 128: a town with a bank, the other ten land industries of temperate on a grid (three of them levelled on a hill) and an oil rig on the sea.
+- Tests: tile and field bits; levelling up and down, refused at a road and near the edges, allowed beside a road that doesn't change, refused by land more than 1 outside; the power station's second layout (no tile at its first position) and the oil rig's six tiles on the sea; records read back (fields, cargo slots in temperate, sub-arctic and sub-tropical, rates within 0.5–1.5 ×, history), every base type in each of its climates with no invalid cargo, `IBLD` and `ITBL`, and an identical file with `industries` empty or left out.
+
 ### 3. Sites from OSM
 
 - `state/features.ts`: the Industries feature, `supported: false`; `features.industries` in the request and the URL (`features=…,industries`).
@@ -120,7 +129,7 @@ src/
 
 ## Deferred
 
-- **Checks in OpenTTD,** as for the scenario: a scenario with industries in each climate loads in OpenTTD 16 in the Scenario Editor and with Play Scenario; the tiles finish building within the first seconds, power stations smoke and oil rigs get their station; industries produce, accept and grow; farms keep and plant fields; the Scenario Editor can remove and fund industries next to them.
+- **Checks in OpenTTD,** as for the scenario: `4-industries.scn` from `npm run testmaps` (Phase 2) and a scenario with industries in each climate loads in OpenTTD 16 in the Scenario Editor and with Play Scenario; the tiles finish building within the first seconds, power stations smoke and oil rigs get their station; industries produce, accept and grow; farms keep and plant fields; the Scenario Editor can remove and fund industries next to them.
 - **Checks in a browser:** the checkbox, the progress and the result panel under `npm run dev`, with the downloads of a real region.
 
 ## Open questions that affect this plan

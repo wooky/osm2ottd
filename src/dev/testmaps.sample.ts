@@ -7,6 +7,8 @@
  *   3-features.scn  sea and shore around an island, a lake, a river with a step, a road
  *                   bridge over the river, a road tunnel through a ridge, roads on slopes,
  *                   a forest and a small town
+ *   4-industries.scn one of each temperate industry beside a town, some levelled on a slope,
+ *                   and an oil rig on the sea
  *
  * Run with `npm run testmaps`. Each map's layout is described below, with the tiles to look at.
  */
@@ -14,6 +16,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { scenarioChunks, type TownInput } from '../scenario/chunks'
+import { buildIndustry, levelPlatform, type Industry } from '../scenario/industries'
+import { climateIndustries } from '../scenario/industryTypes'
 import { ScenarioMap, Slope } from '../scenario/map'
 import { readSavegame } from '../scenario/savegame/reader'
 import { concatParts, writeSavegame } from '../scenario/savegame/writer'
@@ -46,11 +50,22 @@ function hash(i: number): number {
   return (h ^ (h >>> 16)) >>> 0
 }
 
-function save(name: string, map: ScenarioMap, towns: TownInput[]): void {
+function save(
+  name: string,
+  map: ScenarioMap,
+  towns: TownInput[],
+  industries: Industry[] = [],
+): void {
   expect(map.heightsValid(), `${name}: heights`).toBe(true)
   const file = concatParts(
     writeSavegame(
-      scenarioChunks(map, { startYear: START_YEAR, climate: 'temperate', towns, seed: SEED }),
+      scenarioChunks(map, {
+        startYear: START_YEAR,
+        climate: 'temperate',
+        towns,
+        industries,
+        seed: SEED,
+      }),
     ),
   )
   readSavegame(file) // reads back without errors
@@ -247,4 +262,68 @@ it('3-features: water, a bridge, a tunnel, slopes, trees and a town', () => {
       hasStadium: false,
     },
   ])
+})
+
+/**
+ * 4-industries, 128 × 128 (x, y are OpenTTD tile coordinates; the land is at height 3):
+ *   - town: Industria at (64, 64) with a crossroads (x 54–74, y 54–74) and the bank at (60–61, 66);
+ *   - industries: the other temperate types on a grid, 14 tiles apart, from (12, 12) along x
+ *     then y, each named in the console; the row at y = 40 stands on a hill (up to height 7,
+ *     round (45, 44)), levelled under each industry;
+ *   - sea: x and y ≥ 99 (corners at 0), with the oil rig at (110, 110).
+ */
+it('4-industries: every temperate industry, levelled where needed', () => {
+  const map = new ScenarioMap(128, 128)
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      // Sea beyond x and y = 99, rising 1 per tile to the land; a hill round (45, 44).
+      const seaCap = Math.max(0, 99 - Math.min(x, y))
+      const hill = Math.max(0, 4 - Math.floor(Math.max(Math.abs(x - 45), Math.abs(y - 44)) / 4))
+      map.height[map.index(x, y)] = Math.min(seaCap, 3 + hill)
+    }
+  }
+  setVoidEdges(map)
+  seaAndShore(map)
+
+  const road = { owner: Owner.town, town: 0, roadside: Roadside.paved }
+  straightRoad(map, [54, 64], [74, 64], road)
+  straightRoad(map, [64, 54], [64, 74], road)
+
+  const industries: Industry[] = []
+  const add = (name: string, x: number, y: number) => {
+    const type = climateIndustries('temperate').find((t) => t.name === name)!
+    const origin = map.index(x, y)
+    if (name !== 'bank' && name !== 'oil_rig') {
+      const before = map.height.slice()
+      expect(levelPlatform(map, type.layouts[0], origin), `${name} levelled`).toBe(true)
+      const moved = map.height.filter((h, i) => h !== before[i]).length
+      if (moved) console.log(`4-industries: ${name} levelled ${moved} corners`)
+    }
+    industries.push(
+      buildIndustry(map, industries.length, { type: type.id, layout: 0, origin, town: 0 }),
+    )
+    console.log(`4-industries: ${name} at (${x}, ${y})`)
+  }
+  const grid = climateIndustries('temperate')
+    .map((t) => t.name)
+    .filter((n) => n !== 'bank' && n !== 'oil_rig')
+  grid.forEach((name, k) => add(name, 12 + 14 * (k % 6), 12 + 28 * Math.floor(k / 6)))
+  add('bank', 60, 66)
+  add('oil_rig', 110, 110)
+
+  save(
+    '4-industries.scn',
+    map,
+    [
+      {
+        name: 'Industria',
+        xy: map.index(64, 64),
+        city: false,
+        houses: 0,
+        hasChurch: false,
+        hasStadium: false,
+      },
+    ],
+    industries,
+  )
 })

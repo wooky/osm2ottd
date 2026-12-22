@@ -61,6 +61,11 @@ const TREE_GROUND_GRASS = 0
 /** Base-set tree types are 0–40, from `TREE_TEMPERATE` to the last toyland tree (`tree_map.h`). */
 export const TREE_TYPES = 41
 export const TREE_GROWN = 3
+/** The construction stage and counter `DoCreateNewIndustry` gives tiles built at map generation. */
+const INDUSTRY_GENERATED_STAGE = 2
+const INDUSTRY_GENERATED_COUNTER = 3
+/** `CLEAR_FIELDS`, the clear ground type in m5 bits 2–4. */
+const CLEAR_FIELDS = 3
 /** `TOWN_HOUSE_COMPLETED`: m3 bit 7 set, and m5 holds the age. */
 const HOUSE_COMPLETED_BIT = 0x80
 
@@ -110,6 +115,62 @@ export function setTrees(
     m2: (TREE_GROUND_GRASS << 6) | (3 << 4),
     m3: tree.type,
     m5: ((tree.count - 1) << 6) | (tree.stage ?? TREE_GROWN),
+  })
+}
+
+/**
+ * An industry tile as OpenTTD's map generation leaves it (`MakeIndustry`, then
+ * `DoCreateNewIndustry` with `_generating_world`): not completed, construction stage 2 and counter
+ * 3, so the next tile loop finishes it, as OpenTTD's own would (docs/industries/spec.md, "Industry
+ * tiles"). The tile keeps its tropic zone; `water` is true for a tile on the sea (an oil rig).
+ */
+export function setIndustryTile(
+  map: ScenarioMap,
+  i: number,
+  tile: { industry: number; gfx: number; randomBits: number; water?: boolean },
+): void {
+  if (!Number.isInteger(tile.gfx) || tile.gfx < 0 || tile.gfx > 0x1ff) {
+    throw new RangeError('Industry tile graphics')
+  }
+  const waterClass = tile.water ? WATER_CLASS_SEA : WATER_CLASS_INVALID
+  setAll(map, i, TileClass.industry, {
+    m1: (waterClass << 5) | (INDUSTRY_GENERATED_COUNTER << 2) | INDUSTRY_GENERATED_STAGE,
+    m2: tile.industry,
+    m3: tile.randomBits & 0xff,
+    m5: tile.gfx & 0xff,
+    m6: (tile.gfx >> 8) << 2,
+  })
+}
+
+/** Fence types on the four edges of a field tile, 0 for none (`SetFence`). */
+export interface Fences {
+  ne?: number
+  se?: number
+  sw?: number
+  nw?: number
+}
+
+/**
+ * A farm field (`MakeField`): clear land of the fields ground at full density, owned by nobody,
+ * belonging to farm `industry`, with field type 0–8 and its fences: NE in m3 bits 5–7, SE in m4
+ * bits 2–4, SW in m4 bits 5–7, NW in m6 bits 2–4.
+ */
+export function setField(
+  map: ScenarioMap,
+  i: number,
+  field: { industry: number; type: number; fences?: Fences },
+): void {
+  if (!Number.isInteger(field.type) || field.type < 0 || field.type > 8) {
+    throw new RangeError('Field type')
+  }
+  const f = field.fences ?? {}
+  setAll(map, i, TileClass.clear, {
+    m1: Owner.none,
+    m2: field.industry,
+    m3: field.type | ((f.ne ?? 0) << 5),
+    m4: ((f.se ?? 0) << 2) | ((f.sw ?? 0) << 5),
+    m5: (CLEAR_FIELDS << 2) | 3,
+    m6: (f.nw ?? 0) << 2,
   })
 }
 

@@ -16,4 +16,8 @@ export const Salt = {
   trees: 2,
   houses: 3,
   houseBits: 4,
+  industry: 5,
+  industryBits: 6,
+  industryProduction: 7,
+  fields: 8,
 } as const
