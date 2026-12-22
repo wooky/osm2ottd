@@ -19,7 +19,7 @@ Both come from the selection, like the start year.
 
 - The player picks the climate; the app neither picks nor suggests one.
 - The player sets the snow line, as snow coverage.
-- Desert and rainforest come from the map (OSM) only; OpenTTD's generated desert isn't used.
+- Desert and rainforest come from the map (OSM); OpenTTD's generated desert isn't used. In a dry region (a desert in the Köppen–Geiger climate map), open land that OSM doesn't map as anything green is desert too, towns included (decided December 2026, after Las Vegas came out mostly green; see [Dry regions](#dry-regions)).
 - Town densities are the same in every climate.
 - Snow is written into the file wherever the writer knows how.
 - Town names are the same in every climate.
@@ -37,7 +37,7 @@ Both come from the selection, like the start year.
 | | Temperate | Sub-arctic | Sub-tropical | Toyland |
 |---|---|---|---|---|
 | Snow line | – | from Snow coverage | – | – |
-| Tropic zones | – | – | desert and rainforest from OSM | – |
+| Tropic zones | – | – | desert and rainforest from OSM, and open land in dry regions | – |
 | Ground | grass | snow above the snow line | desert in the desert zone | grass |
 | Houses | temperate set | below-snow and above-snow sets | sub-tropical set | toyland set |
 | Trees on forest tiles | temperate types | sub-arctic types | rainforest types in the rainforest, sub-tropical types elsewhere | toyland types |
@@ -47,10 +47,10 @@ Both come from the selection, like the start year.
 
 The scenario pipeline ([../scenario/spec.md](../scenario/spec.md#pipeline)) gains:
 
-- **Downloads:** the desert and rainforest areas, on cells with the other downloads, in every climate (so that changing the climate downloads nothing; only sub-tropical uses them), counted in the survey and in the size check (see [Desert and rainforest](#desert-and-rainforest)).
+- **Downloads:** the desert and rainforest areas, on cells with the other downloads, in every climate (so that changing the climate downloads nothing; only sub-tropical uses them), counted in the survey and in the size check (see [Desert and rainforest](#desert-and-rainforest)). Where the box touches a dry region, the green areas too, on the same terms (see [Dry regions](#dry-regions)).
 - **Build:** after the roads (step 3), which are the last step to change heights, and before the houses:
   1. **snow line** (sub-arctic), from the finished heights;
-  2. **tropic zones** (sub-tropical), from the desert and rainforest masks.
+  2. **tropic zones** (sub-tropical), from the desert and rainforest masks, and in a dry region the open land filled as desert.
 - Houses and trees are then chosen for the climate, with the snow line and zones known; the ground (snow and desert) is written last, after the void edges, on the tiles that end up as clear land, trees or roads.
 
 ## Snow line
@@ -92,12 +92,34 @@ Only in sub-tropical. Each tile's tropic zone is normal, desert or rainforest.
 - **Everything else** in the zone keeps its zone: water, roads, houses. The zone is two bits of the tile's type byte (bits 0–1), next to the tile class and the bridge bits, and every tile type keeps it.
 - With no desert or rainforest on the map, every tile is normal: a region with neither, such as most of Europe, is played as sub-tropical land without desert. The result panel says how many tiles are desert and rainforest.
 
+### Dry regions
+
+OSM maps a desert's sand and rock, but not the dry land between them, and not the built-up land of a desert city: around Las Vegas only 29% of the map was desert, and the whole valley, city and empty land alike, came out as grass. So in a region whose real climate is a desert, land that OSM leaves open is desert too.
+
+- **Which regions are dry.** A tile is in a dry region when its place is a desert climate, `BWh` (hot desert) or `BWk` (cold desert), in the Köppen–Geiger map for 1991–2020 by Beck et al. (2023, *Scientific Data* 10, 724, doi:10.1038/s41597-023-02549-6; CC BY 4.0). Steppe (`BSh`, `BSk`) isn't dry here: it is grassland, and its towns (Denver, Madrid's outskirts, the Sahel's south) would otherwise need water to grow.
+- **The climate data** is the 1 km map reduced once, by a dev script, to a grid of 0.1° (3,600 × 1,800 cells, about 11 km at the equator), each cell holding the share of its land's 1 km pixels that are `BW*` (0–255; sea pixels have no class). Sea cells up to 3 cells from land take the mean of the known cells around them, ring by ring, so the share holds up to the coast when it is interpolated. The grid is an 8-bit grey PNG built into the app (`src/scenario/data/aridity.png`, 76 KB: mostly 0 or 255, so it compresses well). At each map tile's centre the share is interpolated between the four nearest cells (bilinear), and the tile is in a dry region when it is at least one half (`DRY_SHARE` in `tuning.ts`). The interpolation keeps the region's edge from following the 0.1° cells in steps.
+- **Open land.** In a dry region, a land tile becomes desert unless a desert or rainforest area already gives it a zone, or a green area covers its centre. The green areas, which keep a tile normal:
+
+  | | Tags |
+  |---|---|
+  | Farmland | `landuse` farmland, farmyard, meadow, orchard, vineyard, plantation |
+  | Grass and parks | `landuse` grass, village_green, recreation_ground, allotments, cemetery; `leisure` park, garden, golf_course, pitch |
+  | Wild green land | `natural` grassland, heath, wetland (other than mangrove and swamp, which are rainforest) |
+
+  Forests are already rainforest, and needle-leaved forests stay normal, as they are in any region. `natural=scrub` is left out: in a desert it is the desert's own bushes (the Mojave around Las Vegas).
+- **Overlaps:** rainforest, then desert from OSM areas, then green areas (normal), then the dry fill. A sand area inside a park is desert; a park inside a dry region is normal.
+- **Towns are desert too** where their land isn't green. A desert city is a desert town in OpenTTD: past 60 people it grows only in months it receives food and water (see [Town records](#town-records)). Houses, roads and water keep the zone as in [Onto the grid](#onto-the-grid); only clear land shows it, as desert ground.
+- **Water** tiles get the zone like every other tile; it only shows on their banks.
+- **Outside dry regions nothing changes:** a box that doesn't touch a dry cell gets exactly the zones it gets now, and downloads nothing more.
+
 ### Downloads
 
 - One more download on cells, in every climate (only sub-tropical uses it): `wr["natural"~"^(desert|sand|dune|bare_rock|scree)$"]; wr["landcover"~"^(sand|bare_ground)$"]; wr["wetland"~"^(mangrove|swamp)$"]`, with `out body geom`.
 - The rainforest's forests are the Forests feature's download, which in sub-tropical runs even with Forests off (then the forests only give the zone, and no trees are planted).
 - Counted in the survey (`out count`) and the size check at 3.8 KB per area (`BYTES_PER_ZONE_AREA`, measured on the samples' cells in the caching plan's Phase 8), listed in the large-download question as "Desert and rainforest", and shown in progress as "Downloading desert and rainforest".
 - Only the tags above (and `leaf_type`) are read.
+- **Green areas,** only where the box touches a dry region (some tile's share above 0), in every climate as for the zones: `wr["landuse"~"^(farmland|farmyard|meadow|orchard|vineyard|plantation|grass|village_green|recreation_ground|allotments|cemetery)$"]; wr["leisure"~"^(park|garden|golf_course|pitch)$"]; wr["natural"~"^(grassland|heath|wetland)$"]`, with `out body geom`, on cells, in the survey and the size check (bytes per area measured on the samples), listed in the large-download question as "Green land" and shown in progress as "Downloading green land". Areas smaller than a tile mostly disappear, as for the other areas. The industries' farmland download overlaps it; each stays its own cell download.
+- **The climate data** isn't an Overpass download: the app fetches the grid from its own site the first time a box needs it (the browser caches it), and the sample scripts read it from disk.
 
 ## Ground
 
@@ -185,19 +207,25 @@ OpenTTD then applies them during growth: a sub-arctic town whose centre is at or
 - **Scenario settings → Climate:** all four climates can be chosen; Temperate is the default. Kept in the URL as `climate=` (`arctic`, `tropic`, `toyland`; left out for temperate). An unknown value falls back to temperate.
 - **Scenario settings → Snow coverage:** a list from 0% to 100% in steps of 10, 40% by default, shown only while Sub-arctic is chosen, with the hint "Share of the land above the snow line, as in OpenTTD's new-game settings." Kept in the URL as `snow=` (left out at 40), and kept while another climate is chosen.
 - **Progress:** sub-tropical adds "Downloading desert and rainforest" after the forests.
-- **Result panel:** the climate, and for sub-arctic the snow line ("Snow line: height 9, from 40% snow coverage"), for sub-tropical the desert and rainforest tiles. The import instructions don't change: the file carries its climate, and OpenTTD loads it in that climate whatever the player's own setting.
-- **Attribution:** as now; desert and rainforest are OSM data, covered by the ODbL line.
+- **Result panel:** the climate, and for sub-arctic the snow line ("Snow line: height 9, from 40% snow coverage"), for sub-tropical the desert and rainforest tiles, and in a dry region how much of the desert is its open land ("Desert: 61% of the land, 42% of it unmapped land in a dry region"). The import instructions don't change: the file carries its climate, and OpenTTD loads it in that climate whatever the player's own setting.
+- **Attribution:** desert and rainforest areas are OSM data, covered by the ODbL line. When the dry-region map is used (a sub-tropical box touching a dry region), one more line: "Climate zones: Beck et al. 2023, CC BY 4.0". The app's credits list it too.
 
 ## Out of scope
 
 - NewGRFs, including house, tree and climate sets, and variable snow lines.
-- Cacti, OpenTTD's generated desert and rainforest, and any desert or rainforest not on the map.
+- Cacti, OpenTTD's generated desert and rainforest, and any desert or rainforest not on the map or in a dry region; rainforest from the climate map (tropical rainforest climates, `Af`), which would need the same green-or-not test for jungle.
 - Industries (designed in `docs/industries/`, on top of this).
 - Climate in the heightmap or the town JSON.
 
 ## Open questions
 
-Both were settled on the samples (plan, Phase 8):
+On dry regions, to settle on the samples (plan, Phase 12):
+
+- **Steppe.** Whether `BSh` (hot steppe) should be dry too, for places like the edges of the Sahara or Australia's interior, where OSM maps little.
+- **The grid and the share.** Whether 0.1° and a half are right at a region's edge, or a finer grid is worth its size.
+- **Scrub and grassland.** Whether `natural=scrub` should stay desert and `natural=grassland` stay normal in a dry region, on what the samples show.
+
+Settled on the samples (plan, Phase 8):
 
 - **The desert and rainforest tags** stay as in [Sources](#sources). Bare rock and scree are a quarter of Las Vegas's mapped desert, and on a sub-tropical Alps they only make the bare peaks desert. Most forests have no `leaf_type`, so only broad-leaved ones as rainforest would leave Hong Kong almost none.
 - **Desert-zone towns** are kept as they fall. Built-up land is rarely mapped as sand, so a town centre landed in the desert once in all the sample runs; such a town needs food and water past 60 people, as OpenTTD's own desert towns do.

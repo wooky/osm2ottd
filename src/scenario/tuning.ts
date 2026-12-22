@@ -106,3 +106,9 @@ export const FIELD_TILES = 6
 export const FIELD_TILES_ARCTIC = 10
 /** `SetupFarmFieldFence`'s fence for sub-arctic and sub-tropical fields, used everywhere. */
 export const FIELD_FENCE = 3
+
+/**
+ * A tile is in a dry region when the desert-climate share at its centre is at least this
+ * (docs/climate/spec.md, "Dry regions").
+ */
+export const DRY_SHARE = 0.5

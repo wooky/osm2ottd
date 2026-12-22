@@ -70,7 +70,7 @@ This was the starting point; the [plan](plan.md) has since built all four climat
 ## Decisions (December 2026)
 
 - **Snow line:** the player's choice, as snow coverage in Scenario settings.
-- **Desert and rainforest:** from the map (OSM land cover) only.
+- **Desert and rainforest:** from the map (OSM land cover). Added December 2026: in a dry region, from a climate map, open land OSM doesn't map as green is desert too, towns included (Las Vegas came out mostly green from OSM alone).
 - **Climate:** chosen by the player, with no suggestions.
 - **House densities:** the same in every climate.
 - **Snow:** written into the file wherever the writer knows how to write it.

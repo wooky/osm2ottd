@@ -1,6 +1,6 @@
 import { unzlibSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { encodeGreyscalePng, type PngText } from './png'
+import { decodePng, decodePngPixels, encodeGreyscalePng, type PngText } from './png'
 
 interface Chunk {
   type: string
@@ -131,5 +131,15 @@ describe('encodeGreyscalePng', () => {
     expect(() => encodeGreyscalePng(new Uint8Array(1), 1, 1, [['x'.repeat(80), 'x']])).toThrow(
       /keyword/,
     )
+  })
+})
+
+describe('decodePngPixels', () => {
+  it('reads back a grey PNG as written, and as RGBA', () => {
+    const pixels = Uint8Array.from({ length: 6 * 3 }, (_, i) => (i * 37) % 256)
+    const png = encodeGreyscalePng(pixels, 6, 3)
+    expect(decodePngPixels(png)).toEqual({ width: 6, height: 3, channels: 1, pixels })
+    const { rgba } = decodePng(png)
+    expect([...rgba.subarray(4, 8)]).toEqual([37, 37, 37, 255])
   })
 })

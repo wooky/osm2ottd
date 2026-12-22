@@ -18,7 +18,8 @@
     "houses": "vitest run --config vitest.samples.config.ts src/dev/houses.sample.ts",
     "industries": "vitest run --config vitest.samples.config.ts src/dev/industries.sample.ts",
     "cellcheck": "vitest run --config vitest.samples.config.ts src/dev/cellcheck.sample.ts",
-    "cachecheck": "vitest run --config vitest.samples.config.ts src/dev/cachecheck.sample.ts"
+    "cachecheck": "vitest run --config vitest.samples.config.ts src/dev/cachecheck.sample.ts",
+    "aridity": "vitest run --config vitest.samples.config.ts src/dev/aridity.sample.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -32,6 +33,7 @@
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-svelte": "^3.24.1",
     "fake-indexeddb": "^6.2.9",
+    "geotiff": "^3.0.5",
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
     "prettier": "^3.10.3",

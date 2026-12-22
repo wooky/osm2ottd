@@ -12,7 +12,7 @@ This is the order for building what [spec.md](spec.md) describes: scenarios in O
 
 ## Stack
 
-No new dependencies. Suggested changes:
+No new dependencies for Phases 1–8. Phases 9–12 (dry regions) add one development dependency, `geotiff` (MIT), used only by the dev script that reduces the Köppen–Geiger map. Suggested changes:
 
 ```
 src/
@@ -21,7 +21,8 @@ src/
   scenario/
     climate.ts          per-climate facts: landscape number, tree ranges, house set, goals
     snowLine.ts         CalculateCoverageLine on the map's heights
-    zones.ts            desert and rainforest areas to tropic zones (ZoneCollector)
+    zones.ts            desert and rainforest areas to tropic zones (ZoneCollector); the dry fill
+    aridity.ts          the dry-region grid: decode, share at a point, dry tiles of a map
     ground.ts           snow and desert on clear, tree, road and bridge/tunnel tiles
     houses.ts           all 110 house types with climate flags
     forests.ts          tree types by climate and zone
@@ -33,6 +34,9 @@ src/
     ScenarioResult.svelte    climate, snow line, zone tiles
   dev/
     houses.sample.ts    reads ~/OpenTTD's town_land.h and compares it with houses.ts
+    aridity.sample.ts   reduces the 1 km Köppen–Geiger GeoTIFF to the grid below
+  scenario/data/
+    aridity.png         share of desert climate per 0.1° cell (CC BY 4.0, Beck et al. 2023)
 ```
 
 ## Phases
@@ -206,10 +210,59 @@ The open questions, answered on the samples:
 - **Town centres in the desert are kept.** A town is built-up land, which OSM doesn't map as sand, so centres almost never fall in the desert: once in all the runs (Sunrise Manor in Las Vegas at 256, where a tile is 156 m). Such a town needs food and water past 60 people, as an OpenTTD desert town does.
 - **A sub-tropical region:** Las Vegas, as above.
 
+### 9. The dry-region grid
+
+Dry regions (spec, [Dry regions](spec.md#dry-regions)), added in December 2026 after Las Vegas came out mostly green.
+
+- `src/dev/aridity.sample.ts` (`npm run aridity`): reads the 1991–2020 1 km GeoTIFF from Beck et al. (2023) from a path given in `KOPPEN=` (downloaded by hand from the authors' site, not kept in the repo), counts the `BWh` and `BWk` pixels in each 0.1° cell, and writes `src/scenario/data/aridity.png`, 3,600 × 1,800, 8-bit grey (share × 255, rounded). It prints the file's size and a few known places' shares (Las Vegas, Phoenix, Cairo, Denver, Utrecht) as a check, and the class numbers it took from the archive's `legend.txt`.
+- `scenario/aridity.ts`: `AridityGrid` (the grey values, decoded with the PNG decoder the Terrarium tiles use), `dryShare(grid, lat, lon)` (bilinear between the four nearest cell centres, wrapping in longitude and clamped at the poles), `dryTiles(grid, mapGrid)` (a mask of the map's tiles whose centre's share is at least `DRY_SHARE`, turned with the orientation like every other mask) and `touchesDry(grid, box)`.
+- `tuning.ts`: `DRY_SHARE = 0.5`.
+- `scenario/sources/aridity.ts`: loads `aridity.png` from the app's own site (imported with Vite's `?url`, so it gets a hashed name and the right path from the worker) once per worker; the sample scripts read it from disk. A failed load is an error like any failed download.
+- The credits (`README` and the app's about text): the data's citation and licence.
+- Tests: a synthetic 8 × 4 grid for the interpolation (a cell's centre, halfway between cells, across the antimeridian, at the poles), `dryTiles` on a box straddling a dry edge and turned, `touchesDry` on boxes in, out and at the edge.
+
+**Done when** the tests pass, `npm run aridity` writes the PNG, and its printed shares are 1 for Las Vegas, Phoenix and Cairo and 0 for Denver and Utrecht.
+
+**Status (December 2026):** done.
+
+- The data: `koppen_geiger_tif.zip` from the figshare record (doi:10.6084/m9.figshare.21789074, 131 MB), its `1991_2020/koppen_geiger_0p00833333.tif`: 43,200 × 21,600 pixels of 1/120° from 180° W, 90° N, one byte per pixel, 0 for the sea and 1–30 for the classes in `legend.txt` (4 `BWh`, 5 `BWk`). The archive also has a 0.1° map, but it holds one class per cell, not a share, so the script reduces the 1 km map itself.
+- `src/dev/aridity.sample.ts` (`npm run aridity`, `KOPPEN=` the GeoTIFF): reads the file in bands of whole cells through `geotiff` (3.0.5, MIT, a development dependency), counts each 12 × 12-pixel cell's land and desert pixels, and writes the share of its land. Sea cells up to `SEA_REACH` (3) cells from land take the mean of the known cells around them, one ring per pass, so coastal deserts (Dubai, Lima, the Namib) keep their share up to the shore. It checks the file's origin and resolution, writes the PNG, decodes it again and checks the five places. The run takes about 40 s and writes the same bytes each time: 3,600 × 1,800, 76 KB, 262,843 cells at least half dry; Las Vegas, Phoenix and Cairo 1.00, Denver and Utrecht 0.00.
+- `heightmap/png.ts`: the PNG reader moved here from `dev/sampleData.ts` (which re-exports it) as `decodePngPixels` (the stored bytes, any channel count) and `decodePng` (RGBA), so the app decodes the grid itself, the same in every browser, rather than through a canvas.
+- `scenario/aridity.ts`: `AridityGrid`, `decodeAridity` (checks a grey PNG of 2:1), `dryShare`, `dryTiles(grid, mapGrid)` and `touchesDry(grid, bounds)` (whether any cell the box's places interpolate from holds a share: the cells under the box and one more round it), `ARIDITY_ATTRIBUTION`. `DRY_SHARE = 0.5` in `tuning.ts`.
+- `scenario/sources/aridity.ts`: `createAriditySource({deps, url, read})`, fetching with the usual retries, keeping the decoded grid, and loading again after a failure; `read` replaces the fetch for the sample scripts. Nothing in the app uses it yet (Phase 11), so the build doesn't include the PNG yet.
+- `README.md`: a Data section crediting OSM, Terrain Tiles and the Köppen–Geiger map with its citation and licence; the result panel's attribution line comes in Phase 11.
+- Tests: `aridity.test.ts` (a cell's centre, halfway between two and four cells, across the antimeridian and with unwrapped longitudes, past the first and last rows to the poles; the PNG's shape; `dryTiles` across a dry edge and turned; `touchesDry` in, within half a cell, far off and across the antimeridian), `sources/aridity.test.ts` (one fetch kept, retries then a fresh load, `read`), and a grey round trip in `png.test.ts`.
+
+### 10. Green land and the dry fill
+
+- `sources/overpass.ts`: the green-areas query (spec, [Downloads](spec.md#downloads)) as a `CellDownload`, in the `ScenarioSurvey` only when `touchesDry`, in every climate; `fetchGreen`.
+- `size.ts`: `BYTES_PER_GREEN_AREA`, first taken as the zones' 3.8 KB, and "Green land" in the estimate and the large-download question.
+- `zones.ts`: `greenArea(tags)` (the spec's table, mangroves and swamps excluded), a third bit in `ZoneCollector`'s mask for green areas, and `fillDry(map, mask, dry)`: every inner land tile in the dry mask with neither zone bit nor the green bit becomes desert, in the spec's order of overlaps. `ZoneStats` gains `dryFillTiles`.
+- Tests: each green tag in and out (scrub out, mangrove rainforest); a park in a dry region stays normal and a sand area in it is desert; rainforest wins; void and sea untouched; a box outside dry regions makes no green request and the same zones as before; the survey and the size check.
+
+**Done when** the tests pass.
+
+### 11. Pipeline, panel and credits
+
+- Pipeline: in sub-tropical, the grid is loaded and the dry mask made after the terrain; the green download after the zones (stage `green`, "Downloading green land"), only when the box touches a dry region; the fill with the zones, before the houses, so the towns' growth goals and the desert ground follow from it as they do now. In other climates the green download still runs where the box is dry, so switching to sub-tropical downloads nothing.
+- `ScenarioResult` and `ScenarioStats`: the dry fill's share of the desert; the attribution line "Climate zones: Beck et al. 2023, CC BY 4.0" when the grid was used.
+- Tests: a sub-tropical run over a fake dry grid (open land desert, a park normal, a town's clear land desert and its centre's goals applying); the same box in temperate downloads the green areas but writes no zones; a box outside dry regions makes the same file as before, byte for byte; the progress stages; the attribution line.
+
+**Done when** the tests pass.
+
+### 12. Dry regions on the samples
+
+- `npm run scenarios`: the report gives each sub-tropical map's dry share, desert from OSM areas and from the dry fill, green tiles kept normal, and town centres in the desert; the preview shows the fill in a lighter yellow than mapped desert.
+- A second dry region if Las Vegas alone doesn't settle the open questions (for example Phoenix, whose edges are steppe, or Cairo, where desert meets the Nile's farmland).
+- Measure `BYTES_PER_GREEN_AREA` on the samples' cells.
+- Settle the spec's open questions on the samples: steppe, the grid and the share, scrub and grassland.
+- Docs in step with what was built.
+
+**Done when** the report is in this plan, Las Vegas's valley is desert apart from its parks, golf courses and farms, the other regions are unchanged, and the open questions are answered.
+
 ## Deferred
 
 - **Checks in OpenTTD,** as for the scenario: each climate's samples load in OpenTTD 16 in the Scenario Editor and with Play Scenario, show the right climate, snow and desert, keep them unchanged after a few game months (the tile loop agrees with what was written), and their towns grow when given food and water.
-- **Checks in a browser:** a scenario of each climate generates under `npm run dev` (Phase 7), with the menu's Snow coverage and the result panel's lines as tested.
 - **Checks in a browser:** a scenario of each climate generates under `npm run dev` (Phase 7), with the menu's Snow coverage and the result panel's lines as tested.
 - **Industries** (`docs/industries/`), which build on the climate's zones and snow line.
 
@@ -217,3 +270,4 @@ The open questions, answered on the samples:
 
 - **The desert and rainforest tags** (spec): settled in Phase 8 on the samples, as they were; changing them is a change to `zones.ts` and the query only.
 - **A sub-tropical sample region:** Las Vegas (Phase 8).
+- **Dry regions** (spec): whether steppe is dry, whether 0.1° and a half are right, and whether scrub and grassland are classed right; settled in Phase 12.
