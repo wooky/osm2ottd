@@ -19,7 +19,7 @@ import { SOURCE_TILE_SIZE, sourcePixelSize } from '../heightmap/tiles'
 import { generateScenario } from '../scenario/pipeline'
 import type { ScenarioSource } from '../scenario/sources/overpass'
 import type { TownSource } from '../towns/sources/overpass'
-import { ROOT } from './sampleData'
+import { diskAridity, ROOT } from './sampleData'
 
 const SIZE = 4096
 const request: GenerateRequest = {
@@ -184,6 +184,7 @@ it('a 4096 × 4096 scenario', { timeout: 60 * 60 * 1000 }, async () => {
     coastline,
     towns,
     data,
+    aridity: diskAridity(),
     confirmCoastline: async () => true,
     chooseLarge: async () => 'buildings',
     onProgress: (p) => {

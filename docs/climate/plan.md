@@ -258,6 +258,14 @@ Dry regions (spec, [Dry regions](spec.md#dry-regions)), added in December 2026 a
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `pipeline.ts`: `ScenarioDeps.aridity` (an `AriditySource`, required, so no caller can leave the fill out by mistake). Every scenario loads the grid right after the terrain and asks `touchesDry(grid, request.bounds)`; when it does, the survey wants `green` and the green areas are downloaded after the zones (stage `green`), in every climate, into the zone collector in sub-tropical only. In sub-tropical over a dry box, `fillDry` runs on `dryTiles(grid, mapGrid)` just before `writeZones`, which is before the industries and houses, so the industries' climate rules, the desert ground and the towns' goals all see it; the attribution gets "Climate zones: Beck et al. 2023, CC BY 4.0". `ScenarioStats.dryFillTiles`.
+- `worker.ts`: one `createAriditySource({ onRetry })` per worker. `sources/aridity.ts` passes `onRetry` on, so a retried grid load shows like other retries. The sample scripts that run the pipeline (`samples`, `cachecheck`, `memory`) use `diskAridity()` from `sampleData.ts`, which reads the PNG from the repo.
+- `ScenarioResult.svelte`: "5,000 tiles of desert (3,200 of them open land in a dry region), 0 tiles of rainforest"; the note only when the fill made desert.
+- The build: Vite emits `assets/aridity-<hash>.png` (78 KB) and the worker resolves it next to itself (`new URL(…, self.location.href)`).
+- Tests: a sub-tropical run over a fully dry grid (the green download after the zones, a park normal, open land desert, the forest rainforest, houses and most clear land desert, the town's centre in the desert, the attribution line); the same in temperate (green downloaded, no zones, no attribution); a box away from the only dry cell (no green request or stage, and the same bytes as with no dry cell at all); a grid that fails to load fails the run; the panel's line with and without the fill.
+
 ### 12. Dry regions on the samples
 
 - `npm run scenarios`: the report gives each sub-tropical map's dry share, desert from OSM areas and from the dry fill, green tiles kept normal, and town centres in the desert; the preview shows the fill in a lighter yellow than mapped desert.

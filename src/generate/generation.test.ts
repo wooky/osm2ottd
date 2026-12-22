@@ -309,6 +309,7 @@ const scenario: ScenarioResult = {
     snowTiles: 0,
     desertTiles: 0,
     rainforestTiles: 0,
+    dryFillTiles: 0,
     industries: {},
     sitesDropped: { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 },
     fieldTiles: 0,

@@ -28,6 +28,7 @@ import { createScenarioSource } from '../scenario/sources/overpass'
 import {
   cachedDeps,
   decodePng,
+  diskAridity,
   REGIONS,
   regionBounds,
   ROOT,
@@ -195,6 +196,7 @@ async function runRegion(region: Region, sizes: MapSize[]) {
         coastline: createOverpassSource({ deps: cachedDeps }),
         towns: createTownSource({ deps: cachedDeps }),
         data: createScenarioSource({ deps: cachedDeps }),
+        aridity: diskAridity(),
         confirmCoastline: async () => true,
         chooseLarge: async (e) => {
           report.push(

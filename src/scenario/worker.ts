@@ -11,6 +11,7 @@ import { createTownSource } from '../towns/sources/overpass'
 import { generateScenario } from './pipeline'
 import type { FromWorker, ToWorker } from './protocol'
 import { createScenarioSource } from './sources/overpass'
+import { createAriditySource } from './sources/aridity'
 
 const scope = self as unknown as DedicatedWorkerGlobalScope
 const post = (message: FromWorker, transfer: Transferable[] = []) =>
@@ -21,6 +22,9 @@ let answerSize: ((sizing: TownSizing) => void) | undefined
 
 const onRetry = ({ error, ...info }: RetryInfo) =>
   post({ type: 'retry', retry: { ...info, message: error.message, kind: error.kind } })
+
+/** The dry-region grid, loaded once for the worker's run. */
+const aridity = createAriditySource({ onRetry })
 
 scope.onmessage = async (event: MessageEvent<ToWorker>) => {
   const message = event.data
@@ -40,6 +44,7 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
       coastline: createOverpassSource({ onRetry }),
       towns: createTownSource({ onRetry }),
       data: createScenarioSource({ onRetry }),
+      aridity,
       onProgress: (progress) => post({ type: 'progress', progress }),
       confirmCoastline: (estimate) =>
         new Promise((resolve) => {

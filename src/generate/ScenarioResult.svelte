@@ -19,6 +19,9 @@
   const n = (x: number) => x.toLocaleString('en-US')
   const plural = (x: number, one: string, many: string) => `${n(x)} ${x === 1 ? one : many}`
   const dropped = $derived(droppedLine(s.sitesDropped))
+  const dryNote = $derived(
+    s.dryFillTiles ? ` (${n(s.dryFillTiles)} of them open land in a dry region)` : '',
+  )
 </script>
 
 <h2>Scenario ready</h2>
@@ -74,7 +77,7 @@
   {/if}
   {#if request.climate === 'tropic'}
     <li>
-      {plural(s.desertTiles, 'tile', 'tiles')} of desert, {plural(
+      {plural(s.desertTiles, 'tile', 'tiles')} of desert{dryNote}, {plural(
         s.rainforestTiles,
         'tile',
         'tiles',

@@ -500,6 +500,7 @@ function scenarioResult(patch: Partial<ScenarioResult> = {}): ScenarioResult {
       snowTiles: 0,
       desertTiles: 0,
       rainforestTiles: 0,
+      dryFillTiles: 0,
       industries: {},
       sitesDropped: { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 },
       fieldTiles: 0,
@@ -605,6 +606,24 @@ describe('GeneratePanel for scenarios', () => {
       /5,000 tiles of desert, 1 tile of rainforest/,
     )
     expect(screen.queryByText(/Snow line/)).toBeNull()
+  })
+
+  it('says how much of the desert is open land in a dry region', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', { ...scenarioRequest, climate: 'tropic' })
+    handlers().onDone(
+      scenarioResult({
+        stats: {
+          ...scenarioResult().stats,
+          desertTiles: 5000,
+          dryFillTiles: 3200,
+          rainforestTiles: 0,
+        },
+      }),
+    )
+    expect((await screen.findByText(/of desert/)).textContent?.replace(/\s+/g, ' ')).toMatch(
+      /5,000 tiles of desert \(3,200 of them open land in a dry region\), 0 tiles of rainforest/,
+    )
   })
 
   it('shows neither for toyland', async () => {

@@ -4,7 +4,12 @@
  * loaded at most once per worker. The sample scripts pass their own `load`, reading it from disk.
  */
 import aridityUrl from '../data/aridity.png?url'
-import { defaultFetchDeps, fetchWithRetry, type FetchDeps } from '../../heightmap/fetch'
+import {
+  defaultFetchDeps,
+  fetchWithRetry,
+  type FetchDeps,
+  type RetryInfo,
+} from '../../heightmap/fetch'
 import { ARIDITY_ATTRIBUTION, decodeAridity, type AridityGrid } from '../aridity'
 
 const SOURCE = 'Climate zones'
@@ -19,6 +24,7 @@ export interface AriditySource {
 export interface AridityOptions {
   deps?: FetchDeps
   url?: string
+  onRetry?: (info: RetryInfo) => void
   /** Instead of fetching: the PNG's bytes (the sample scripts read the file). */
   read?: (signal?: AbortSignal) => Promise<Uint8Array>
 }
@@ -32,7 +38,7 @@ export function createAriditySource(opts: AridityOptions = {}): AriditySource {
       const res = await fetchWithRetry(
         url,
         {},
-        { source: SOURCE, retryDelaysMs: RETRY_DELAYS_MS, signal, deps },
+        { source: SOURCE, retryDelaysMs: RETRY_DELAYS_MS, signal, deps, onRetry: opts.onRetry },
       )
       return new Uint8Array(await res.arrayBuffer())
     })

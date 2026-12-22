@@ -33,7 +33,15 @@ import type { Climate } from '../state/climate'
 import type { MapSize } from '../state/mapSize'
 import { createTownSource } from '../towns/sources/overpass'
 import { createDiskStore } from './diskStore'
-import { decodePng, REGIONS, regionBounds, ROOT, USER_AGENT, type Region } from './sampleData'
+import {
+  decodePng,
+  diskAridity,
+  REGIONS,
+  regionBounds,
+  ROOT,
+  USER_AGENT,
+  type Region,
+} from './sampleData'
 
 const OUT = `${ROOT}cachecheck/`
 
@@ -81,6 +89,7 @@ async function run(label: string, request: GenerateRequest, store: DownloadCache
     coastline: createOverpassSource(sources),
     towns: createTownSource(sources),
     data: createScenarioSource(sources),
+    aridity: diskAridity(),
     confirmCoastline: async () => true,
     chooseLarge: async () => 'buildings',
     onProgress: (p) => {

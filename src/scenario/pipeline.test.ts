@@ -34,6 +34,11 @@ import {
 } from './sources/overpass'
 import type { OverpassWaterWay } from './waterInput'
 import type { OverpassAreaElement } from '../geo/raster'
+import { latToY, lngToX } from '../geo/mercator'
+import { encodeGreyscalePng } from '../heightmap/png'
+import { ARIDITY_ATTRIBUTION } from './aridity'
+import { cellTile } from './cells'
+import { createAriditySource } from './sources/aridity'
 
 const everything: GenerateRequest = {
   version: 1,
@@ -238,6 +243,25 @@ function dataSource(counts: Partial<ScenarioCounts> = {}) {
   } satisfies ScenarioSource
 }
 
+/**
+ * A dry-region grid of 45° cells: every cell at `share` (0–255), or only `cell` (row, column) at
+ * it with the rest at 0.
+ */
+function aridSource(share: number, cell?: [row: number, col: number]) {
+  const shares = new Uint8Array(8 * 4).fill(cell ? 0 : share)
+  if (cell) shares[cell[0] * 8 + cell[1]] = share
+  const png = encodeGreyscalePng(shares, 8, 4)
+  return createAriditySource({ read: async () => png })
+}
+
+/** The map tile (default orientation) whose centre is nearest a place in `everything`'s box. */
+function tileAt(lat: number, lon: number): number {
+  const g = mapGrid(everything)
+  const col = Math.floor((lngToX(lon) - g.rect.left) / g.tileWidth)
+  const row = Math.floor((latToY(lat) - g.rect.top) / g.tileHeight)
+  return cellTile(g, col, row)
+}
+
 function deps<P extends Partial<ScenarioDeps> = Record<never, never>>(patch?: P) {
   const progress: ScenarioProgress[] = []
   const base = {
@@ -245,6 +269,7 @@ function deps<P extends Partial<ScenarioDeps> = Record<never, never>>(patch?: P)
     coastline,
     towns: townSource(),
     data: dataSource(),
+    aridity: aridSource(0),
     confirmCoastline: vi.fn(async () => true),
     chooseLarge: vi.fn<ScenarioDeps['chooseLarge']>(async () => 'buildings'),
     onProgress: (p: ScenarioProgress) => progress.push(p),
@@ -480,6 +505,7 @@ describe('generateScenario', () => {
       snowTiles: 0,
       desertTiles: 0,
       rainforestTiles: 0,
+      dryFillTiles: 0,
       industries: {},
       sitesDropped: { climate: 0, notAllowed: 0, tooClose: 0, noRoom: 0, noTown: 0 },
       fieldTiles: 0,
@@ -509,6 +535,7 @@ describe('generateScenario', () => {
         water: feature === 'water',
         forests: feature === 'forests',
         zones: true,
+        green: false,
         industries: false,
       })
       // Every scenario downloads the zones; only sub-tropical uses them.
@@ -551,6 +578,97 @@ describe('generateScenario', () => {
     expect(desertGround).toBeGreaterThan(0)
     expect(desertRoads).toBeGreaterThan(0)
     expect(desertRoads).toBeLessThan(roads)
+  })
+
+  describe('dry regions', () => {
+    // A park north-west of Utrecht; the sand lies east of the town's centre.
+    const park = {
+      type: 'way',
+      id: 500,
+      tags: { leisure: 'park' },
+      geometry: [
+        { lat: 52.4, lon: 5.3 },
+        { lat: 52.4, lon: 5.5 },
+        { lat: 52.3, lon: 5.5 },
+        { lat: 52.3, lon: 5.3 },
+        { lat: 52.4, lon: 5.3 },
+      ],
+    }
+    const dry = (climate: GenerateRequest['climate']) => {
+      const d = deps({ aridity: aridSource(255) })
+      d.deps.data.fetchGreen.mockImplementation(async (_survey, onAreas, o) => {
+        onAreas([park])
+        o?.onPiece?.(1, 1)
+      })
+      return { ...d, request: { ...everything, climate } }
+    }
+
+    it('makes open land desert in a dry region, keeping green land, towns included', async () => {
+      const { deps: d, progress, request } = dry('tropic')
+      const r = await generateScenario(request, d)
+      expect(d.data.count.mock.calls[0][1]).toMatchObject({ green: true })
+      expect(d.data.fetchGreen).toHaveBeenCalledTimes(1)
+      const stages = progress.map((p) => p.stage)
+      expect(stages.indexOf('green')).toBeGreaterThan(stages.indexOf('zones'))
+      expect(r.attribution).toContain(ARIDITY_ATTRIBUTION)
+
+      const save = read(r.parts)
+      const type = chunk(save, 'MAPT', 'riff').data
+      const m5 = chunk(save, 'MAP5', 'riff').data
+      const zone = (i: number) => type[i] & 0x03
+      expect(zone(tileAt(52.35, 5.4))).toBe(0) // the park
+      expect(zone(tileAt(51.7, 5.4))).toBe(1) // open land
+      expect(zone(tileAt(52.3, 5.8))).toBe(2) // the forest, rainforest
+      // The town's houses west of the sand are desert too, on the dry fill.
+      let [desertHouses, desertGround, clear] = [0, 0, 0]
+      for (let i = 0; i < type.length; i++) {
+        const cls = type[i] >> 4
+        if (cls === TileClass.house && zone(i) === 1) desertHouses++
+        if (cls === TileClass.clear) {
+          clear++
+          if (((m5[i] >> 2) & 7) === 5) desertGround++
+        }
+      }
+      expect(desertHouses).toBeGreaterThan(0)
+      expect(desertGround).toBeGreaterThan(clear / 2)
+      expect(r.stats.dryFillTiles).toBeGreaterThan(0)
+      expect(r.stats.desertTiles).toBeGreaterThan(r.stats.dryFillTiles)
+      // The town's centre is in the desert, so its food and water goals apply.
+      const [town] = chunk(save, 'CITY', 'table').records
+      expect(zone(town.xy as number)).toBe(1)
+    })
+
+    it('downloads the green land in other climates too, but writes no zones', async () => {
+      const { deps: d, request } = dry('temperate')
+      const r = await generateScenario(request, d)
+      expect(d.data.fetchGreen).toHaveBeenCalledTimes(1)
+      expect(r.stats).toMatchObject({ desertTiles: 0, rainforestTiles: 0, dryFillTiles: 0 })
+      expect(r.attribution).not.toContain(ARIDITY_ATTRIBUTION)
+    })
+
+    it('changes nothing for a box away from every dry region', async () => {
+      const request = { ...everything, climate: 'tropic' as const }
+      const far = deps({ aridity: aridSource(255, [3, 0]) })
+      const none = deps()
+      const a = await generateScenario(request, far.deps)
+      const b = await generateScenario(request, none.deps)
+      expect(far.deps.data.count.mock.calls[0][1]).toMatchObject({ green: false })
+      expect(far.deps.data.fetchGreen).not.toHaveBeenCalled()
+      expect(far.progress.map((p) => p.stage)).not.toContain('green')
+      expect(a.stats.dryFillTiles).toBe(0)
+      expect(a.attribution).not.toContain(ARIDITY_ATTRIBUTION)
+      expect(concatParts(a.parts)).toEqual(concatParts(b.parts))
+    })
+
+    it('fails like a download when the grid can’t be loaded', async () => {
+      const aridity = createAriditySource({
+        read: async () => {
+          throw new FetchError('Climate zones: no answer', 'network', 'Climate zones')
+        },
+      })
+      const { deps: d } = deps({ aridity })
+      await expect(generateScenario(everything, d)).rejects.toMatchObject({ kind: 'network' })
+    })
   })
 
   describe('industries', () => {

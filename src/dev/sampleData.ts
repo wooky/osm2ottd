@@ -12,6 +12,7 @@ import { OVERPASS_ENDPOINTS } from '../heightmap/sources/overpass'
 import { cellName, type Cell } from '../cache/cells'
 import { cellKey, queryKey, setDefaultDownloadCache } from '../cache/store'
 import { createDiskStore, requestFile } from './diskStore'
+import { createAriditySource } from '../scenario/sources/aridity'
 import type { MapSize } from '../state/mapSize'
 
 export interface Region {
@@ -93,6 +94,12 @@ export const cachedDeps: FetchDeps = {
     writeFileSync(file, bytes)
     return new Response(bytes, { status: res.status, headers: res.headers })
   },
+}
+
+/** The dry-region grid, read from the repo rather than fetched. */
+export function diskAridity() {
+  const file = new URL('../scenario/data/aridity.png', import.meta.url).pathname
+  return createAriditySource({ read: async () => new Uint8Array(readFileSync(file)) })
 }
 
 /** A square box of `km` around the centre, square in Mercator so square maps have square tiles. */

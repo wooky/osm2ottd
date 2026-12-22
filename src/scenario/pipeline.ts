@@ -12,7 +12,9 @@ import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
 import { houseSetAt } from './houses'
 import { snowLine } from './snowLine'
 import { writeDesert, writeSnow } from './ground'
-import { writeZones, ZoneCollector } from './zones'
+import { fillDry, writeZones, ZoneCollector } from './zones'
+import { ARIDITY_ATTRIBUTION, dryTiles, touchesDry } from './aridity'
+import type { AriditySource } from './sources/aridity'
 import { DEFAULT_CLIMATE, type Climate } from '../state/climate'
 import { FetchError } from '../heightmap/fetch'
 import { heightmapTerrain, heightmapFileName, type Stage } from '../heightmap/pipeline'
@@ -74,6 +76,8 @@ export interface ScenarioDeps {
   coastline: CoastlineSource
   towns: TownSource
   data: ScenarioSource
+  /** The dry-region grid (docs/climate/spec.md, "Dry regions"). */
+  aridity: AriditySource
   /** Asked when the coastline download will be large; resolves false to cancel. */
   confirmCoastline: (estimate: CoastlineEstimate) => Promise<boolean>
   /**
@@ -112,6 +116,8 @@ export interface ScenarioStats {
   /** Sub-tropical tiles in the desert and the rainforest zone. */
   desertTiles: number
   rainforestTiles: number
+  /** Of the desert tiles, those that are open land in a dry region rather than mapped desert. */
+  dryFillTiles: number
   /** Industries built, by type name (`IndustryType.name`). */
   industries: Record<string, number>
   /** Sites that got no industry, by reason. */
@@ -215,6 +221,11 @@ export async function generateScenario(
   const map = terrainMap(image.pixels, image.width, image.height, terrain.highestPeak)
   seaAndShore(map)
   const metres = tileMetres(grid)
+  // Dry regions: where the box touches one, the green areas are downloaded in every climate, so
+  // switching to sub-tropical downloads nothing more; only sub-tropical fills the dry land.
+  const aridity = await deps.aridity.load(signal)
+  check()
+  const dry = touchesDry(aridity, request.bounds)
 
   // The survey and one size check for everything. The town pipeline hands its estimate over
   // when it has one; otherwise the check runs without it.
@@ -229,6 +240,7 @@ export async function generateScenario(
         water,
         forests: forestAreas,
         zones: true,
+        green: dry,
         industries: industriesOn,
       },
       pieceProgress('count'),
@@ -304,6 +316,16 @@ export async function generateScenario(
     download('zones', sized.zonesMegabytes),
   )
   check()
+  if (dry) {
+    await deps.data.fetchGreen(
+      surveyed,
+      (a) => {
+        if (tropic) zoneIn.addAreas(a)
+      },
+      download('green', sized.greenMegabytes),
+    )
+    check()
+  }
   if (industriesOn) {
     await deps.data.fetchIndustries(
       surveyed,
@@ -347,8 +369,11 @@ export async function generateScenario(
   // The snow line from the heights the roads and town centres leave, before the industries
   // level their land; after them nothing changes a height.
   const snow = request.climate === 'arctic' ? snowLine(map, request.snowCoverage) : null
-  // The zones before the industries, whose climate rules read them.
+  // The zones before the industries, whose climate rules read them, and before the houses, so the
+  // towns' growth goals and the desert ground follow from them.
+  if (tropic && dry) fillDry(map, zoneIn.mask, dryTiles(aridity, grid))
   const zones = tropic ? writeZones(map, zoneIn.mask) : null
+  if (tropic && dry) attribution.push(ARIDITY_ATTRIBUTION)
   progress('build', 3, steps)
   const industries: Industry[] = []
   const sitesDropped: Record<SiteDrop, number> = industriesOn
@@ -436,6 +461,7 @@ export async function generateScenario(
       snowTiles: snowy?.snowyGround ?? 0,
       desertTiles: zones?.desertTiles ?? 0,
       rainforestTiles: zones?.rainforestTiles ?? 0,
+      dryFillTiles: zones?.dryFillTiles ?? 0,
       industries: industryCounts(industries),
       sitesDropped,
       fieldTiles,
