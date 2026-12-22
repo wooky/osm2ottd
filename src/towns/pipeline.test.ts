@@ -121,7 +121,10 @@ describe('generateTowns', () => {
     const s = source()
     const { deps: d, progress } = deps(s)
     const r = await generateTowns(request, d)
-    expect(s.places).toHaveBeenCalledWith(expect.anything(), undefined)
+    expect(s.places).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ signal: undefined }),
+    )
     expect(d.chooseLarge).not.toHaveBeenCalled()
     expect(s.fetchLandUse).not.toHaveBeenCalled()
     expect(r.sizing).toBe('buildings')

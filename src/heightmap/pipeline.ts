@@ -4,6 +4,7 @@
  * Pure apart from the injected data sources, so it runs the same in a Web Worker and in tests.
  * See docs/heightmap/spec.md, "Pipeline".
  */
+import { downloadMeter, type StageBytes } from '../cache/progress'
 import { orientImage } from '../geo/orientation'
 import { unproject } from '../geo/mercator'
 import { realWorldSize } from '../geo/measure'
@@ -20,7 +21,7 @@ import { recommendedHeight, seaFromElevation, toGrey } from './heights'
 import { encodeGreyscalePng, type PngText } from './png'
 import { createResampler } from './resample'
 import { needsConfirmation, type CoastlineEstimate, type CoastlineSource } from './sources/overpass'
-import type { ElevationSource } from './sources/terrarium'
+import { BYTES_PER_TERRARIUM_TILE, type ElevationSource } from './sources/terrarium'
 import { planElevationTiles, type MapGrid } from './tiles'
 
 export type Stage =
@@ -30,6 +31,8 @@ export interface Progress {
   stage: Stage
   done: number
   total: number
+  /** A download stage's bytes. */
+  bytes?: StageBytes
 }
 
 export interface PipelineDeps {
@@ -131,8 +134,8 @@ export async function heightmapTerrain(
   deps: Omit<PipelineDeps, 'appVersion'>,
 ): Promise<Terrain> {
   const { signal } = deps
-  const progress = (stage: Stage, done: number, total: number) =>
-    deps.onProgress?.({ stage, done, total })
+  const progress = (stage: Stage, done: number, total: number, bytes?: StageBytes) =>
+    deps.onProgress?.({ stage, done, total, ...(bytes && { bytes }) })
   const check = () => {
     if (signal?.aborted) throw cancelled()
   }
@@ -152,12 +155,14 @@ export async function heightmapTerrain(
     if (needsConfirmation(estimate) && !(await deps.confirmLarge(estimate))) throw cancelled()
 
     const index = new CrossingIndex(grid.width, grid.height)
-    progress('coastline', 0, 1)
+    const meter = downloadMeter((d, t, b) => progress('coastline', d, t, b), {
+      estimate: estimate.megabytes * 1e6,
+    })
     await deps.coastline.fetchCoastlines(
       grid,
       estimate,
       (way) => index.addWay(wayToTileCoords(grid, way)),
-      { signal, onPiece: (done, total) => progress('coastline', done, total) },
+      { signal, ...meter },
     )
     check()
     crossings = index
@@ -166,12 +171,19 @@ export async function heightmapTerrain(
   // Elevation.
   const resampler = createResampler(grid, plan.zoom, plan.tiles)
   let tilesDone = 0
-  progress('elevation', 0, plan.tiles.length)
+  const tiles = plan.tiles.length
+  const cachedTiles = (await deps.elevation.cachedTiles?.(plan.tiles)) ?? 0
+  check()
+  const meter = downloadMeter((d, t, b) => progress('elevation', d, t, b), {
+    estimate: (tiles - cachedTiles) * BYTES_PER_TERRARIUM_TILE,
+    total: tiles,
+  })
   await deps.elevation.fetchTiles(
     plan.tiles,
-    (tile, elevations) => {
+    (tile, elevations, size) => {
       resampler.add(tile, elevations)
-      progress('elevation', ++tilesDone, plan.tiles.length)
+      if (size) meter.onBytes(size.bytes, size.cached)
+      meter.onPiece(++tilesDone, tiles)
     },
     signal,
   )

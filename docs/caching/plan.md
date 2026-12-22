@@ -317,6 +317,22 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- **`src/cache/progress.ts`** (new): `StageBytes` (`downloaded`, `cached`, `estimate`), `ByteProgress` (`onPiece`, `onBytes`), `downloadMeter` (a stage's requests and bytes, emitted on every change), `sumBytes`, and `requestCounter`, which counts the requests of several downloads in turn (the road layers, the street layers) as one, all known so far. Before, several parts counted parts instead of requests.
+- **Bytes from the downloads:** `fetchCells` takes `onBytes` and calls it for each cell handed on (its stored size, cached or not). The town source's `places(grid, opts)` (it took a signal), `fetchBuildings`, `fetchLandUse`, the coastlines and every scenario download forward it. Terrarium's `onTile` gets each tile's size and whether it was cached, and `ElevationSource.cachedTiles(tiles)` counts the cached ones (`BYTES_PER_TERRARIUM_TILE`, 91 KB, measured on the samples' 1,052 tiles).
+- **Progress:** `Progress`, `TownProgress` and `ScenarioProgress` carry `bytes` on download stages. The estimate comes from the size check (coastlines, buildings, land use, each scenario download) or from the uncached tiles (elevation); places and town streets have none.
+- **Estimates:** `ScenarioEstimate.cachedByDownload` (megabytes per download besides the towns'). The coastline and town estimates already had theirs. The questions only ever looked at what is to download, as Phase 4 and 5 left them.
+- **`generation.svelte.ts`:** the running state keeps each stage's latest `bytes` (`downloads`); the done state has the run's `DownloadTotals`.
+- **`GeneratePanel.svelte`:** `megabytes`, the download stages' lines ("Downloading buildings: 3 of 7 requests, 40 of 85 MB", "Roads: from the cache", "Elevation from the cache: 12 of 40 tiles"), `cachedLabel` under the progress, `downloadedLabel` under every result, "(N MB cached)" after the coastline and building sizes and each scenario row (`scenarioDownloads` keeps a row with much cached and little to download), and `scenarioTotalLabel`.
+- **`GenerateButton.svelte`:** the menu ends with "Cached downloads: N MB" (read when it opens), **Clear** (disabled during a run or when empty; the menu stays open) and **Keep** (hidden without `persist()`, "Kept" once granted or already persisted). The cache and `navigator.storage` are props for the tests.
+- **Tests:** the meter, sums and request counter; `fetchCells`' bytes, downloaded and cached; a nudged town box's estimate (three columns cached, one to download) and the question skipped however much is cached; the scenario estimate's cached rows; Terrarium's cached-tile count and sizes; the heightmap's elevation bytes and estimate; the panel's lines, the line from the cache while running and the result's line; the menu's size, Clear (and not during a run), Keep's states, and no cache section without a cache.
+- **Behaviour to know:**
+  - Elevation isn't in the questions' 100 MB: they stay about the OpenStreetMap downloads. A 4096 map's tiles alone can pass 100 MB.
+  - The survey's count requests aren't in the bytes (a few kilobytes), nor are `nearest` queries.
+  - A stage with nothing to download and nothing cached (an empty area) reads "0 of 0 requests" for a moment, not "from the cache".
+  - The menu's figure is the main thread's view of the shared IndexedDB cache; a run in a worker that is still writing isn't counted until the menu is opened again.
+
 ### 8. Samples and tuning
 
 - `npm run samples` and `npm run scenarios` run on the disk store. `npm run cachecheck`, a new dev script, runs every sample region through these scenarios and writes a table to the report:

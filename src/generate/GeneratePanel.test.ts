@@ -5,6 +5,10 @@ import type { ScenarioEstimate } from '../scenario/size'
 import type { TownsResult } from '../towns/pipeline'
 import GeneratePanel, {
   aboutCount,
+  cachedLabel,
+  downloadedLabel,
+  megabytes,
+  scenarioTotalLabel,
   largeDownloadLabel,
   scenarioDownloads,
   largeTownsLabel,
@@ -51,7 +55,65 @@ describe('labels', () => {
       'Downloading elevation: 37 of 120 tiles',
     )
     expect(stageLabel({ stage: 'coastline', done: 0, total: 1 })).toBe(
-      'Downloading coastlines: 0 of 1 piece',
+      'Downloading coastlines: 0 of 1 request',
+    )
+  })
+
+  it('describes a download’s bytes, and one the cache holds whole', () => {
+    expect(megabytes(4_260_000)).toBe('4.3 MB')
+    expect(megabytes(85_400_000)).toBe('85 MB')
+    expect(
+      stageLabel({
+        stage: 'buildings',
+        done: 3,
+        total: 7,
+        bytes: { downloaded: 40e6, cached: 120e6, estimate: 85e6 },
+      }),
+    ).toBe('Downloading buildings: 3 of 7 requests, 40 of 85 MB')
+    // Streets have no estimate.
+    expect(
+      stageLabel({ stage: 'streets', done: 1, total: 2, bytes: { downloaded: 2.5e6, cached: 0 } }),
+    ).toBe('Downloading town streets: 1 of 2 requests, 2.5 MB')
+    expect(
+      stageLabel({ stage: 'roads', done: 0, total: 0, bytes: { downloaded: 0, cached: 3e6 } }),
+    ).toBe('Roads: from the cache')
+    // Nothing to download and nothing cached: an empty download, not one from the cache.
+    expect(
+      stageLabel({ stage: 'zones', done: 0, total: 0, bytes: { downloaded: 0, cached: 0 } }),
+    ).toBe('Downloading desert and rainforest: 0 of 0 requests, 0 MB')
+    expect(
+      stageLabel({
+        stage: 'elevation',
+        done: 12,
+        total: 40,
+        bytes: { downloaded: 1.1e6, cached: 2e6, estimate: 2.7e6 },
+      }),
+    ).toBe('Downloading elevation: 12 of 40 tiles, 1.1 of 2.7 MB')
+    expect(
+      stageLabel({
+        stage: 'elevation',
+        done: 12,
+        total: 40,
+        bytes: { downloaded: 0, cached: 2e6, estimate: 0 },
+      }),
+    ).toBe('Elevation from the cache: 12 of 40 tiles')
+  })
+
+  it('describes what came from the cache, and what was downloaded', () => {
+    expect(cachedLabel({})).toBeNull()
+    expect(
+      cachedLabel({
+        elevation: { downloaded: 1, cached: 10e6 },
+        buildings: { downloaded: 1, cached: 300e6 },
+      }),
+    ).toBe('310 MB from the cache')
+    expect(downloadedLabel({ downloaded: 0, cached: 0 })).toBeNull()
+    expect(downloadedLabel({ downloaded: 140e6, cached: 310e6 })).toBe(
+      'Downloaded 140 MB, 310 MB from the cache.',
+    )
+    expect(downloadedLabel({ downloaded: 3.2e6, cached: 0 })).toBe('Downloaded 3.2 MB.')
+    expect(downloadedLabel({ downloaded: 0, cached: 5e6 })).toBe(
+      'Downloaded nothing, 5 MB from the cache.',
     )
   })
 
@@ -91,6 +153,16 @@ describe('labels', () => {
         counts: new Map(),
       }),
     ).toMatch(/1 minute\.$/)
+    expect(
+      largeDownloadLabel({
+        ways: 1,
+        megabytes: 120,
+        seconds: 20,
+        cachedMegabytes: 40.4,
+        cells: [],
+        counts: new Map(),
+      }),
+    ).toMatch(/about 120 MB from OpenStreetMap \(40 MB cached\) and/)
   })
 })
 
@@ -109,6 +181,48 @@ describe('GeneratePanel', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(run.cancel).toHaveBeenCalled()
     expect(screen.queryByRole('region', { name: 'Heightmap generation' })).toBeNull()
+  })
+
+  it('shows the bytes from the cache while running, and the run’s bytes with the result', async () => {
+    const { generation, handlers } = setup()
+    generation.start('heightmap', request)
+    handlers().onProgress({
+      stage: 'coastline',
+      done: 1,
+      total: 1,
+      bytes: { downloaded: 2e6, cached: 0, estimate: 2e6 },
+    })
+    expect(
+      await screen.findByText('Downloading coastlines: 1 of 1 request, 2 of 2 MB'),
+    ).toBeTruthy()
+    expect(screen.queryByText(/from the cache/)).toBeNull()
+    handlers().onProgress({
+      stage: 'elevation',
+      done: 5,
+      total: 10,
+      bytes: { downloaded: 1e6, cached: 30e6, estimate: 1e6 },
+    })
+    expect(await screen.findByText('30 MB from the cache')).toBeInTheDocument()
+    // A later event of the same stage replaces its bytes; other stages' stay.
+    handlers().onProgress({
+      stage: 'elevation',
+      done: 10,
+      total: 10,
+      bytes: { downloaded: 1e6, cached: 60e6, estimate: 1e6 },
+    })
+    handlers().onProgress({ stage: 'classify', done: 0, total: 1 })
+    expect(await screen.findByText('60 MB from the cache')).toBeInTheDocument()
+    handlers().onDone({
+      kind: 'heightmap',
+      png: new Uint8Array([1]),
+      fileName: 'a.png',
+      width: 512,
+      height: 256,
+      highestPeak: 57,
+      attribution: [],
+    })
+    expect(await screen.findByText('Downloaded 3 MB, 60 MB from the cache.')).toBeInTheDocument()
+    expect(generation.state).toMatchObject({ downloads: { downloaded: 3e6, cached: 60e6 } })
   })
 
   it('asks about a large download', async () => {
@@ -205,10 +319,10 @@ describe('town labels', () => {
     expect(stageLabel({ stage: 'places', done: 0, total: 1 })).toBe('Finding towns…')
     expect(stageLabel({ stage: 'count', done: 3, total: 40 })).toBe('Counting buildings…')
     expect(stageLabel({ stage: 'buildings', done: 3, total: 12 })).toBe(
-      'Downloading buildings: 3 of 12 pieces',
+      'Downloading buildings: 3 of 12 requests',
     )
     expect(stageLabel({ stage: 'land-use', done: 1, total: 1 })).toBe(
-      'Downloading land use: 1 of 1 piece',
+      'Downloading land use: 1 of 1 request',
     )
     expect(stageLabel({ stage: 'towns', done: 0, total: 1 })).toBe('Measuring towns…')
     expect(stageLabel({ stage: 'write', done: 0, total: 1 })).toBe('Writing the file…')
@@ -238,6 +352,19 @@ describe('town labels', () => {
     ).toBe(
       'This area has about 16 million buildings. Downloading them needs about 477 MB from OpenStreetMap and may take a long time.',
     )
+    const partly = {
+      buildingCells: [],
+      landUseCells: [],
+      buildingCounts: new Map(),
+      landUseCounts: new Map(),
+      buildingCachedMegabytes: 210,
+      landUseCachedMegabytes: 0,
+      buildings: 4_000_000,
+      landUseAreas: 0,
+      buildingMegabytes: 120,
+      landUseMegabytes: 0,
+    }
+    expect(largeTownsLabel(partly)).toMatch(/about 120 MB from OpenStreetMap \(210 MB cached\)/)
   })
 
   it('knows which names need a font', () => {
@@ -255,7 +382,7 @@ describe('GeneratePanel for towns', () => {
     handlers().onProgress({ stage: 'buildings', done: 3, total: 12 })
     expect(await screen.findByRole('region', { name: 'Town file generation' })).toBeInTheDocument()
     expect(screen.getByText('Generating town file')).toBeInTheDocument()
-    expect(screen.getByText('Downloading buildings: 3 of 12 pieces')).toBeInTheDocument()
+    expect(screen.getByText('Downloading buildings: 3 of 12 requests')).toBeInTheDocument()
     expect(screen.getByText(/can take a few minutes/)).toBeInTheDocument()
   })
 
@@ -391,6 +518,7 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
   industriesMegabytes: 0,
   totalMegabytes: 142,
   cachedMegabytes: 0,
+  cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 },
   ...patch,
 })
 
@@ -493,24 +621,47 @@ describe('GeneratePanel for scenarios', () => {
     )
     expect(stageLabel({ stage: 'count', done: 0, total: 1 }, 'towns')).toBe('Counting buildings…')
     expect(stageLabel({ stage: 'roads', done: 1, total: 4 })).toBe(
-      'Downloading roads: 1 of 4 pieces',
+      'Downloading roads: 1 of 4 requests',
     )
     expect(stageLabel({ stage: 'streets', done: 2, total: 2 })).toBe(
-      'Downloading town streets: 2 of 2 pieces',
+      'Downloading town streets: 2 of 2 requests',
     )
     expect(stageLabel({ stage: 'industries', done: 1, total: 2 })).toBe(
-      'Downloading industries: 1 of 2 pieces',
+      'Downloading industries: 1 of 2 requests',
     )
     expect(stageLabel({ stage: 'build', done: 1, total: 5 })).toBe('Building the map…')
+  })
+
+  it('lists what the cache holds of each download, and in all', async () => {
+    const e = scenarioEstimate({
+      zonesMegabytes: 0.1,
+      cachedMegabytes: 310,
+      cachedByDownload: { roads: 0, water: 120, forests: 0, zones: 40, industries: 0 },
+    })
+    expect(scenarioDownloads(e)).toEqual([
+      { label: 'Forests', megabytes: 90, cachedMegabytes: 0 },
+      { label: 'Water', megabytes: 40, cachedMegabytes: 120 },
+      { label: 'Roads', megabytes: 12, cachedMegabytes: 0 },
+      // Nothing to download, but much cached: still listed.
+      { label: 'Desert and rainforest', megabytes: 0.1, cachedMegabytes: 40 },
+    ])
+    expect(scenarioTotalLabel(e)).toBe('About 142 MB to download, 310 MB from the cache.')
+    expect(scenarioTotalLabel(scenarioEstimate())).toBe('About 142 MB to download.')
+
+    const { generation, handlers } = setup()
+    generation.start('scenario', scenarioRequest)
+    handlers().onQuestion({ kind: 'scenario', estimate: e })
+    expect((await screen.findByText('Water')).textContent).toMatch(/about 40 MB \(120 MB cached\)/)
+    expect(screen.getByText('About 142 MB to download, 310 MB from the cache.')).toBeTruthy()
   })
 
   it('lists each download, the largest first, without the empty ones', () => {
     expect(
       scenarioDownloads(scenarioEstimate({ roadsMegabytes: 0.2, industriesMegabytes: 7 })),
     ).toEqual([
-      { label: 'Forests', megabytes: 90 },
-      { label: 'Water', megabytes: 40 },
-      { label: 'Industries', megabytes: 7 },
+      { label: 'Forests', megabytes: 90, cachedMegabytes: 0 },
+      { label: 'Water', megabytes: 40, cachedMegabytes: 0 },
+      { label: 'Industries', megabytes: 7, cachedMegabytes: 0 },
     ])
   })
 
@@ -520,7 +671,7 @@ describe('GeneratePanel for scenarios', () => {
     handlers().onProgress({ stage: 'water', done: 1, total: 3 })
     expect(await screen.findByRole('region', { name: 'Scenario generation' })).toBeInTheDocument()
     expect(screen.getByText('Generating scenario')).toBeInTheDocument()
-    expect(screen.getByText('Downloading water: 1 of 3 pieces')).toBeInTheDocument()
+    expect(screen.getByText('Downloading water: 1 of 3 requests')).toBeInTheDocument()
     expect(screen.getByText(/can take a few minutes/)).toBeInTheDocument()
   })
 

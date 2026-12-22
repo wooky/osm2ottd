@@ -241,6 +241,7 @@ describe('Generation', () => {
         industriesMegabytes: 0,
         totalMegabytes: 120,
         cachedMegabytes: 0,
+        cachedByDownload: { roads: 0, water: 0, forests: 0, zones: 0, industries: 0 },
       },
     })
     generation.answer('continue')

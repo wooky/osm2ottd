@@ -3,7 +3,7 @@ import type { FetchDeps } from '../heightmap/fetch'
 import { cellAt, cellBounds, cellName, parseCellName, type Cell } from './cells'
 import { batchQuery, cellBatches, fetchCells, splitAnswer, type CellText } from './cellFetch'
 import { csvHeader, JSON_HEADER, type CellDownload } from './downloads'
-import { cellKey, createMemoryStore } from './store'
+import { bodySize, cellKey, createMemoryStore } from './store'
 import { BATCH_MEGABYTES, CELL_BATCH } from './tuning'
 
 const cell = (name: string) => parseCellName(name)
@@ -250,6 +250,29 @@ describe('fetchCells', () => {
       [1, 2],
       [2, 2],
     ])
+  })
+
+  it('reports each cell’s bytes, downloaded or from the cache', async () => {
+    const store = createMemoryStore()
+    const onBytes = vi.fn()
+    const server = fakeServer()
+    const texts: string[] = []
+    const opts = {
+      store,
+      request: server.request,
+      onCell: (c: CellText) => texts.push(c.text),
+      onBytes,
+    }
+    const first = await fetchCells(jsonDownload, cells, opts)
+    expect(onBytes.mock.calls).toEqual(texts.map((t) => [bodySize(t), false]))
+    expect(onBytes.mock.calls.reduce((n, [b]) => n + b, 0)).toBeLessThanOrEqual(
+      first.downloadedBytes,
+    )
+    onBytes.mockClear()
+    texts.length = 0
+    const second = await fetchCells(jsonDownload, cells, opts)
+    expect(onBytes.mock.calls).toEqual(texts.map((t) => [bodySize(t), true]))
+    expect(onBytes.mock.calls.reduce((n, [b]) => n + b, 0)).toBe(second.cachedBytes)
   })
 
   it("uses the cell's own bounds in its query", () => {

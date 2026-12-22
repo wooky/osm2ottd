@@ -7,6 +7,7 @@
  * as OpenTTD does); the town survey and one size check for every download; the downloads, each into
  * its collector; the towns and their streets; the build in the spec's order; the write.
  */
+import { downloadMeter, type StageBytes } from '../cache/progress'
 import { DEFAULT_SNOW_LINE_HEIGHT } from './climate'
 import { houseSetAt } from './houses'
 import { snowLine } from './snowLine'
@@ -31,12 +32,7 @@ import { placeTownIndustries } from './townIndustries'
 import { RoadCollector } from './roadInput'
 import { planRoads } from './roads'
 import { needsQuestion, scenarioEstimate, type ScenarioEstimate } from './size'
-import {
-  layersFor,
-  mainRoadClasses,
-  type ScenarioSource,
-  type ScenarioSurvey,
-} from './sources/overpass'
+import { mainRoadClasses, type ScenarioSource, type ScenarioSurvey } from './sources/overpass'
 import { seaAndShore, terrainMap } from './terrain'
 import { setVoidEdges } from './tiles'
 import {
@@ -68,6 +64,8 @@ export interface ScenarioProgress {
   stage: ScenarioStage
   done: number
   total: number
+  /** A download stage's bytes. */
+  bytes?: StageBytes
 }
 
 export interface ScenarioDeps {
@@ -180,6 +178,13 @@ export async function generateScenario(
     signal,
     onPiece: (done: number, total: number) => progress(stage, done, total),
   })
+  /** A download stage's progress, with its bytes and the size check's estimate. */
+  const download = (stage: ScenarioStage, megabytes?: number) => ({
+    signal,
+    ...downloadMeter((done, total, bytes) => deps.onProgress?.({ stage, done, total, bytes }), {
+      estimate: megabytes === undefined ? undefined : megabytes * 1e6,
+    }),
+  })
   const { features } = request
   const towns = features.towns
   const roads = features.roads
@@ -214,7 +219,7 @@ export async function generateScenario(
   // when it has one; otherwise the check runs without it.
   // The desert and rainforest areas come with every scenario, whatever the climate.
   let sizing: TownSizing | null = null
-  const surveys: { last?: ScenarioSurvey } = {}
+  const surveys: { last?: ScenarioSurvey; estimate?: ScenarioEstimate } = {}
   const sizeCheck = async (townEstimate: TownEstimate | null): Promise<TownSizing | null> => {
     const survey = await deps.data.count(
       grid,
@@ -230,6 +235,7 @@ export async function generateScenario(
     check()
     surveys.last = survey
     const estimate = scenarioEstimate(survey.counts, townEstimate, survey.cachedBytes)
+    surveys.estimate = estimate
     sizing = needsQuestion(estimate) ? await deps.chooseLarge(estimate) : 'buildings'
     if (!sizing) throw cancelled()
     return sizing
@@ -248,6 +254,7 @@ export async function generateScenario(
   }
   if (!sizing) await sizeCheck(null)
   const surveyed = surveys.last!
+  const sized = surveys.estimate!
   const anyData = !!roads || water || forestAreas || industriesOn || found.towns.length > 0
   if (anyData && !attribution.includes(deps.data.attribution)) {
     attribution.push(deps.data.attribution)
@@ -256,17 +263,19 @@ export async function generateScenario(
   // Downloads, each into its collector.
   const roadWays = new RoadCollector(grid)
   if (roads) {
-    progress('roads', 0, 1)
-    await deps.data.fetchRoads(surveyed, (w) => roadWays.addWays(w), pieceProgress('roads'))
+    await deps.data.fetchRoads(
+      surveyed,
+      (w) => roadWays.addWays(w),
+      download('roads', sized.roadsMegabytes),
+    )
     check()
   }
   const waterIn = new WaterCollector(grid)
   if (water) {
-    progress('water', 0, 1)
     await deps.data.fetchWater(
       surveyed,
       { areas: (e) => waterIn.addAreas(e), lines: (w) => waterIn.addLines(w) },
-      pieceProgress('water'),
+      download('water', sized.waterMegabytes),
     )
     check()
   }
@@ -274,7 +283,6 @@ export async function generateScenario(
   const zoneIn = new ZoneCollector(grid)
   const siteIn = new IndustryCollector(grid)
   if (forestAreas) {
-    progress('forests', 0, 1)
     await deps.data.fetchForests(
       surveyed,
       (a) => {
@@ -282,26 +290,24 @@ export async function generateScenario(
         if (tropic) zoneIn.addAreas(a)
         if (forestSites) siteIn.addElements(a)
       },
-      pieceProgress('forests'),
+      download('forests', sized.forestsMegabytes),
     )
     check()
   }
   // Downloaded in every climate; only sub-tropical has the zones.
-  progress('zones', 0, 1)
   await deps.data.fetchZones(
     surveyed,
     (a) => {
       if (tropic) zoneIn.addAreas(a)
     },
-    pieceProgress('zones'),
+    download('zones', sized.zonesMegabytes),
   )
   check()
   if (industriesOn) {
-    progress('industries', 0, 1)
     await deps.data.fetchIndustries(
       surveyed,
       (e) => siteIn.addElements(e),
-      pieceProgress('industries'),
+      download('industries', sized.industriesMegabytes),
     )
     check()
   }
@@ -313,13 +319,12 @@ export async function generateScenario(
     const classes = streetClasses(metres).filter((c) => !whole.includes(c))
     const boxes = streetBoxes(map, grid, area)
     if (classes.length && boxes.length) {
-      progress('streets', 0, layersFor(classes).length)
       await deps.data.fetchStreets(
         grid,
         boxes,
         classes,
         (w) => roadWays.addWays(w, (t) => area.streets[t] > 0),
-        pieceProgress('streets'),
+        download('streets'),
       )
       check()
     }

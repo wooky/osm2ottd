@@ -8,6 +8,7 @@
  * caller cell by cell and kept nowhere, so the caller can add each to its tile counts and let it
  * go before the next arrives.
  */
+import type { ByteProgress } from '../../cache/progress'
 import { fetchCells } from '../../cache/cellFetch'
 import type { Cell } from '../../cache/cells'
 import { boxCells, csvHeader, JSON_HEADER, type CellDownload } from '../../cache/downloads'
@@ -97,16 +98,14 @@ export function needsConfirmation(estimate: TownEstimate): boolean {
   return estimate.buildingMegabytes > CONFIRM_ABOVE_MB
 }
 
-export interface CellProgress {
-  /** After each request, with the requests done and all of them known so far. */
-  onPiece?: (done: number, total: number) => void
+export interface CellProgress extends ByteProgress {
   signal?: AbortSignal
 }
 
 export interface TownSource {
   readonly attribution: string
   /** The box's cities, towns and villages, each once, with tags and centres. */
-  places(grid: MapGrid, signal?: AbortSignal): Promise<OverpassPlaces>
+  places(grid: MapGrid, opts?: CellProgress): Promise<OverpassPlaces>
   /** Which building and land-use cells to fetch, and how much of them is to download. */
   count(grid: MapGrid, opts?: CellProgress): Promise<TownEstimate>
   /** The estimate's building cells, handing over each cell's CSV with the cell it is for. */
@@ -134,7 +133,10 @@ export function createTownSource(opts: OverpassSourceOptions = {}): TownSource {
     signal,
   })
 
-  async function places(grid: MapGrid, signal?: AbortSignal): Promise<OverpassPlaces> {
+  async function places(
+    grid: MapGrid,
+    { onPiece, onBytes, signal }: CellProgress = {},
+  ): Promise<OverpassPlaces> {
     // A place in more than one cell's answer is kept once.
     const byId = new Map<string, OverpassPlaceElement>()
     await fetchCells(PLACES, boxCells(PLACES, townArea(grid)), {
@@ -146,6 +148,8 @@ export function createTownSource(opts: OverpassSourceOptions = {}): TownSource {
           if (!byId.has(key)) byId.set(key, e)
         }
       },
+      onBatch: onPiece,
+      onBytes,
     })
     return { elements: [...byId.values()] }
   }
@@ -182,17 +186,18 @@ export function createTownSource(opts: OverpassSourceOptions = {}): TownSource {
     places,
     count,
 
-    async fetchBuildings(estimate, onData, { onPiece, signal } = {}) {
+    async fetchBuildings(estimate, onData, { onPiece, onBytes, signal } = {}) {
       await fetchCells(BUILDINGS, estimate.buildingCells, {
         store,
         request: request(signal),
         estimates: estimates(estimate.buildingCounts, BYTES_PER_BUILDING),
         onCell: ({ text, cell }) => onData(text, cell),
         onBatch: onPiece,
+        onBytes,
       })
     },
 
-    async fetchLandUse(estimate, onData, { onPiece, signal } = {}) {
+    async fetchLandUse(estimate, onData, { onPiece, onBytes, signal } = {}) {
       await fetchCells(LAND_USE, estimate.landUseCells, {
         store,
         request: request(signal),
@@ -203,6 +208,7 @@ export function createTownSource(opts: OverpassSourceOptions = {}): TownSource {
             cell,
           ),
         onBatch: onPiece,
+        onBytes,
       })
     },
   }

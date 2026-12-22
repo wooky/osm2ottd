@@ -4,6 +4,7 @@
  * injected, so this can be tested without one.
  */
 import { getContext, setContext } from 'svelte'
+import { sumBytes, type StageBytes } from '../cache/progress'
 import type { FetchErrorKind, RetryInfo } from '../heightmap/fetch'
 import type { HeightmapResult, Progress } from '../heightmap/pipeline'
 import type { CoastlineEstimate } from '../heightmap/sources/overpass'
@@ -24,6 +25,11 @@ export interface RetryNotice extends Omit<RetryInfo, 'error'> {
 export type ErrorKind = FetchErrorKind | 'internal'
 
 export type RunProgress = Progress | TownProgress | ScenarioProgress
+
+export interface DownloadTotals {
+  downloaded: number
+  cached: number
+}
 
 /** A question the run asks before a large download. */
 export type Question =
@@ -65,6 +71,8 @@ export type GenerationState =
       retry: RetryNotice | null
       /** Set while the player is asked about a large download. */
       question: Question | null
+      /** Each download stage's bytes so far. */
+      downloads: Partial<Record<RunProgress['stage'], StageBytes>>
     }
   | {
       status: 'done'
@@ -73,6 +81,8 @@ export type GenerationState =
       result: RunResult
       /** The file as an object URL, or null when there is no file (no towns found). */
       url: string | null
+      /** The run's bytes, downloaded and read from the cache. */
+      downloads: DownloadTotals
     }
   | {
       status: 'failed'
@@ -195,9 +205,23 @@ export class Generation {
     const update = (patch: Partial<Extract<GenerationState, { status: 'running' }>>) => {
       if (current() && this.state.status === 'running') this.state = { ...this.state, ...patch }
     }
-    this.state = { status: 'running', output, request, progress: null, retry: null, question: null }
+    this.state = {
+      status: 'running',
+      output,
+      request,
+      progress: null,
+      retry: null,
+      question: null,
+      downloads: {},
+    }
     this.run = this.deps.startRun(output, request, {
-      onProgress: (progress) => update({ progress, retry: null }),
+      onProgress: (progress) => {
+        if (!current() || this.state.status !== 'running') return
+        const downloads = progress.bytes
+          ? { ...this.state.downloads, [progress.stage]: progress.bytes }
+          : this.state.downloads
+        update({ progress, retry: null, downloads })
+      },
       onRetry: (retry) => update({ retry }),
       onQuestion: (question) => update({ question }),
       onDone: (result) => {
@@ -205,7 +229,11 @@ export class Generation {
         this.run = null
         const blob = resultBlob(result)
         const url = blob && this.deps.createUrl(blob)
-        this.state = { status: 'done', output, request, result, url }
+        const downloads =
+          this.state.status === 'running'
+            ? sumBytes(Object.values(this.state.downloads))
+            : { downloaded: 0, cached: 0 }
+        this.state = { status: 'done', output, request, result, url, downloads }
         if (url) this.deps.download(url, result.fileName)
       },
       onError: (message, kind) => {

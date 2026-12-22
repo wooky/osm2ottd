@@ -7,7 +7,7 @@
  * the Utrecht box and the samples' downloads (December 2026).
  */
 import { CONFIRM_ABOVE_MB, type TownEstimate } from '../towns/sources/overpass'
-import { noCounts, type ScenarioCounts } from './sources/overpass'
+import { noCounts, type ScenarioCounts, type ScenarioDownload } from './sources/overpass'
 
 /** A main road with its nodes and geometry (`out body geom`). */
 export const BYTES_PER_ROAD = 930
@@ -43,6 +43,8 @@ export interface ScenarioEstimate {
   totalMegabytes: number
   /** What the cache already holds of everything, towns included. */
   cachedMegabytes: number
+  /** What the cache holds of each download besides the towns'. */
+  cachedByDownload: Record<ScenarioDownload, number>
 }
 
 /**
@@ -77,6 +79,13 @@ export function scenarioEstimate(
     cachedMegabytes:
       mb(Object.values(cachedBytes).reduce((a, b) => a + b, 0)) +
       (towns?.buildingCachedMegabytes ?? 0),
+    cachedByDownload: {
+      roads: mb(cachedBytes.roads),
+      water: mb(cachedBytes.water),
+      forests: mb(cachedBytes.forests),
+      zones: mb(cachedBytes.zones),
+      industries: mb(cachedBytes.industries),
+    },
   }
 }
 

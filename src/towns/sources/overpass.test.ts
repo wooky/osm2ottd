@@ -176,6 +176,14 @@ describe('createTownSource', () => {
     const moved = fakeOverpass(world)
     const three = createTownSource({ deps: moved.deps, cache })
     const estimate = await three.count(nudged)
+    // Three columns of four cells cached, one to download: 64 buildings a cell.
+    expect(estimate.buildings).toBe(4 * 64)
+    expect(estimate.buildingMegabytes).toBeCloseTo((4 * 64 * BYTES_PER_BUILDING) / 1e6)
+    expect(estimate.buildingCachedMegabytes).toBeCloseTo(
+      (same.buildingCachedMegabytes * 12) / 16,
+      3,
+    )
+    expect(needsConfirmation({ ...estimate, buildingCachedMegabytes: 5000 })).toBe(false)
     const counts = new TileCounts(nudged)
     let counted = 0
     await three.fetchBuildings(estimate, (csv, cell) => {

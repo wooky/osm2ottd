@@ -13,6 +13,7 @@ import { landUseTiles } from './landuse'
 import { townsFileName, townsJson } from './output'
 import { parsePlaces } from './places'
 import { cellBounds } from '../cache/cells'
+import { downloadMeter, type StageBytes } from '../cache/progress'
 import { needsConfirmation, type TownEstimate, type TownSource } from './sources/overpass'
 import { classifyTiles } from './tiles'
 
@@ -22,6 +23,8 @@ export interface TownProgress {
   stage: TownStage
   done: number
   total: number
+  /** A download stage's bytes. */
+  bytes?: StageBytes
 }
 
 /** What the towns are sized from: buildings, land use, or nothing (places only). */
@@ -97,6 +100,10 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   const { signal, source } = deps
   const progress = (stage: TownStage, done: number, total: number) =>
     deps.onProgress?.({ stage, done, total })
+  const meter = (stage: TownStage, megabytes?: number) =>
+    downloadMeter((done, total, bytes) => deps.onProgress?.({ stage, done, total, bytes }), {
+      estimate: megabytes === undefined ? undefined : megabytes * 1e6,
+    })
   const check = () => {
     if (signal?.aborted) throw cancelled()
   }
@@ -106,8 +113,7 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   const grid = mapGrid(request)
 
   // Places, then the size check, unless there is no place to make a town of.
-  progress('places', 0, 1)
-  const found = await source.places(grid, signal)
+  const found = await source.places(grid, { signal, ...meter('places') })
   check()
   const places = parsePlaces(found, grid, { includeVillages, englishNames })
   if (places.length === 0) return { towns: [], dropped: 0, sizing: 'places' }
@@ -128,10 +134,9 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   let tiles: Uint8Array | undefined
   if (sizing === 'buildings') {
     const counts = new TileCounts(grid)
-    progress('buildings', 0, 1)
     await source.fetchBuildings(estimate, (csv, cell) => counts.addCsv(csv, cellBounds(cell)), {
       signal,
-      onPiece: (done, total) => progress('buildings', done, total),
+      ...meter('buildings', estimate.buildingMegabytes),
     })
     check()
     progress('towns', 0, 1)
@@ -139,10 +144,9 @@ export async function findTowns(request: GenerateRequest, deps: TownDeps): Promi
   } else if (sizing === 'land-use') {
     tiles = new Uint8Array(grid.width * grid.height)
     const out = tiles
-    progress('land-use', 0, 1)
     await source.fetchLandUse(estimate, (json) => landUseTiles(json, grid, out), {
       signal,
-      onPiece: (done, total) => progress('land-use', done, total),
+      ...meter('land-use', estimate.landUseMegabytes),
     })
     check()
   }

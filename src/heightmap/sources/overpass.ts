@@ -16,6 +16,7 @@ import {
 } from '../fetch'
 import type { MapGrid } from '../tiles'
 import { fetchCells } from '../../cache/cellFetch'
+import type { ByteProgress } from '../../cache/progress'
 import type { Cell } from '../../cache/cells'
 import { elementIn } from '../../cache/clip'
 import { boxCells, JSON_HEADER, type CellDownload } from '../../cache/downloads'
@@ -185,7 +186,7 @@ export interface CoastlineSource {
     grid: MapGrid,
     estimate: CoastlineEstimate,
     onWay: (way: LatLng[]) => void,
-    opts?: { signal?: AbortSignal; onPiece?: (done: number, total: number) => void },
+    opts?: ByteProgress & { signal?: AbortSignal },
   ): Promise<void>
   /** Coastline ways within `radiusM` metres of `center`. */
   nearest(center: LatLng, radiusM: number, signal?: AbortSignal): Promise<LatLng[][]>
@@ -375,7 +376,7 @@ export function createOverpassSource(opts: OverpassSourceOptions = {}): Coastlin
       }
     },
 
-    async fetchCoastlines(grid, estimate, onWay, { signal, onPiece } = {}) {
+    async fetchCoastlines(grid, estimate, onWay, { signal, onPiece, onBytes } = {}) {
       const area = coastlineArea(grid)
       // A way in more than one cell's answer is handed over once.
       const seen = new Set<number>()
@@ -391,6 +392,7 @@ export function createOverpassSource(opts: OverpassSourceOptions = {}): Coastlin
           }
         },
         onBatch: onPiece,
+        onBytes,
       })
     },
 

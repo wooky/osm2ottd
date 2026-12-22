@@ -38,19 +38,32 @@
 
 <script lang="ts">
   import { tick } from 'svelte'
+  import { defaultDownloadCache, type DownloadCache } from '../cache/store'
   import { getGeneration } from '../generate/generation.svelte'
+  import { megabytes } from '../generate/GeneratePanel.svelte'
   import { buildGenerateRequest, requestProblem, type GenerateRequest } from '../generate/request'
   import { getSelection } from '../state/selection.svelte'
   import { clickOutside } from './clickOutside'
 
+  /** The parts of `navigator.storage` the cache menu uses. */
+  interface Storage {
+    persist?: () => Promise<boolean>
+    persisted?: () => Promise<boolean>
+  }
+
   let {
     onGenerate,
     options = GENERATE_OPTIONS,
+    cache = defaultDownloadCache(),
+    storage = globalThis.navigator?.storage,
   }: {
     /** Receives the request. Defaults to starting a run (see generation.svelte.ts). */
     onGenerate?: (kind: GenerateKind, request: GenerateRequest) => void
     /** Menu items; only overridden in tests. */
     options?: readonly GenerateOption[]
+    /** The download cache the menu shows and clears; none hides that part. */
+    cache?: DownloadCache | null
+    storage?: Storage
   } = $props()
 
   const selection = getSelection()
@@ -80,8 +93,30 @@
     ...(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []),
   ]
 
+  /** The cache's size in bytes, once read. */
+  let cachedBytes = $state<number | null>(null)
+  let kept = $state(false)
+  const canKeep = $derived(typeof storage?.persist === 'function')
+
+  async function readCache() {
+    if (!cache) return
+    cachedBytes = await cache.usage()
+    kept = (await storage?.persisted?.().catch(() => false)) ?? false
+  }
+
+  async function clearCache() {
+    if (!cache || generation?.running) return
+    await cache.clear()
+    await readCache()
+  }
+
+  async function keepCache() {
+    kept = (await storage?.persist?.().catch(() => false)) ?? false
+  }
+
   async function show() {
     open = true
+    readCache()
     await tick()
     items()[0]?.focus()
   }
@@ -166,6 +201,36 @@
           <small>{option.description}</small>
         </button>
       {/each}
+      {#if cache}
+        <div class="cache" role="group" aria-label="Download cache">
+          <span>
+            Cached downloads: {cachedBytes === null ? '…' : megabytes(cachedBytes)}
+          </span>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={generation?.running || !cachedBytes}
+            title={generation?.running ? 'Not while generating' : undefined}
+            onclick={clearCache}
+          >
+            Clear
+          </button>
+          {#if canKeep}
+            {#if kept}
+              <span class="kept">Kept</span>
+            {:else}
+              <button
+                type="button"
+                role="menuitem"
+                title="Ask the browser not to clear the cache when space runs low"
+                onclick={keepCache}
+              >
+                Keep
+              </button>
+            {/if}
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -228,6 +293,31 @@
 
   [role='menuitem']:disabled small {
     color: #aaa;
+  }
+
+  .cache {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.3rem;
+    padding: 0.4rem 0.8rem 0.1rem;
+    border-top: 1px solid #ddd;
+    color: #555;
+    font-size: 0.85rem;
+  }
+
+  .cache span:first-child {
+    margin-right: auto;
+  }
+
+  .cache [role='menuitem'] {
+    padding: 0.15rem 0.5rem;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+  }
+
+  .kept {
+    color: #2a7a2a;
   }
 
   .soon {

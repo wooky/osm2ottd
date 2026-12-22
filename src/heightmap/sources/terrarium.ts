@@ -13,6 +13,8 @@ export const TERRARIUM_MAX_ZOOM = 15
 export const TERRARIUM_CONCURRENCY = 6
 export const TERRARIUM_RETRY_DELAYS_MS = [500, 1000] as const
 const SOURCE = 'Elevation data'
+/** A Terrarium tile's PNG, on average (measured: 90.7 KB over the samples' 1,052 tiles). */
+export const BYTES_PER_TERRARIUM_TILE = 91_000
 
 export const TERRARIUM_ATTRIBUTION =
   'Elevation: Terrain Tiles (https://registry.opendata.aws/terrain-tiles). ' +
@@ -54,13 +56,21 @@ export interface ElevationSource {
   readonly attribution: string
   /**
    * Download and decode `tiles`, calling `onTile` with each tile's elevations (1/256 m) as it
-   * arrives. Rejects on the first tile that fails after its retries.
+   * arrives, with its size and whether it came from the cache. Rejects on the first tile that
+   * fails after its retries.
    */
   fetchTiles(
     tiles: readonly SourceTile[],
-    onTile: (tile: SourceTile, elevations: Int32Array) => void,
+    onTile: (tile: SourceTile, elevations: Int32Array, bytes?: TileBytes) => void,
     signal?: AbortSignal,
   ): Promise<void>
+  /** How many of `tiles` the cache holds; none without one. */
+  cachedTiles?(tiles: readonly SourceTile[]): Promise<number>
+}
+
+export interface TileBytes {
+  bytes: number
+  cached: boolean
 }
 
 export interface TerrariumOptions {
@@ -100,6 +110,10 @@ export function createTerrariumSource(opts: TerrariumOptions = {}): ElevationSou
   return {
     maxZoom: TERRARIUM_MAX_ZOOM,
     attribution: TERRARIUM_ATTRIBUTION,
+    async cachedTiles(tiles) {
+      if (!store) return 0
+      return (await store.rows(tiles.map((t) => tileKey(t.z, t.x, t.y)))).length
+    },
     fetchTiles: (tiles, onTile, signal) =>
       runLimited(
         tiles,
@@ -114,7 +128,9 @@ export function createTerrariumSource(opts: TerrariumOptions = {}): ElevationSou
               await store?.delete(key)
               return null
             })
-            if (rgba) return onTile(tile, decodeTerrarium(rgba))
+            if (rgba) {
+              return onTile(tile, decodeTerrarium(rgba), { bytes: cached.byteLength, cached: true })
+            }
           }
           const res = await fetchWithRetry(
             terrariumUrl(tile),
@@ -141,7 +157,7 @@ export function createTerrariumSource(opts: TerrariumOptions = {}): ElevationSou
           const rgba = await decode(tile, png, laneSignal)
           // Only tiles that decode are kept.
           await store?.put(key, 'terrarium', png)
-          onTile(tile, decodeTerrarium(rgba))
+          onTile(tile, decodeTerrarium(rgba), { bytes: png.byteLength, cached: false })
         },
         signal,
       ),

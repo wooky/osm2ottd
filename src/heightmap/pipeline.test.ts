@@ -13,7 +13,7 @@ import {
   type CoastlineEstimate,
   type CoastlineSource,
 } from './sources/overpass'
-import type { ElevationSource } from './sources/terrarium'
+import { BYTES_PER_TERRARIUM_TILE, type ElevationSource } from './sources/terrarium'
 import { mapGrid, SOURCE_TILE_SIZE, sourcePixelSize, type SourceTile } from './tiles'
 
 const request: GenerateRequest = {
@@ -334,6 +334,39 @@ describe('heightmapFileName', () => {
 })
 
 describe('generateHeightmap with the download cache', () => {
+  it('reports the elevation bytes, expecting to download only the tiles not cached', async () => {
+    const base = elevationFrom(westHigh)
+    const elevation: ElevationSource = {
+      ...base,
+      // Every other tile is cached.
+      cachedTiles: async (tiles) => Math.floor(tiles.length / 2),
+      fetchTiles: (tiles, onTile, signal) =>
+        base.fetchTiles(
+          tiles,
+          (t, e) => onTile(t, e, { bytes: 1000, cached: t.x % 2 === 0 }),
+          signal,
+        ),
+    }
+    const progress: Progress[] = []
+    await generateHeightmap(request, deps({ elevation, onProgress: (p) => progress.push(p) }))
+    const tiles = progress.filter((p) => p.stage === 'elevation')
+    const n = tiles[0].total
+    expect(tiles[0]).toEqual({
+      stage: 'elevation',
+      done: 0,
+      total: n,
+      bytes: {
+        downloaded: 0,
+        cached: 0,
+        estimate: (n - Math.floor(n / 2)) * BYTES_PER_TERRARIUM_TILE,
+      },
+    })
+    const last = tiles[tiles.length - 1]
+    expect(last.done).toBe(n)
+    expect(last.bytes!.downloaded + last.bytes!.cached).toBe(n * 1000)
+    expect(last.bytes!.cached).toBeGreaterThan(0)
+  })
+
   const world = {
     coastlines: [
       {

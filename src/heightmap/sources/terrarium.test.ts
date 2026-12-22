@@ -184,8 +184,21 @@ describe('createTerrariumSource with the download cache', () => {
     expect(again).toEqual(first)
     expect(first.get(2)).toBe(2 * 256)
 
-    await heights(createTerrariumSource({ ...s, cache }), [2, 3, 4])
+    // The tiles the cache holds, and each tile's size, from the cache or not.
+    const moved = createTerrariumSource({ ...s, cache })
+    expect(await moved.cachedTiles!([2, 3, 4].map((x) => tile(x)))).toBe(2)
+    const sizes: [number, number, boolean][] = []
+    await moved.fetchTiles(
+      [2, 3, 4].map((x) => tile(x)),
+      (t, _e, b) => sizes.push([t.x, b!.bytes, b!.cached]),
+    )
     expect(s.fetched.sort()).toEqual([1, 2, 3, 4])
+    expect(sizes.sort()).toEqual([
+      [2, 6, true],
+      [3, 6, true],
+      [4, 6, false],
+    ])
+    expect(await createTerrariumSource({ ...s, cache: null }).cachedTiles!([tile(2)])).toBe(0)
   })
 
   it('fetches an expired tile again', async () => {

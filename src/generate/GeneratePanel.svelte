@@ -3,21 +3,56 @@
   import type { TownEstimate } from '../towns/sources/overpass'
   import type { ScenarioEstimate } from '../scenario/size'
   import { voidEdges } from '../geo/orientation'
-  import type { RetryNotice, RunKind, RunProgress } from './generation.svelte'
+  import { sumBytes, type StageBytes } from '../cache/progress'
+  import type { DownloadTotals, RetryNotice, RunKind, RunProgress } from './generation.svelte'
 
-  const pieces = (done: number, total: number) =>
-    `${done} of ${total} ${total === 1 ? 'piece' : 'pieces'}`
+  /** Megabytes for people: one decimal under 10 MB, whole above. */
+  export function megabytes(bytes: number): string {
+    const mb = bytes / 1e6
+    return `${mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb)} MB`
+  }
+
+  /** What each download stage fetches, as the start of its line. */
+  const DOWNLOADS: Partial<Record<RunProgress['stage'], string>> = {
+    coastline: 'Coastlines',
+    elevation: 'Elevation',
+    buildings: 'Buildings',
+    'land-use': 'Land use',
+    roads: 'Roads',
+    water: 'Water',
+    forests: 'Forests',
+    zones: 'Desert and rainforest',
+    industries: 'Industries',
+    streets: 'Town streets',
+  }
+
+  /** A download stage's line: "Downloading buildings: 3 of 7 requests, 40 of 85 MB". */
+  function downloadLabel(progress: RunProgress, name: string): string {
+    const { stage, done, total, bytes } = progress
+    const tiles = stage === 'elevation'
+    const fromCache = tiles
+      ? bytes?.estimate === 0
+      : total === 0 && !!bytes && bytes.cached > 0 && bytes.downloaded === 0
+    const counted = tiles
+      ? `${done} of ${total} tiles`
+      : `${done} of ${total} ${total === 1 ? 'request' : 'requests'}`
+    if (fromCache) return tiles ? `${name} from the cache: ${counted}` : `${name}: from the cache`
+    const head = `Downloading ${name.toLowerCase()}: ${counted}`
+    if (!bytes) return head
+    const size =
+      bytes.estimate !== undefined
+        ? `${megabytes(bytes.downloaded).replace(' MB', '')} of ${megabytes(bytes.estimate)}`
+        : megabytes(bytes.downloaded)
+    return `${head}, ${size}`
+  }
 
   export function stageLabel(progress: RunProgress | null, output?: RunKind): string {
     if (!progress) return 'Starting…'
-    const { stage, done, total } = progress
-    switch (stage) {
+    const name = DOWNLOADS[progress.stage]
+    if (name) return downloadLabel(progress, name)
+    switch (progress.stage) {
       case 'coastline-check':
         return 'Checking how much coastline the area has…'
-      case 'coastline':
-        return `Downloading coastlines: ${pieces(done, total)}`
-      case 'elevation':
-        return `Downloading elevation: ${done} of ${total} tiles`
       case 'classify':
         return 'Finding sea and land…'
       case 'heights':
@@ -28,30 +63,30 @@
         return 'Finding towns…'
       case 'count':
         return output === 'scenario' ? 'Counting downloads…' : 'Counting buildings…'
-      case 'buildings':
-        return `Downloading buildings: ${pieces(done, total)}`
-      case 'land-use':
-        return `Downloading land use: ${pieces(done, total)}`
       case 'towns':
         return 'Measuring towns…'
-      case 'roads':
-        return `Downloading roads: ${pieces(done, total)}`
-      case 'water':
-        return `Downloading water: ${pieces(done, total)}`
-      case 'forests':
-        return `Downloading forests: ${pieces(done, total)}`
-      case 'zones':
-        return `Downloading desert and rainforest: ${pieces(done, total)}`
-      case 'industries':
-        return `Downloading industries: ${pieces(done, total)}`
-      case 'streets':
-        return `Downloading town streets: ${pieces(done, total)}`
       case 'build':
         return 'Building the map…'
-      case 'write':
+      default:
         return 'Writing the file…'
     }
   }
+
+  /** The run's bytes read from the cache, as the line under the progress, or null for none. */
+  export function cachedLabel(downloads: Partial<Record<string, StageBytes>>): string | null {
+    const { cached } = sumBytes(Object.values(downloads) as StageBytes[])
+    return cached > 0 ? `${megabytes(cached)} from the cache` : null
+  }
+
+  /** The result's line: "Downloaded 140 MB, 310 MB from the cache". */
+  export function downloadedLabel(d: DownloadTotals): string | null {
+    if (d.downloaded === 0 && d.cached === 0) return null
+    const got = d.downloaded > 0 ? `Downloaded ${megabytes(d.downloaded)}` : 'Downloaded nothing'
+    return d.cached > 0 ? `${got}, ${megabytes(d.cached)} from the cache.` : `${got}.`
+  }
+
+  /** " (120 MB cached)" after a size, or nothing when the cache holds little of it. */
+  export const cachedNote = (mb: number) => (mb >= 0.5 ? ` (${Math.round(mb)} MB cached)` : '')
 
   export function retryLabel(r: RetryNotice): string {
     const seconds = Math.round(r.delayMs / 1000)
@@ -64,7 +99,8 @@
     const minutes = Math.max(1, Math.ceil(e.seconds / 60))
     return (
       `This area has a lot of coastline. Generating needs about ${Math.round(e.megabytes)} MB ` +
-      `from OpenStreetMap and may take ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
+      `from OpenStreetMap${cachedNote(e.cachedMegabytes)} and may take ${minutes} ` +
+      `${minutes === 1 ? 'minute' : 'minutes'}.`
     )
   }
 
@@ -81,22 +117,45 @@
   export function largeTownsLabel(e: TownEstimate): string {
     return (
       `This area has about ${aboutCount(e.buildings)} buildings. Downloading them needs about ` +
-      `${Math.round(e.buildingMegabytes)} MB from OpenStreetMap and may take a long time.`
+      `${Math.round(e.buildingMegabytes)} MB from OpenStreetMap` +
+      `${cachedNote(e.buildingCachedMegabytes)} and may take a long time.`
     )
   }
 
-  /** Each download of a scenario with its size, the largest first, leaving out the empty ones. */
-  export function scenarioDownloads(e: ScenarioEstimate): { label: string; megabytes: number }[] {
+  export interface ScenarioDownloadRow {
+    label: string
+    megabytes: number
+    cachedMegabytes: number
+  }
+
+  /**
+   * Each download of a scenario with what is to download and what is cached, the largest download
+   * first, leaving out those with little of either.
+   */
+  export function scenarioDownloads(e: ScenarioEstimate): ScenarioDownloadRow[] {
+    const c = e.cachedByDownload
     return [
-      { label: 'Buildings', megabytes: e.towns?.buildingMegabytes ?? 0 },
-      { label: 'Roads', megabytes: e.roadsMegabytes },
-      { label: 'Water', megabytes: e.waterMegabytes },
-      { label: 'Forests', megabytes: e.forestsMegabytes },
-      { label: 'Desert and rainforest', megabytes: e.zonesMegabytes },
-      { label: 'Industries', megabytes: e.industriesMegabytes },
+      {
+        label: 'Buildings',
+        megabytes: e.towns?.buildingMegabytes ?? 0,
+        cachedMegabytes: e.towns?.buildingCachedMegabytes ?? 0,
+      },
+      { label: 'Roads', megabytes: e.roadsMegabytes, cachedMegabytes: c.roads },
+      { label: 'Water', megabytes: e.waterMegabytes, cachedMegabytes: c.water },
+      { label: 'Forests', megabytes: e.forestsMegabytes, cachedMegabytes: c.forests },
+      { label: 'Desert and rainforest', megabytes: e.zonesMegabytes, cachedMegabytes: c.zones },
+      { label: 'Industries', megabytes: e.industriesMegabytes, cachedMegabytes: c.industries },
     ]
-      .filter((d) => d.megabytes >= 0.5)
-      .sort((a, b) => b.megabytes - a.megabytes)
+      .filter((d) => d.megabytes >= 0.5 || d.cachedMegabytes >= 0.5)
+      .sort((a, b) => b.megabytes - a.megabytes || b.cachedMegabytes - a.cachedMegabytes)
+  }
+
+  /** The question's total: "About 140 MB to download, 310 MB from the cache". */
+  export function scenarioTotalLabel(e: ScenarioEstimate): string {
+    const total = `About ${Math.round(e.totalMegabytes)} MB to download`
+    return e.cachedMegabytes >= 0.5
+      ? `${total}, ${Math.round(e.cachedMegabytes)} MB from the cache.`
+      : `${total}.`
   }
 
   export function largeScenarioLabel(e: ScenarioEstimate): string {
@@ -163,9 +222,14 @@
         <p>{largeScenarioLabel(e)}</p>
         <ul class="downloads">
           {#each scenarioDownloads(e) as d (d.label)}
-            <li>{d.label}<span>about {Math.round(d.megabytes)} MB</span></li>
+            <li>
+              {d.label}<span>
+                about {Math.round(d.megabytes)} MB{cachedNote(d.cachedMegabytes)}
+              </span>
+            </li>
           {/each}
         </ul>
+        <p>{scenarioTotalLabel(e)}</p>
         {#if e.towns && offersLighterTowns(e)}
           <p>Most of it is the buildings, which size the towns. Instead:</p>
           <div class="choices">
@@ -198,6 +262,10 @@
         {#if view.progress && view.progress.total > 1}
           <progress value={view.progress.done} max={view.progress.total}></progress>
         {/if}
+        {@const fromCache = cachedLabel(view.downloads)}
+        {#if fromCache}
+          <p class="note">{fromCache}</p>
+        {/if}
         {#if view.retry}
           <p class="note" role="status">{retryLabel(view.retry)}</p>
         {:else if view.progress?.stage === 'coastline' || view.progress?.stage === 'coastline-check'}
@@ -221,7 +289,8 @@
           </div>
         {/if}
       {/if}
-    {:else if view.status === 'done' && view.result.kind === 'scenario'}
+    {/if}
+    {#if view.status === 'done' && view.result.kind === 'scenario'}
       <ScenarioResult {generation} request={view.request} result={view.result} />
     {:else if view.status === 'done' && view.result.kind === 'towns'}
       <TownsResult {generation} request={view.request} result={view.result} />
@@ -270,6 +339,10 @@
           <p class="note">{line}</p>
         {/each}
       </details>
+    {/if}
+    {#if view.status === 'done'}
+      {@const line = downloadedLabel(view.downloads)}
+      {#if line}<p class="note downloaded">{line}</p>{/if}
     {:else if view.status === 'failed'}
       <h2>Couldn't generate the {name}</h2>
       <p role="alert">{view.message}</p>

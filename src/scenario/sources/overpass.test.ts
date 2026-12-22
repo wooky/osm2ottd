@@ -161,8 +161,10 @@ describe('createScenarioSource', () => {
     const industries = vi.fn()
     const onPiece = vi.fn()
     await source.fetchRoads(survey, roads, { onPiece })
-    // Two layers: progress by layer.
+    // Two layers, one request each: the second layer's requests add to the first's.
     expect(onPiece.mock.calls).toEqual([
+      [0, 1],
+      [1, 1],
       [1, 2],
       [2, 2],
     ])

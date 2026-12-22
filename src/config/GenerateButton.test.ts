@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
+import { createMemoryStore } from '../cache/store'
 import { Generation } from '../generate/generation.svelte'
 import { Selection } from '../state/selection.svelte'
 import WithSelection from '../test/WithSelection.svelte'
@@ -149,5 +150,82 @@ describe('GenerateButton', () => {
     await fireEvent.click(toggle())
     await fireEvent.click(item(/^Generate town JSON/))
     expect(start.mock.calls[1][0]).toBe('towns')
+  })
+
+  describe('the download cache', () => {
+    async function filled() {
+      const cache = createMemoryStore()
+      await cache.put('terrarium:1/2/3', 'terrarium', new ArrayBuffer(4_200_000))
+      await cache.put('query:x', 'query', 'x'.repeat(100_000))
+      return cache
+    }
+
+    it('shows its size and clears it', async () => {
+      const cache = await filled()
+      setup(placed(), { cache, storage: {} })
+      await fireEvent.click(toggle())
+      expect(await screen.findByText('Cached downloads: 4.3 MB')).toBeInTheDocument()
+      // Without persist(), no Keep.
+      expect(screen.queryByRole('menuitem', { name: 'Keep' })).toBeNull()
+      await fireEvent.click(item(/^Clear$/))
+      expect(await screen.findByText('Cached downloads: 0 MB')).toBeInTheDocument()
+      expect(await cache.usage()).toBe(0)
+      expect(item(/^Clear$/)).toBeDisabled()
+      // The menu stays open.
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+    })
+
+    it('can’t be cleared during a run', async () => {
+      const cache = await filled()
+      const generation = new Generation({
+        startRun: () => ({ answer: vi.fn(), cancel: vi.fn() }),
+      })
+      const selection = placed()
+      render(WithSelection, {
+        selection,
+        generation,
+        component: GenerateButton,
+        componentProps: { cache, storage: {} },
+      })
+      generation.start('heightmap', {} as never)
+      await fireEvent.click(toggle())
+      await screen.findByText('Cached downloads: 4.3 MB')
+      expect(item(/^Clear$/)).toBeDisabled()
+      expect(item(/^Clear$/)).toHaveAttribute('title', 'Not while generating')
+      expect(await cache.usage()).toBeGreaterThan(0)
+      generation.cancel()
+    })
+
+    it('asks the browser to keep it, and says when it is kept', async () => {
+      let granted = false
+      const storage = {
+        persisted: vi.fn(async () => granted),
+        persist: vi.fn(async () => granted),
+      }
+      setup(placed(), { cache: await filled(), storage })
+      await fireEvent.click(toggle())
+      await screen.findByText('Cached downloads: 4.3 MB')
+      // Refused: Keep stays.
+      await fireEvent.click(item(/^Keep$/))
+      expect(storage.persist).toHaveBeenCalledOnce()
+      expect(item(/^Keep$/)).toBeInTheDocument()
+      granted = true
+      await fireEvent.click(item(/^Keep$/))
+      expect(await screen.findByText('Kept')).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Keep' })).toBeNull()
+    })
+
+    it('shows Kept when the browser already keeps it', async () => {
+      const storage = { persisted: async () => true, persist: async () => true }
+      setup(placed(), { cache: await filled(), storage })
+      await fireEvent.click(toggle())
+      expect(await screen.findByText('Kept')).toBeInTheDocument()
+    })
+
+    it('is left out without a cache', async () => {
+      setup(placed(), { cache: null })
+      await fireEvent.click(toggle())
+      expect(screen.queryByText(/Cached downloads/)).toBeNull()
+    })
   })
 })

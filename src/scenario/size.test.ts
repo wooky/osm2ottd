@@ -47,6 +47,13 @@ describe('the size check', () => {
       cached,
     )
     expect(e.cachedMegabytes).toBeCloseTo(350)
+    expect(e.cachedByDownload).toEqual({
+      roads: 0,
+      water: 0,
+      forests: 300,
+      zones: 0,
+      industries: 0,
+    })
     expect(e.totalMegabytes).toBeCloseTo(0.93 + 5)
     expect(needsQuestion(e)).toBe(false)
   })

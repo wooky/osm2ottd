@@ -123,8 +123,8 @@ The survey still runs before every download, but only for what isn't covered:
 3. **Sizes.**
    - What comes from the cache is the sum of its entries' stored sizes, exact.
    - What is to download is estimated from the counts with the bytes-per-element constants now in use (`BYTES_PER_BUILDING`, `BYTES_PER_WATER_AREA`, …), measured again for whole cells.
-   - Elevation tiles are counted the same way: the tiles needed, those cached, and `BYTES_PER_TERRARIUM_TILE` (about 100 KB, to measure) for the rest.
-4. **The question** is asked only when what is to download is over `CONFIRM_ABOVE_MB` (100 MB). The cached part doesn't count towards it.
+   - Elevation tiles are counted the same way: the tiles needed, those cached, and `BYTES_PER_TERRARIUM_TILE` (91 KB, measured over the samples' 1,052 tiles) for the rest.
+4. **The question** is asked only when what is to download is over `CONFIRM_ABOVE_MB` (100 MB). The cached part doesn't count towards it. Elevation doesn't count towards it either: it is shown in the progress and the result, but the question is about the OpenStreetMap downloads, as before.
 
 A run with everything covered makes no survey request at all.
 
@@ -167,10 +167,10 @@ One IndexedDB database, `osm2ottd-cache`, shared by every output and every worke
 ## User interface
 
 - **Large-download question:** each row shows what is to download, followed by what comes from the cache when there is some: "Buildings: about 85 MB (120 MB cached)". The total line reads "About 140 MB to download, 310 MB from the cache".
-- **Progress:** "Downloading buildings: 3 of 7 requests, 40 of 85 MB". A line under it reads "310 MB from the cache". A download that is fully cached shows "Buildings: from the cache".
+- **Progress:** "Downloading buildings: 3 of 7 requests, 40 of 85 MB" (town streets, which the size check doesn't count, show only the megabytes so far). A line under it reads "310 MB from the cache". A download that is fully cached shows "Buildings: from the cache"; elevation, counted in tiles, "Elevation from the cache: 12 of 40 tiles".
 - **Result panel:** one line under the sources: "Downloaded 140 MB, 310 MB from the cache".
 - **Cache menu:** the Generate menu ends with "Cached downloads: 450 MB" and two buttons:
-  - **Clear** empties the cache. It is disabled during a run.
+  - **Clear** empties the cache. It is disabled during a run and while the cache is empty.
   - **Keep** asks for persistent storage. It shows "Kept" once the browser grants it, and is hidden where the browser has no `persist()`.
 
 ## Sources considered

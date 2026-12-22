@@ -11,6 +11,7 @@
  * nowhere.
  */
 import { fetchCells } from '../../cache/cellFetch'
+import { requestCounter, type ByteProgress } from '../../cache/progress'
 import { cellLevel, cellName, cellsCovering, compareNames, type Cell } from '../../cache/cells'
 import { boxCells, JSON_HEADER, type CellDownload } from '../../cache/downloads'
 import { storeOf } from '../../cache/store'
@@ -251,9 +252,7 @@ export interface ScenarioSurvey {
   parts: Partial<Record<ScenarioDownload, { download: CellDownload; result: SurveyResult }[]>>
 }
 
-export interface PieceProgress {
-  /** After each request, with the requests done and all of them known so far. */
-  onPiece?: (done: number, total: number) => void
+export interface PieceProgress extends ByteProgress {
   signal?: AbortSignal
 }
 
@@ -327,20 +326,19 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
     source: string,
     bytesEach: number,
     onElements: (elements: T[]) => void,
-    { onPiece, signal }: PieceProgress = {},
+    { onPiece, onBytes, signal }: PieceProgress = {},
   ) {
-    const parts = survey.parts[which] ?? []
-    for (let k = 0; k < parts.length; k++) {
-      const { download, result } = parts[k]
+    const requests = requestCounter(onPiece)
+    for (const { download, result } of survey.parts[which] ?? []) {
       await fetchCells(download, result.cells, {
         store,
         request: request(source, signal),
         estimates: new Map([...result.counts].map(([c, n]) => [c, n * bytesEach])),
         onCell: ({ text }) => onElements((JSON.parse(text) as { elements: T[] }).elements),
-        // One part counts its requests; several count their parts.
-        onBatch: parts.length === 1 ? onPiece : undefined,
+        onBatch: requests.part,
+        onBytes,
       })
-      if (parts.length > 1) onPiece?.(k + 1, parts.length)
+      requests.next()
     }
   }
 
@@ -403,20 +401,22 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
     fetchIndustries: (survey, onElements, o) =>
       fetchParts(survey, 'industries', INDUSTRY_SOURCE, BYTES_PER_AREA_ESTIMATE, onElements, o),
 
-    async fetchStreets(grid, boxes, classes, onWays, { onPiece, signal } = {}) {
+    async fetchStreets(grid, boxes, classes, onWays, { onPiece, onBytes, signal } = {}) {
       const cells = streetCells(grid, boxes)
       const layers = layersFor(classes)
       const estimates = new Map(cells.map((c) => [cellName(c), STREET_CELL_BYTES]))
-      for (let k = 0; k < layers.length; k++) {
-        await fetchCells(roadLayer(layers[k], 'streets'), cells, {
+      const requests = requestCounter(onPiece)
+      for (const layer of layers) {
+        await fetchCells(roadLayer(layer, 'streets'), cells, {
           store,
           request: request(STREET_SOURCE, signal),
           estimates,
           onCell: ({ text }) =>
             onWays((JSON.parse(text) as { elements: OverpassRoadWay[] }).elements),
-          onBatch: layers.length === 1 ? onPiece : undefined,
+          onBatch: requests.part,
+          onBytes,
         })
-        if (layers.length > 1) onPiece?.(k + 1, layers.length)
+        requests.next()
       }
     },
   }
