@@ -131,6 +131,7 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       const hm = await generateHeightmap(request, {
         elevation: createTerrariumSource({
           deps: cachedDeps,
+          cache: null, // tiles stay in the URL cache
           decodePng: async (blob) => decodePng(new Uint8Array(await blob.arrayBuffer())).rgba,
         }),
         coastline: createOverpassSource({ deps: cachedDeps }),
@@ -188,6 +189,7 @@ async function runRegion(region: Region, sizes: MapSize[]) {
       const r = await generateScenario(request, {
         elevation: createTerrariumSource({
           deps: cachedDeps,
+          cache: null, // tiles stay in the URL cache
           decodePng: async (blob) => decodePng(new Uint8Array(await blob.arrayBuffer())).rgba,
         }),
         coastline: createOverpassSource({ deps: cachedDeps }),

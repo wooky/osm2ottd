@@ -159,6 +159,8 @@ Requirements, from the intent:
 | Elevation | **Terrain Tiles** (Terrarium PNG), fetched directly from `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` | Web Mercator 256 px tiles, zoom 0–15. Decode: `(R × 256 + G + B / 256) − 32768` metres. Land data comes from SRTM, national datasets and others; the sea from ETOPO1 bathymetry. |
 | Sea/land (accurate coastlines only) | **Overpass API**, public instances in turn (see [Overpass servers](#overpass-servers)) | OSM `natural=coastline` ways, queried per bounding box: `[out:json][timeout:180];way["natural"="coastline"](S,W,N,E);out skel geom;`. `skel` drops tags; `geom` gives coordinates. ODbL. |
 
+**Elevation tiles** are kept in the download cache ([../caching/spec.md](../caching/spec.md#elevation)) under `terrarium:z/x/y`, as the PNG bytes the server sent, for 7 days. Only the tiles it doesn't hold are fetched, so the heightmap, town JSON and scenario of one box, and a slightly moved box, share them. A tile that fails to decode isn't kept; a kept one that fails is fetched again.
+
 **Coastline queries** (only with accurate coastlines on):
 - The query box is the selection padded by 2 tiles. A box across the antimeridian is split in two at 180°.
 - The padded box is covered by the fixed world cells of the download cache ([../caching/spec.md](../caching/spec.md)), at most 1° each. Cells the cache holds aren't downloaded. Requests run one at a time, up to 16 cells each, and each cell's ways are turned into crossings and dropped before the next. A way in more than one cell is used once, and only ways that meet the padded box are used.

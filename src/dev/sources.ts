@@ -41,7 +41,8 @@ function output(id: string) {
 async function checkTerrarium() {
   const out = output('terrarium-out')
   try {
-    const source = createTerrariumSource()
+    // Not from the cache: the check is of the server.
+    const source = createTerrariumSource({ cache: null })
     let elevations: Int32Array | undefined
     const start = performance.now()
     await source.fetchTiles([TERRARIUM_EXPECTED.tile], (_t, e) => (elevations = e))

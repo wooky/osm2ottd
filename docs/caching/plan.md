@@ -289,6 +289,14 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- **`heightmap/sources/terrarium.ts`:** `createTerrariumSource({ deps, decodePng, cache })` (`TerrariumOptions`; the IndexedDB cache by default, none with `null`). Each tile is read from the store under `terrarium:z/x/y`; a missing one is fetched, decoded, and only then stored as its PNG bytes (an `ArrayBuffer`). A cached tile that fails to decode is deleted and fetched again. Reads and fetches both run in the `TERRARIUM_CONCURRENCY` lanes.
+- **Shared:** the heightmap and scenario workers both use `createTerrariumSource()`, so one box's outputs share their tiles. (The town JSON reads no elevation.)
+- **Dev scripts:** `npm run samples` and `npm run scenarios` pass `cache: null` and keep their URL cache in `.samples/cache/`, so the tiles already there aren't stored twice. `dev/sources.html` also skips the cache, as it checks the server.
+- **Tests** (`terrarium.test.ts`): each tile fetched once, a second run from a new source object fetches nothing, a moved box only its new tile; the same elevations from the cache as from the network; an expired tile fetched again; a tile that fails to decode not kept, a damaged entry fetched again; no cache with `null`.
+- Reading the body is now its own step, so a body cut off mid-download fails as `network` (it used to show as a decoding failure).
+
 ### 7. Sizes and the cache menu
 
 - **Estimates.** `CoastlineEstimate`, `TownEstimate` and `ScenarioEstimate` gain, per download, `cachedMegabytes` (exact, from the index) next to the estimate of what is to download. Elevation joins them with `BYTES_PER_TERRARIUM_TILE`. `needsConfirmation` looks only at what is to download.

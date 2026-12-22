@@ -1,7 +1,10 @@
 /**
  * Elevation from Terrain Tiles (Terrarium PNGs), fetched directly from the public S3 bucket.
- * See docs/heightmap/spec.md, "Data sources".
+ * See docs/heightmap/spec.md, "Data sources". Each tile's PNG bytes are kept in the download cache
+ * under `terrarium:z/x/y` (docs/caching/spec.md, "Elevation"), so every output and every box
+ * reading the same tile downloads it once.
  */
+import { storeOf, tileKey, type DownloadCache } from '../../cache/store'
 import { decodeTerrarium } from '../resample'
 import { FetchError, fetchWithRetry, runLimited, type FetchDeps } from '../fetch'
 import { SOURCE_TILE_SIZE, type SourceTile } from '../tiles'
@@ -60,10 +63,40 @@ export interface ElevationSource {
   ): Promise<void>
 }
 
-export function createTerrariumSource(
-  opts: { deps?: FetchDeps; decodePng?: DecodePng } = {},
-): ElevationSource {
+export interface TerrariumOptions {
+  deps?: FetchDeps
+  decodePng?: DecodePng
+  /** Where tiles are kept; the IndexedDB cache by default, none with null. */
+  cache?: DownloadCache | null
+}
+
+export function createTerrariumSource(opts: TerrariumOptions = {}): ElevationSource {
   const decodePng = opts.decodePng ?? decodePngInBrowser
+  const store = storeOf(opts.cache)
+
+  /** A tile's RGBA bytes, or a FetchError if they can't be read. */
+  async function decode(tile: SourceTile, png: ArrayBuffer, signal: AbortSignal) {
+    let rgba
+    try {
+      rgba = await decodePng(new Blob([png]))
+    } catch (e) {
+      if (signal.aborted) throw new FetchError('The run was cancelled.', 'aborted', SOURCE)
+      throw new FetchError(
+        `${SOURCE}: tile ${tile.z}/${tile.x}/${tile.y} could not be decoded (${e instanceof Error ? e.message : String(e)}).`,
+        'invalid',
+        SOURCE,
+      )
+    }
+    if (rgba.length !== SOURCE_TILE_SIZE * SOURCE_TILE_SIZE * 4) {
+      throw new FetchError(
+        `${SOURCE}: tile ${tile.z}/${tile.x}/${tile.y} is not ${SOURCE_TILE_SIZE}×${SOURCE_TILE_SIZE} pixels.`,
+        'invalid',
+        SOURCE,
+      )
+    }
+    return rgba
+  }
+
   return {
     maxZoom: TERRARIUM_MAX_ZOOM,
     attribution: TERRARIUM_ATTRIBUTION,
@@ -72,9 +105,19 @@ export function createTerrariumSource(
         tiles,
         TERRARIUM_CONCURRENCY,
         async (tile, laneSignal) => {
-          const url = terrariumUrl(tile)
+          const key = tileKey(tile.z, tile.x, tile.y)
+          const cached = await store?.get(key)
+          if (cached instanceof ArrayBuffer) {
+            const rgba = await decode(tile, cached, laneSignal).catch(async (e: unknown) => {
+              if (laneSignal.aborted) throw e
+              // A damaged entry: fetch the tile again.
+              await store?.delete(key)
+              return null
+            })
+            if (rgba) return onTile(tile, decodeTerrarium(rgba))
+          }
           const res = await fetchWithRetry(
-            url,
+            terrariumUrl(tile),
             {},
             {
               source: SOURCE,
@@ -83,25 +126,21 @@ export function createTerrariumSource(
               deps: opts.deps,
             },
           )
-          let rgba
+          let png: ArrayBuffer
           try {
-            rgba = await decodePng(await res.blob())
+            png = await res.arrayBuffer()
           } catch (e) {
             if (laneSignal.aborted)
               throw new FetchError('The run was cancelled.', 'aborted', SOURCE)
             throw new FetchError(
-              `${SOURCE}: tile ${tile.z}/${tile.x}/${tile.y} could not be decoded (${e instanceof Error ? e.message : String(e)}).`,
-              'invalid',
+              `${SOURCE}: tile ${tile.z}/${tile.x}/${tile.y} could not be read (${e instanceof Error ? e.message : String(e)}).`,
+              'network',
               SOURCE,
             )
           }
-          if (rgba.length !== SOURCE_TILE_SIZE * SOURCE_TILE_SIZE * 4) {
-            throw new FetchError(
-              `${SOURCE}: tile ${tile.z}/${tile.x}/${tile.y} is not ${SOURCE_TILE_SIZE}×${SOURCE_TILE_SIZE} pixels.`,
-              'invalid',
-              SOURCE,
-            )
-          }
+          const rgba = await decode(tile, png, laneSignal)
+          // Only tiles that decode are kept.
+          await store?.put(key, 'terrarium', png)
           onTile(tile, decodeTerrarium(rgba))
         },
         signal,

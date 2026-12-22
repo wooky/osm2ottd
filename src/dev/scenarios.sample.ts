@@ -249,6 +249,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
       const hm = await generateHeightmap(request, {
         elevation: createTerrariumSource({
           deps: cachedDeps,
+          cache: null, // tiles stay in the URL cache
           decodePng: async (blob) => decodePng(new Uint8Array(await blob.arrayBuffer())).rgba,
         }),
         coastline: createOverpassSource({ deps: cachedDeps }),

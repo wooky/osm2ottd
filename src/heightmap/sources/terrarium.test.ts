@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createMemoryStore, tileKey } from '../../cache/store'
+import { CACHE_MAX_AGE_MS } from '../../cache/tuning'
 import type { FetchDeps } from '../fetch'
 import type { SourceTile } from '../tiles'
 import {
@@ -132,5 +134,93 @@ describe('createTerrariumSource', () => {
       kind: 'aborted',
     })
     expect(fetch.mock.calls.length).toBeLessThanOrEqual(TERRARIUM_CONCURRENCY)
+  })
+})
+
+describe('createTerrariumSource with the download cache', () => {
+  /** A server whose tile x is x metres high everywhere, and which records the tiles asked for. */
+  function server() {
+    const fetched: number[] = []
+    const deps: FetchDeps = {
+      fetch: async (url) => {
+        const x = Number(/\/(\d+)\/\d+\.png$/.exec(String(url))![1])
+        fetched.push(x)
+        return new Response(`tile ${x}`)
+      },
+      sleep: async () => {},
+    }
+    // The "PNG" is the text `tile x`: x metres is R 128, G x, B 0.
+    const decodePng = vi.fn(async (png: Blob) => {
+      const x = Number((await png.text()).split(' ')[1])
+      if (Number.isNaN(x)) throw new Error('not a tile')
+      return solid(128, x, 0)
+    })
+    return { deps, decodePng, fetched }
+  }
+  const heights = async (
+    source: ReturnType<typeof createTerrariumSource>,
+    xs: number[],
+  ): Promise<Map<number, number>> => {
+    const out = new Map<number, number>()
+    await source.fetchTiles(
+      xs.map((x) => tile(x)),
+      (t, e) => out.set(t.x, e[0]),
+    )
+    return out
+  }
+
+  it('fetches each tile once, and a moved box only its new tiles', async () => {
+    const cache = createMemoryStore()
+    const s = server()
+    const source = createTerrariumSource({ ...s, cache })
+    const first = await heights(source, [1, 2, 3])
+    expect(s.fetched.sort()).toEqual([1, 2, 3])
+    expect(await cache.get(tileKey(10, 2, 7))).toBeInstanceOf(ArrayBuffer)
+
+    // A second run, from another source object as a new run would make.
+    const again = await heights(createTerrariumSource({ ...s, cache }), [1, 2, 3])
+    expect(s.fetched).toHaveLength(3)
+    // Decoded the same from the cache as from the network.
+    expect(again).toEqual(first)
+    expect(first.get(2)).toBe(2 * 256)
+
+    await heights(createTerrariumSource({ ...s, cache }), [2, 3, 4])
+    expect(s.fetched.sort()).toEqual([1, 2, 3, 4])
+  })
+
+  it('fetches an expired tile again', async () => {
+    let t = 0
+    const cache = createMemoryStore({ now: () => t })
+    const s = server()
+    await heights(createTerrariumSource({ ...s, cache }), [1])
+    t = CACHE_MAX_AGE_MS - 1
+    await heights(createTerrariumSource({ ...s, cache }), [1])
+    expect(s.fetched).toEqual([1])
+    t += CACHE_MAX_AGE_MS + 1
+    await heights(createTerrariumSource({ ...s, cache }), [1])
+    expect(s.fetched).toEqual([1, 1])
+  })
+
+  it('keeps no tile that fails to decode, and fetches a damaged one again', async () => {
+    const cache = createMemoryStore()
+    const bad: FetchDeps = { fetch: async () => new Response('junk'), sleep: async () => {} }
+    const s = server()
+    const source = createTerrariumSource({ deps: bad, decodePng: s.decodePng, cache })
+    await expect(heights(source, [1])).rejects.toMatchObject({ kind: 'invalid' })
+    expect(await cache.get(tileKey(10, 1, 7))).toBeUndefined()
+
+    await cache.put(tileKey(10, 5, 7), 'terrarium', new TextEncoder().encode('junk').buffer)
+    const got = await heights(createTerrariumSource({ ...s, cache }), [5])
+    expect(s.fetched).toEqual([5])
+    expect(got.get(5)).toBe(5 * 256)
+    expect(await cache.get(tileKey(10, 5, 7))).toBeInstanceOf(ArrayBuffer)
+  })
+
+  it('works without a cache', async () => {
+    const s = server()
+    const source = createTerrariumSource({ ...s, cache: null })
+    await heights(source, [1])
+    await heights(source, [1])
+    expect(s.fetched).toEqual([1, 1])
   })
 })
