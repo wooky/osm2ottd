@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { bridgeType, dirOf, fitTunnel } from './bridges'
+import { bridgeType, dirOf, fitTunnel, unpairedBridgeHeads } from './bridges'
 import { buildRoadNetwork, type RoadNetwork } from './crossings'
+import { findDetour } from './detours'
 import { ScenarioMap, Slope, TileClass } from './map'
 import type { RoadLine } from './roadInput'
-import { DiagDir, setRiver } from './tiles'
+import { DiagDir, placeHouse, setRiver } from './tiles'
 
 /** A map of `w × h` with corner heights from `h`. */
 function terrain(w: number, h: number, height: (x: number, y: number) => number): ScenarioMap {
@@ -48,8 +49,12 @@ function line(tiles: number[], extra: Partial<RoadLine> = {}): RoadLine {
 const build = (map: ScenarioMap, lines: RoadLine[], startYear = 1950) =>
   buildRoadNetwork(map, lines, { towns: [], startYear })
 
-/** Every line is a chain of neighbouring tiles, or jumps between the ends of a bridge or tunnel. */
+/**
+ * Every line is a chain of neighbouring tiles, or jumps between the ends of a bridge or tunnel,
+ * and every bridge head pairs with another as OpenTTD walks to it.
+ */
 function expectConnected(map: ScenarioMap, net: RoadNetwork) {
+  expect(unpairedBridgeHeads(map)).toEqual([])
   const jumps = new Set<string>()
   for (const b of net.bridges) jumps.add(`${b.from},${b.to}`).add(`${b.to},${b.from}`)
   for (const t of net.tunnels) jumps.add(`${t.start},${t.end}`).add(`${t.end},${t.start}`)
@@ -243,5 +248,41 @@ describe('roads that cross without a junction', () => {
     const net = build(map, [main, street])
     expect(net.stats).toMatchObject({ bridges: 0, joinedCrossings: 1 })
     expect(map.m5[map.index(30, 20)] & 15).toBe(15)
+  })
+})
+
+describe('detours over two bridges', () => {
+  /**
+   * Land in the north, a 2 × 2 island (19–20, 20–21) and land in the east, all else river. Only
+   * column 20 can be bridged to the island (a house stands in the river in column 19), landing on
+   * (20, 20); from there the road must turn and bridge east. A bridge's far head lets the road go
+   * only straight on, so the cheapest way to turn is to go round the island and back onto
+   * (20, 20), which would make it the head of both bridges.
+   */
+  function island() {
+    const map = terrain(64, 64, () => 2)
+    const land = (x: number, y: number) =>
+      (x >= 10 && x <= 22 && y >= 5 && y <= 15) ||
+      (x >= 19 && x <= 20 && y >= 20 && y <= 21) ||
+      (x >= 25 && x <= 35 && y >= 18 && y <= 23)
+    water(map, (x, y) => map.isInner(x, y) && !land(x, y))
+    placeHouse(map, 19, 17, { id: 0, size: '1x1', town: 0, randomBits: 0 })
+    return map
+  }
+
+  it('never makes one tile the head of two bridges', () => {
+    const map = island()
+    const world = {
+      map,
+      roads: new Set<number>(),
+      blocked: new Set<number>(),
+      bridged: new Set<number>(),
+    }
+    const detour = findDetour(world, map.index(20, 10), DiagDir.SE, map.index(30, 20))
+    if (detour) {
+      expect(new Set(detour.tiles).size).toBe(detour.tiles.length)
+      const heads = detour.bridges.flatMap((b) => [b.from, b.to])
+      expect(new Set(heads).size).toBe(heads.length)
+    }
   })
 })

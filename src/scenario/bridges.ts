@@ -140,3 +140,37 @@ export function fitTunnel(map: ScenarioMap, start: number, dir: DiagDir): Tunnel
   }
   return null
 }
+
+/**
+ * Bridge heads that OpenTTD's `GetBridgeEnd` can't pair: it walks from a head in the head's
+ * direction until it meets a head facing back, with no bound, so a head without one (for
+ * example a tile made the head of two bridges) runs it off the map and the game crashes while
+ * loading. Every head should pair; the scenario checks this on what it builds.
+ */
+export function unpairedBridgeHeads(map: ScenarioMap): number[] {
+  const isHead = (i: number) =>
+    map.tileClass(i) === TileClass.tunnelBridge && (map.m5[i] & 0x80) !== 0
+  const unpaired: number[] = []
+  for (let i = 0; i < map.size; i++) {
+    if (!isHead(i)) continue
+    const dir = (map.m5[i] & 3) as DiagDir
+    const back = reverse(dir)
+    const step = stepOf(map, dir)
+    let x = map.x(i)
+    let y = map.y(i)
+    let j = i
+    let paired = false
+    for (;;) {
+      x += [-1, 0, 1, 0][dir]
+      y += [0, 1, 0, -1][dir]
+      if (x < 0 || y < 0 || x >= map.sizeX || y >= map.sizeY) break
+      j += step
+      if (isHead(j) && (map.m5[j] & 3) === back) {
+        paired = true
+        break
+      }
+    }
+    if (!paired) unpaired.push(i)
+  }
+  return unpaired
+}

@@ -18,6 +18,7 @@ import type { GenerateRequest } from '../generate/request'
 import { generateHeightmap } from '../heightmap/pipeline'
 import { createOverpassSource } from '../heightmap/sources/overpass'
 import { createTerrariumSource } from '../heightmap/sources/terrarium'
+import { unpairedBridgeHeads } from '../scenario/bridges'
 import { heightLimit, scenarioChunks } from '../scenario/chunks'
 import { ScenarioMap, TileClass } from '../scenario/map'
 import { readSavegame } from '../scenario/savegame/reader'
@@ -496,6 +497,7 @@ it('sample scenarios', { timeout: 3 * 60 * 60 * 1000 }, async () => {
         const snowy = snow === null ? null : writeSnow(m, snow)
         const desert = climate === 'tropic' ? writeDesert(m) : null
         expect(m.heightsValid()).toBe(true)
+        expect(unpairedBridgeHeads(m), 'unpaired bridge heads').toEqual([])
         for (let i = 0; i < m.size; i++) {
           if (m.tileClass(i) === TileClass.water && m.m1[i] >> 5 === 2) {
             expect(waterSlope(m.slope(i % m.sizeX, Math.floor(i / m.sizeX)).slope)).toBe(true)

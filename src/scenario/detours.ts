@@ -170,7 +170,14 @@ export function findDetour(
     const k = heap.pop()
     const tile = tileOf(k)
     const g = cost.get(k)!
-    if (tile === to) return reconstruct(map, parent, k, tileOf)
+    if (tile === to) {
+      // The search is over tiles and directions, so a path may come back to a tile, going round
+      // to turn where a bridge lands. A road can't cross itself there, and the tile could become
+      // the head of two bridges, which OpenTTD can't load: look on for another way in.
+      const found = reconstruct(map, parent, k, tileOf)
+      if (new Set(found.tiles).size === found.tiles.length) return found
+      continue
+    }
     if (++expanded > MAX_DETOUR_STATES) return null
     const dir = dirOfKey(k)
     const dirs: DiagDir[] = straightOf(k)

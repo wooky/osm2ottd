@@ -226,6 +226,7 @@ In `scenario/crossings.ts` and `detours.ts`:
   - Few crossings get bridged (7 of 3,532 in Utrecht 1024) because most "crossings" are lines that share tiles at a shallow angle; only those running along different axes are bridged.
   - At 256, valley roads share tiles with the rivers beside them and are cut back, and junctions that land on water split the network. Moving roads or rivers aside by a tile would keep them.
   - Tunnels need a portal on an inclined tile; at coarse scales levelling a portal into the slope could create more.
+- **Found in OpenTTD (December 2026):** Utrecht 2048 crashed OpenTTD 16 at the end of loading. A detour landed a bridge on an island tile and, to turn there, went round and back onto that tile, which then became the head of a second bridge; OpenTTD's `GetBridgeEnd` walks from each head to the next head facing back with no bound, so it ran off the map. `findDetour` now rejects a path that comes back to a tile and searches on, and `unpairedBridgeHeads` in `bridges.ts` (the same walk) is checked by the crossings tests and on every map `npm run scenarios` builds.
 
 ### 8. Towns
 
