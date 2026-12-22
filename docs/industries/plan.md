@@ -131,6 +131,13 @@ src/
 
 **Done when** the tests pass.
 
+**Status (December 2026):** done.
+
+- `industryTypes.ts`: `isSlopeRefused(current, refused)`, OpenTTD's rule: steep slopes always refused, a sloped tile refused by a steep `refused`, otherwise where a refused corner's two neighbouring corners aren't both raised (so bank tile 58/89 may lean up to the south-west, 59/90 to the north-east).
+- `townIndustries.ts`: `townIndustryType(climate)`; `houseAt(map, i)` (a house tile's house and north tile, from its id less its part number as `placeHouse` numbers them); `placeTownIndustries(map, industries, houses, { climate, snowLine, towns })`: per town, the temperate bank only from `BANK_MIN_POPULATION` (1,200, the town's houses' population); banks and the water tower on the town's own house tiles (`OnlyInTown`, `Town1200More`), nearest the centre first (straight distance, then index), never on the centre tile or under a bridge; the water tower's climate rule (desert) on its tile; the toy shop with its first tile within `NEAR_TOWN_TILES` (9) of the centre on house tiles or clear land or trees. Every tile must suit its slope (`isSlopeRefused`); only a toy shop wholly on free land is levelled instead. The houses under the industry are removed whole (their other tiles become grass) and taken off their town's counts (houses, population, church and stadium). The industry's town is the nearest, as for every industry.
+- `pipeline.ts`: town industries after the houses, before the forests, with Industries on and towns on the map; the towns' records and the result panel's counts come from the updated houses.
+- Tests (`townIndustries.test.ts`, `pipeline.test.ts`): `isSlopeRefused` for the bank tiles; `houseAt` from every tile of a 2 × 2 house, and no house's later tile being a house of its own; a temperate town of 1,000 without a bank and of 1,500 with one beside the centre, its counts reduced; an arctic bank on houses 5 tiles away rather than free land nearer, on a ridge its tiles accept and refused on the other ridge; a whole 2 × 2 house removed under a bank; a water tower only once houses are in the desert, on the nearest; a toy shop on free land within 9 tiles, not on the centre, and none with no free tile; a sub-tropical pipeline run with a water tower replacing one house.
+
 ### 7. Panel and turning it on
 
 - `state/features.ts`: Industries supported, off by default, with the spec's hint; the hint saying industries need towns while Cities and towns is off.

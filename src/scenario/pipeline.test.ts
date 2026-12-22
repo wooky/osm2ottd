@@ -639,6 +639,19 @@ describe('generateScenario', () => {
       expect(r.stats.houses).toBeGreaterThan(0)
     })
 
+    it('gives a town its industry, replacing a house', async () => {
+      // Sub-tropical: the sand area covers part of the town, so it gets a water tower.
+      const request = { ...withFeatures({ towns: {} }), climate: 'tropic' as const }
+      const without = await generateScenario(request, deps().deps)
+      const r = await generateScenario(
+        { ...request, features: { towns: {}, industries: {} } },
+        deps().deps,
+      )
+      expect(r.stats.industries).toEqual({ water_tower: 1 })
+      expect(r.stats.houses).toBe(without.stats.houses - 1)
+      expect(r.towns[0].houses).toBe(without.towns[0].houses - 1)
+    })
+
     it('builds none without towns', async () => {
       const { deps: d } = withSites()
       const r = await generateScenario(withFeatures({ industries: {} }), d)

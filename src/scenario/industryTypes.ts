@@ -72,6 +72,27 @@ export function refusedSlopes(gfx: number): number {
   return SLOPED_TILES[gfx] ?? SLOPE_STEEP
 }
 
+/** OpenTTD's `Slope` corner bits besides `SLOPE_S` and `SLOPE_E`. */
+const SLOPE_W = 0x01
+const SLOPE_N = 0x08
+
+/**
+ * `IsSlopeRefused`: whether a tile of slope `current` is refused by `refused`. Steep slopes always
+ * are; a sloped tile is refused by a steep `refused`, and otherwise where a refused corner's two
+ * neighbouring corners aren't both raised.
+ */
+export function isSlopeRefused(current: number, refused: number): boolean {
+  if (current & SLOPE_STEEP) return true
+  if (current === 0) return false
+  if (refused & SLOPE_STEEP) return true
+  const t = ~current & 0x0f
+  if (refused & SLOPE_W && t & (SLOPE_N | SLOPE_W)) return true
+  if (refused & SLOPE_S && t & (SLOPE_N | SLOPE_E)) return true
+  if (refused & SLOPE_E && t & (SLOPE_S | SLOPE_W)) return true
+  if (refused & SLOPE_N && t & (SLOPE_S | SLOPE_E)) return true
+  return false
+}
+
 export const INDUSTRY_TYPES: readonly IndustryType[] = [
   {
     id: 0,

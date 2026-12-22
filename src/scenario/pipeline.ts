@@ -27,6 +27,7 @@ import { ForestCollector, plantForests } from './forests'
 import { placeSites, type Industry, type SiteDrop } from './industries'
 import { IndustryCollector, SITE_INDUSTRIES } from './industryInput'
 import { INDUSTRY_TYPES } from './industryTypes'
+import { placeTownIndustries } from './townIndustries'
 import { RoadCollector } from './roadInput'
 import { planRoads } from './roads'
 import { needsQuestion, scenarioEstimate, type ScenarioEstimate } from './size'
@@ -362,6 +363,14 @@ export async function generateScenario(
   const houses = buildHouses(map, area, request.startYear, (maxZ) =>
     houseSetAt(request.climate, maxZ, snow ?? DEFAULT_SNOW_LINE_HEIGHT),
   )
+  // Each town's own industry, replacing houses near its centre.
+  if (industriesOn && area.centres.length) {
+    placeTownIndustries(map, industries, houses, {
+      climate: request.climate,
+      snowLine: snow,
+      towns: area.centres,
+    })
+  }
   const trees = forests ? plantForests(map, forestIn.mask, request.climate) : null
   // Fields on the farmland the houses and trees left clear.
   const fieldTiles = industriesOn
