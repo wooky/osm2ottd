@@ -18,7 +18,7 @@ OpenTTD has no import for any of this, so osm2ottd writes the file itself in Ope
 | `features.forests` | Trees where the forests are. |
 | `startYear` | The scenario's start date (1 January of that year) and which house and bridge types exist. |
 
-The file is for OpenTTD 16 (written in 15's savegame version, which 16 loads; see [The file](#the-file)). Other features (rail, industries, airports) aren't supported yet, so they can't be on.
+The file is for OpenTTD 16 (written in 15's savegame version, which 16 loads; see [The file](#the-file)). Industries are built as `docs/industries/spec.md` describes; other features (rail, airports) aren't supported yet, so they can't be on.
 
 ## Output
 
@@ -53,18 +53,22 @@ It runs in a Web Worker, with progress and Cancel, like the other outputs.
 
 1. **Plan:** the tile grid and the query pieces.
 2. **Terrain:** the heightmap step's pipeline, unchanged up to its finished image and recommended Highest peak `H` (elevation, and coastlines with Accurate coastlines), run as for OpenTTD 16 whatever `openttd` says, so that `H` is chosen for the counter-clockwise import the scenario uses. See [Terrain](#terrain).
-3. **Survey:** the places with the building and land-use counts (the town JSON step's survey), then the counts of the roads, water areas, river lines and forests the request needs, 40 pieces to a request.
+3. **Survey:** the places with the building and land-use counts (the town JSON step's survey), then the counts of the roads, water areas, river lines, forests and (with Industries) industrial sites the request needs, 40 pieces to a request.
 4. **Size check:** one estimate for every download (bytes per element as in [Data sources](#data-sources): 930 per road, 160 per water area's box plus 3.3 KB for each one large enough to download, from 18% of them on 156 m tiles to 75% on 20 m tiles, 1.2 KB per river line, 1.7 KB per forest, the buildings as the town JSON counts them). Over 100 MB in all, ask the player (see [User interface](#user-interface)). Town streets aren't in it: they are only known once the towns are chosen.
-5. **Downloads:** buildings (or land use) for the towns; roads; water; forests. Each piece by piece, added to the map's grids and dropped before the next.
+5. **Downloads:** buildings (or land use) for the towns; roads; water; forests (also for forest industries); the sub-tropical desert and rainforest; industrial sites. Each piece by piece, added to the map's grids and dropped before the next.
 6. **Towns:** classify town tiles and choose the towns, as the town JSON step does.
 7. **Town streets:** download the streets the scale allows inside the chosen towns (see [Town streets](#town-streets)), leaving out the classes Major roads already downloaded whole (on coarse maps, all of them).
 8. **Build:** in this order, each step seeing what the earlier ones placed:
    1. heights, sea and shore;
    2. lakes and rivers;
-   3. roads (major roads and town streets together), with bridges, tunnels and detours;
-   4. houses;
-   5. trees;
-   6. void edges.
+   3. roads (major roads and town streets together), with bridges, tunnels and detours, and the town centres;
+   4. the sub-arctic snow line and the sub-tropical zones;
+   5. with Industries: the sites' industries, levelling their land, then farms and plantations (`docs/industries/spec.md`);
+   6. houses;
+   7. with Industries: each town's industry, replacing houses;
+   8. trees;
+   9. with Industries: fields on the farmland still clear;
+   10. void edges, then snow and desert ground.
 9. **Write:** the savegame, compressed, handed to the page for download.
 
 **Memory:** the whole pipeline at 4096 × 4096 (made-up data: hills, roads, a river, forests, a town) peaks at about 690 MB in Node, 460 MB of it typed arrays, and takes 45 s; a 64-bit browser tab allows several GB, so the map is built whole and no size needs a warning.
@@ -280,11 +284,12 @@ OpenTTD doesn't require any chunk to be present. Before reading a file it starts
 | `DATE` | `date` and `economy_date` both 1 January of the start year (days since 1 January of year 0), their fractions 0, `cur_tileloop_tile` 1, the competitor timer as a new game has it (0, 0, fired), the random state and the first disaster delay (730 + up to 511 days, as `StartupDisasters` sets it) from a seed, so the file stays the same for the same request | Play Scenario starts on this date; the Scenario Editor shows and changes `starting_year` |
 | `PATS` | `game_creation.landscape` (the climate: 0 temperate, 1 sub-arctic, 2 sub-tropical, 3 toyland), `game_creation.snow_line_height` (sub-arctic, see `docs/climate/spec.md`), `game_creation.starting_year`, `construction.map_height_limit` (see [Terrain](#terrain)), `construction.freeform_edges` 1, `economy.timekeeping_units` 0 (calendar) | The map depends on these. Every other setting is left out, so it is the player's own, as for a scenario they start themselves. (The map size is not a setting; it comes from `MAPS`.) |
 | `CITY` | the towns, see [Town records](#town-records) | |
+| `INDY`, `IBLD`, `ITBL` | with industries only: the industries as map generation leaves them, and the builder's state (`docs/industries/spec.md`, "Industry records") | Without `INDY` there are none; the other two keep OpenTTD from adding random ones as if the map had been generated without them |
 | `NGRF` | no records | An empty list loads no NewGRFs; without the chunk, the player's own new-game NewGRFs would be used |
 | `GSDT` | no records | An empty list means no GameScript; without the chunk, the player's configured GameScript would start |
 | `VIEW` | the map's centre, normal zoom | Where the camera starts. OpenTTD saves the scroll position of the window's top-left corner, so the centre is worked out for a 1280 × 720 window; larger or smaller windows start a little off centre |
 
-Left out, because OpenTTD fills them in: the gamelog, companies (OpenTTD creates company 0 itself after loading), engines (Play Scenario starts them at the scenario's date), the rail and road type label maps (with none, road type 0 is 'ROAD'), water regions, animated tiles, and every pool the scenario doesn't use (industries, stations, vehicles, signs, and so on).
+Left out, because OpenTTD fills them in: the gamelog, companies (OpenTTD creates company 0 itself after loading), engines (Play Scenario starts them at the scenario's date), the rail and road type label maps (with none, road type 0 is 'ROAD'), water regions, animated tiles, and every pool the scenario doesn't use (stations, vehicles, signs, and so on; industries too when there are none).
 
 **What OpenTTD recomputes on load, and what it doesn't** (`afterload.cpp`):
 
@@ -325,7 +330,7 @@ Everything except elevation comes from the **Overpass API**, with the town JSON 
 
 ## Out of scope
 
-- Industries (designed in `docs/industries/spec.md`, not built yet), railways, stations, airports, vehicles, companies, signs and story pages.
+- Railways, stations, airports, vehicles, companies, signs and story pages.
 - NewGRFs. (Climates other than temperate are in `docs/climate/`.)
 - Choosing OpenTTD settings other than the start year; the player changes them in the Scenario Editor.
 - Roads wider than one tile, trams, one-way roads and road works.

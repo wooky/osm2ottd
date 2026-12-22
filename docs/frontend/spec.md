@@ -89,9 +89,9 @@ The terrain (heightmap) is always generated. On top of it, the user chooses whic
 | Major roads | on | `highway=motorway/trunk/primary` (optionally `secondary`) | Road pieces between towns |
 | Water | on | `natural=water`, `waterway=river` | Lakes and rivers above sea level (the sea comes from the terrain, so it is always there) |
 | Forests | off | `landuse=forest`, `natural=wood` | Tree tiles |
-| Industries *(designed, not built)* | off | mines, power plants, works, oil wells, farmland and more (`docs/industries/spec.md`) | The climate's matching OpenTTD industry; sites with none are left out |
+| Industries | off | mines, power plants, works, oil wells, farmland and more (`docs/industries/spec.md`) | The climate's matching OpenTTD industry; sites with none are left out |
 
-"Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are designed in `docs/industries/`: a real site becomes the climate's industry of the same kind, or is left out.
+"Other landmarks" is still loosely defined, so the last three rows are candidates. Each one is in the spec only if the conversion step can map it to something OpenTTD supports. Industries are built as designed in `docs/industries/`: a real site becomes the climate's industry of the same kind, or is left out; farms spread over farmland, and each qualifying town gets its town industry. Their hint says they need towns while Cities and towns is off.
 
 Features apply only to scenarios. A plain heightmap ignores them. The sea is part of the terrain, so it is in the heightmap whether or not Water is on.
 

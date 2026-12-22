@@ -12,8 +12,8 @@ The same players as the scenario: OpenTTD players who want to play a real place,
 
 ## What we have now
 
-- **No industries.** The scenario writes none (`src/scenario/`), and its spec leaves them out ("to be dealt with later"). The scenario spec's instructions tell the player to add industries in the Scenario Editor.
-- **A tentative feature.** The frontend spec lists **Industries** as a candidate feature, off by default (`landuse=quarry`, `man_made=works`, power plants, "closest OpenTTD industry type"), with open questions on how real sites map to OpenTTD types, which differ by climate, and what to do with sites that match nothing.
+- **Industries are built** (December 2026, `docs/industries/plan.md` Phases 1–7): **Industries** in **Scenario settings → Features** (off by default) turns real sites into the climate's industries, spreads farms over the farmland with their fields, gives each qualifying town its town industry, and the result panel counts them and the sites left out. Tuning on the samples (Phase 8) and the checks in OpenTTD are still to come.
+- **Before this work** the scenario wrote no industries, the scenario spec left them out ("to be dealt with later") and told the player to add them in the Scenario Editor, and the frontend spec listed **Industries** only as a candidate feature, with open questions on how real sites map to OpenTTD types and what to do with sites that match nothing.
 - **The climate is in place** (`docs/climate/`): the file has the landscape, the sub-arctic snow line and the sub-tropical desert and rainforest zones, which decide where some industries may stand.
 - **Towns, roads, water and forests** are built from OSM, each its own feature in **Scenario settings**; buildings OSM tags as industrial (`industrial`, `warehouse`, `manufacture` and others) are already left out of towns.
 - **The heightmap and the town JSON** carry no industries: OpenTTD places random ones when the player starts a game from a heightmap, and that stays so.

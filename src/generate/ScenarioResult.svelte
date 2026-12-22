@@ -2,6 +2,7 @@
   import type { ScenarioResult } from '../scenario/pipeline'
   import { CLIMATE_LABELS } from '../state/climate'
   import type { Generation } from './generation.svelte'
+  import { droppedLine, industriesLine } from './industrySummary'
   import type { GenerateRequest } from './request'
   import { LISTED_TOWNS, needsFont } from './TownsResult.svelte'
 
@@ -17,6 +18,7 @@
   const fontNote = $derived(result.towns.some((t) => needsFont(t.name)))
   const n = (x: number) => x.toLocaleString('en-US')
   const plural = (x: number, one: string, many: string) => `${n(x)} ${x === 1 ? one : many}`
+  const dropped = $derived(droppedLine(s.sitesDropped))
 </script>
 
 <h2>Scenario ready</h2>
@@ -56,6 +58,19 @@
         'tiles',
       )} of snow)
     </li>
+  {/if}
+  {#if request.features.industries}
+    {#if count}
+      <li>{industriesLine(s.industries)}</li>
+      {#if s.fieldTiles}
+        <li>{plural(s.fieldTiles, 'tile', 'tiles')} of farm fields</li>
+      {/if}
+      {#if dropped}
+        <li>{dropped}</li>
+      {/if}
+    {:else}
+      <li>No industries: OpenTTD needs a town first.</li>
+    {/if}
   {/if}
   {#if request.climate === 'tropic'}
     <li>

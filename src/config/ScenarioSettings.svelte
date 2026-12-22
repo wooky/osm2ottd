@@ -129,6 +129,9 @@
                   {feature.label}
                   {#if !feature.supported}<em class="soon">coming soon</em>{/if}
                   <small>{feature.description}</small>
+                  {#if feature.needs && !selection.features[feature.needs.id as FeatureId].enabled}
+                    <small class="needs">{feature.needs.hint}</small>
+                  {/if}
                 </span>
               </label>
               {#if feature.options.length > 0}
@@ -226,6 +229,10 @@
   .feature small {
     display: block;
     color: #666;
+  }
+
+  .feature small.needs {
+    color: #8a5a00;
   }
 
   .options {

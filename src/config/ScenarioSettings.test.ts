@@ -119,6 +119,20 @@ describe('ScenarioSettings', () => {
     expect(summary()).toHaveTextContent('Features: 3 of 5')
   })
 
+  it('offers Industries, saying they need towns while Cities and towns is off', async () => {
+    const selection = setup()
+    await fireEvent.click(toggle())
+    const industries = checkbox(/Industries/)
+    expect(industries.disabled).toBe(false)
+    expect(industries.checked).toBe(false)
+    expect(industries.closest('label')).toHaveTextContent('that the climate has')
+    expect(industries.closest('label')).not.toHaveTextContent('need towns')
+    await fireEvent.click(industries)
+    expect(selection.features.industries.enabled).toBe(true)
+    await fireEvent.click(checkbox(/Cities and towns/))
+    expect(checkbox(/Industries/).closest('label')).toHaveTextContent('Industries need towns')
+  })
+
   it('sets sub-options, and disables them while their feature is off', async () => {
     const selection = setup()
     await fireEvent.click(toggle())

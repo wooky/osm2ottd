@@ -147,6 +147,15 @@ src/
 
 **Done when** the tests pass, and a scenario with industries generates under `npm run dev`.
 
+**Status (December 2026):** done, apart from the check under `npm run dev` in a browser (deferred with the other browser checks); the same pipeline was run from Node instead (below).
+
+- `state/features.ts`: Industries supported, off by default; `FeatureDef.needs` (`{ id: 'towns', hint }`), which **Scenario settings** shows under the hint while that feature is off: "Industries need towns: OpenTTD gives every industry one." The URL and the request carry it like the others (`features=…,industries`).
+- `generate/industrySummary.ts`: `industryLabel(name, count)` (`coal_mine` → coal mine(s), `oil_refinery` → oil refineries, `factory_2` → factory, `bank_tropic_arctic` → bank, works and wells unchanged), `industriesLine` ("20 industries: 12 farms, 4 coal mines, 2 power stations, 1 factory, …", the 4 most common types, then by name), `droppedLine` ("17 sites left out: 11 with no industry in this climate, 4 where the climate doesn't allow them, 2 with no room", null when none; sites left out for want of a town aren't listed).
+- `ScenarioResult.svelte`, with Industries on: the industries line, "n tiles of farm fields" when there are any, and the sites left out; with no towns, "No industries: OpenTTD needs a town first."
+- Docs: the frontend spec's feature row, the scenario spec (survey, downloads, the build order with the industries, the `INDY`, `IBLD` and `ITBL` chunks, out of scope), the intent's "What we have now", CLAUDE.md.
+- Tests (`ScenarioSettings.test.ts`, `url.test.ts`, `industrySummary.test.ts`, `GeneratePanel.test.ts`): the checkbox on and off and its towns hint; Industries in the URL and back; labels for every type; the lines; the panel with industries, fields and sites left out, with no town, and without Industries.
+- **A first real run** (Utrecht, 256 tiles, temperate, every feature on, from Node with the samples' cache): 129 s in all, the file reads back; 418 industries (379 forests, 26 banks, 7 factories, 4 power stations, a steel mill, a farm), 49 field tiles, 34,061 sites left out (3 for the climate, 34,058 with no room). Two things for Phase 8: 34,401 forest sites, 34,008 of them under 4 tiles, almost all of which find no room (so a minimum size for forest sites, the spec's open question, is needed); and only 4,357 farmland tiles of 65,536 (6.6%), so a single farm, because Dutch pasture is mostly `landuse=meadow` or `grass`, which the table leaves out. The size check guessed 6.2 MB for the industries download.
+
 ### 8. Samples and tuning
 
 - `npm run scenarios` gets Industries on, and writes the industries into the preview (one colour for site industries, one for farms and fields, one for town industries).

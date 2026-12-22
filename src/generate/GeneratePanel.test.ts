@@ -376,6 +376,59 @@ describe('GeneratePanel for scenarios', () => {
     expect(screen.queryByText(/of desert/)).toBeNull()
   })
 
+  it('shows the industries, the most common first, and the sites left out', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', {
+      ...scenarioRequest,
+      features: { ...scenarioRequest.features, industries: {} },
+    })
+    handlers().onDone(
+      scenarioResult({
+        stats: {
+          ...scenarioResult().stats,
+          industries: {
+            farm: 12,
+            coal_mine: 4,
+            power_station: 2,
+            factory: 1,
+            oil_refinery: 1,
+          },
+          fieldTiles: 3400,
+          sitesDropped: { climate: 11, notAllowed: 4, noRoom: 2, noTown: 0 },
+        },
+      }),
+    )
+    expect(
+      await screen.findByText(
+        '20 industries: 12 farms, 4 coal mines, 2 power stations, 1 factory, …',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('3,400 tiles of farm fields')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "17 sites left out: 11 with no industry in this climate, 4 where the climate doesn't allow them, 2 with no room",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says industries need a town when there is none, and nothing without Industries', async () => {
+    const { generation, handlers } = setup()
+    generation.start('scenario', {
+      ...scenarioRequest,
+      features: { ...scenarioRequest.features, industries: {} },
+    })
+    handlers().onDone(scenarioResult({ towns: [] }))
+    expect(
+      await screen.findByText('No industries: OpenTTD needs a town first.'),
+    ).toBeInTheDocument()
+
+    generation.close()
+    generation.start('scenario', scenarioRequest)
+    handlers().onDone(scenarioResult())
+    expect(await screen.findByText(/Scenario ready/)).toBeInTheDocument()
+    expect(screen.queryByText(/^\d+ industr|No industries|sites? left out/)).toBeNull()
+  })
+
   it('shows the sub-tropical desert and rainforest', async () => {
     const { generation, handlers } = setup()
     generation.start('scenario', { ...scenarioRequest, climate: 'tropic' })

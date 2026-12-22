@@ -38,6 +38,14 @@ describe('encodeSelection', () => {
     expect(params.get('coastlines')).toBe('fast')
   })
 
+  it('writes and reads back Industries', () => {
+    const features = defaultFeatures()
+    features.industries.enabled = true
+    const params = encodeSelection(snapshot({ features }))
+    expect(params.get('features')).toBe('towns,roads,water,industries')
+    expect(decodeSelection(params).features?.industries.enabled).toBe(true)
+  })
+
   it('writes the coastline choice', () => {
     expect(encodeSelection(snapshot({ accurateCoastlines: true })).get('coastlines')).toBe(
       'accurate',
