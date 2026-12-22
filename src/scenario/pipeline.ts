@@ -55,6 +55,7 @@ export type ScenarioStage =
   | 'water'
   | 'forests'
   | 'zones'
+  | 'industries'
   | 'streets'
   | 'build'
   | 'write'

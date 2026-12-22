@@ -107,8 +107,16 @@ const towns: TownSource = {
 
 const data: ScenarioSource = {
   attribution: 'Map data: made up',
-  count: async () => ({ roads: 100, waterAreas: 0, riverLines: 1, forests: 100, zones: 0 }),
+  count: async () => ({
+    roads: 100,
+    waterAreas: 0,
+    riverLines: 1,
+    forests: 100,
+    zones: 0,
+    industries: 0,
+  }),
   async fetchZones() {},
+  async fetchIndustries() {},
   async fetchRoads(_pieces, _secondary, onWays) {
     const ways = []
     for (let k = 0; k < 20; k++) {

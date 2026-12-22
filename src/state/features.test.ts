@@ -24,6 +24,7 @@ describe('defaultFeatures', () => {
       roads: { enabled: true, options: { includeSecondary: false } },
       water: { enabled: true, options: {} },
       forests: { enabled: false, options: {} },
+      industries: { enabled: false, options: {} },
     })
   })
 

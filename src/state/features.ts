@@ -2,8 +2,8 @@
  * Features the user can bring over from OSM on top of the terrain (see docs/frontend/spec.md).
  *
  * This list drives both the store's defaults and the Scenario settings menu, so adding, removing or
- * disabling a feature is a change here only. Industries are left out until the spec's open
- * question about them is settled. Railways are deliberately absent: OpenTTD track must belong
+ * disabling a feature is a change here only. Industries (docs/industries/) are listed but not
+ * supported until docs/industries/plan.md's Phase 7 turns them on. Railways are deliberately absent: OpenTTD track must belong
  * to a company.
  */
 
@@ -62,6 +62,15 @@ export const FEATURES = [
     description: 'Woods and forests as trees',
     defaultEnabled: false,
     supported: true,
+    options: [],
+  },
+  {
+    id: 'industries',
+    label: 'Industries',
+    description:
+      'Real mines, power stations, factories, farms and other industries that the climate has. Others are left out.',
+    defaultEnabled: false,
+    supported: false,
     options: [],
   },
 ] as const satisfies readonly FeatureDef[]

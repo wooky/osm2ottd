@@ -42,6 +42,8 @@
         return `Downloading forests: ${pieces(done, total)}`
       case 'zones':
         return `Downloading desert and rainforest: ${pieces(done, total)}`
+      case 'industries':
+        return `Downloading industries: ${pieces(done, total)}`
       case 'streets':
         return `Downloading town streets: ${pieces(done, total)}`
       case 'build':
@@ -91,6 +93,7 @@
       { label: 'Water', megabytes: e.waterMegabytes },
       { label: 'Forests', megabytes: e.forestsMegabytes },
       { label: 'Desert and rainforest', megabytes: e.zonesMegabytes },
+      { label: 'Industries', megabytes: e.industriesMegabytes },
     ]
       .filter((d) => d.megabytes >= 0.5)
       .sort((a, b) => b.megabytes - a.megabytes)

@@ -64,3 +64,9 @@ export const STREET_BOX_BATCH = 25
 /** Fully grown trees on each forest tile: from the tile's hash, at least and at most. */
 export const FOREST_TREES_MIN = 2
 export const FOREST_TREES_MAX = 4
+
+/**
+ * Industries (docs/industries/spec.md, "Choices this spec makes"): points of the same kind (oil
+ * wells, mine shafts) closer than this make one site together.
+ */
+export const SITE_JOIN_METRES = 1000

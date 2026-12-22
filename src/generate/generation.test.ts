@@ -224,6 +224,7 @@ describe('Generation', () => {
         waterMegabytes: 0,
         forestsMegabytes: 0,
         zonesMegabytes: 0,
+        industriesMegabytes: 0,
         totalMegabytes: 120,
       },
     })

@@ -21,6 +21,11 @@ export const BYTES_PER_WATER_AREA = 3300
 export const BYTES_PER_FOREST = 1700
 /** A desert, mangrove or swamp area with its geometry: not measured, taken as a forest's. */
 export const BYTES_PER_ZONE_AREA = BYTES_PER_FOREST
+/**
+ * An industries element: mostly farmland areas with their geometry, besides works, mines and
+ * points. A first guess, near a forest's, to measure on the samples (industries plan, Phase 8).
+ */
+export const BYTES_PER_INDUSTRY_ELEMENT = 1500
 
 /**
  * The share of water areas at least a tile across, whose geometry is downloaded: 18% on 156 m
@@ -39,6 +44,8 @@ export interface ScenarioEstimate {
   forestsMegabytes: number
   /** The desert and rainforest areas (sub-tropical). */
   zonesMegabytes: number
+  /** The industrial sites and farmland. */
+  industriesMegabytes: number
   /** Everything, with the towns sized from buildings. */
   totalMegabytes: number
 }
@@ -57,17 +64,20 @@ export function scenarioEstimate(
   )
   const forestsMegabytes = mb(counts.forests * BYTES_PER_FOREST)
   const zonesMegabytes = mb(counts.zones * BYTES_PER_ZONE_AREA)
+  const industriesMegabytes = mb(counts.industries * BYTES_PER_INDUSTRY_ELEMENT)
   return {
     towns,
     roadsMegabytes,
     waterMegabytes,
     forestsMegabytes,
     zonesMegabytes,
+    industriesMegabytes,
     totalMegabytes:
       roadsMegabytes +
       waterMegabytes +
       forestsMegabytes +
       zonesMegabytes +
+      industriesMegabytes +
       (towns?.buildingMegabytes ?? 0),
   }
 }

@@ -352,6 +352,7 @@ const scenarioEstimate = (patch: Partial<ScenarioEstimate> = {}): ScenarioEstima
   waterMegabytes: 40,
   forestsMegabytes: 90,
   zonesMegabytes: 0,
+  industriesMegabytes: 0,
   totalMegabytes: 142,
   ...patch,
 })
@@ -407,13 +408,19 @@ describe('GeneratePanel for scenarios', () => {
     expect(stageLabel({ stage: 'streets', done: 2, total: 2 })).toBe(
       'Downloading town streets: 2 of 2 pieces',
     )
+    expect(stageLabel({ stage: 'industries', done: 1, total: 2 })).toBe(
+      'Downloading industries: 1 of 2 pieces',
+    )
     expect(stageLabel({ stage: 'build', done: 1, total: 5 })).toBe('Building the map…')
   })
 
   it('lists each download, the largest first, without the empty ones', () => {
-    expect(scenarioDownloads(scenarioEstimate({ roadsMegabytes: 0.2 }))).toEqual([
+    expect(
+      scenarioDownloads(scenarioEstimate({ roadsMegabytes: 0.2, industriesMegabytes: 7 })),
+    ).toEqual([
       { label: 'Forests', megabytes: 90 },
       { label: 'Water', megabytes: 40 },
+      { label: 'Industries', megabytes: 7 },
     ])
   })
 

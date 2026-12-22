@@ -10,7 +10,7 @@ const towns = (buildingMegabytes: number): TownEstimate => ({
   buildingMegabytes,
   landUseMegabytes: 0,
 })
-const none = { roads: 0, waterAreas: 0, riverLines: 0, forests: 0, zones: 0 }
+const none = { roads: 0, waterAreas: 0, riverLines: 0, forests: 0, zones: 0, industries: 0 }
 
 describe('the size check', () => {
   it('downloads more of the water areas on smaller tiles', () => {
@@ -23,7 +23,14 @@ describe('the size check', () => {
 
   it('estimates each feature and adds them up with the buildings', () => {
     const e = scenarioEstimate(
-      { roads: 10_000, waterAreas: 10_000, riverLines: 1000, forests: 10_000, zones: 1000 },
+      {
+        roads: 10_000,
+        waterAreas: 10_000,
+        riverLines: 1000,
+        forests: 10_000,
+        zones: 1000,
+        industries: 2000,
+      },
       towns(30),
       156,
     )
@@ -31,7 +38,8 @@ describe('the size check', () => {
     expect(e.waterMegabytes).toBeCloseTo(1.6 + 0.18 * 33 + 1.2)
     expect(e.forestsMegabytes).toBeCloseTo(17)
     expect(e.zonesMegabytes).toBeCloseTo(1.7)
-    expect(e.totalMegabytes).toBeCloseTo(9.3 + e.waterMegabytes + 17 + 1.7 + 30)
+    expect(e.industriesMegabytes).toBeCloseTo(3)
+    expect(e.totalMegabytes).toBeCloseTo(9.3 + e.waterMegabytes + 17 + 1.7 + 3 + 30)
     expect(needsQuestion(e)).toBe(false)
     expect(offersLighterTowns(e)).toBe(false)
   })

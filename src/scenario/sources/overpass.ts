@@ -1,7 +1,8 @@
 /**
  * Scenario data from the Overpass API (docs/scenario/spec.md, "Data sources"). So far: water, main
- * roads, town streets, forests, and in sub-tropical the desert and rainforest areas
- * (docs/climate/spec.md, "Desert and rainforest").
+ * roads, town streets, forests, in sub-tropical the desert and rainforest areas
+ * (docs/climate/spec.md, "Desert and rainforest"), and industrial sites
+ * (docs/industries/spec.md, "Which industry a site becomes").
  *
  * Water comes in two steps per piece, because most water areas are far smaller than a tile: the
  * piece's river lines with their geometry and the bounding boxes of its water areas in one
@@ -21,6 +22,8 @@ import {
   type QueryBox,
 } from '../../heightmap/sources/overpass'
 import type { MapGrid } from '../../heightmap/tiles'
+import type { Climate } from '../../state/climate'
+import { climateSiteKinds, type IndustryElement, type SiteKind } from '../industryInput'
 import type { OverpassRoadWay } from '../roadInput'
 import { STREET_BOX_BATCH } from '../tuning'
 import type { OverpassWaterWay } from '../waterInput'
@@ -37,6 +40,7 @@ export const PIECE_DEGREES = 0.5
 const STREET_SOURCE = 'Street data'
 const FOREST_SOURCE = 'Forest data'
 const ZONE_SOURCE = 'Desert and rainforest data'
+const INDUSTRY_SOURCE = 'Industry data'
 const COUNT_SOURCE = 'Map data'
 
 /** Water areas whose geometry is asked for in one request. */
@@ -73,6 +77,8 @@ export interface CountKinds {
   forests?: boolean
   /** The desert and rainforest areas (sub-tropical). */
   zones?: boolean
+  /** The industrial sites of a climate's kinds; nothing for a climate without any. */
+  industries?: { climate: Climate }
 }
 
 /** The box's downloads, counted. */
@@ -83,6 +89,8 @@ export interface ScenarioCounts {
   forests: number
   /** Desert, mangrove and swamp areas. */
   zones: number
+  /** Industrial sites' elements, farmland included. */
+  industries: number
 }
 
 /** The counts each piece gets, in order. */
@@ -98,6 +106,8 @@ function countStatements(kinds: CountKinds): ((b: string) => string)[] {
   }
   if (kinds.forests) out.push((b) => `${FORESTS.replaceAll('{bbox}', b)}out count;`)
   if (kinds.zones) out.push((b) => `${ZONES.replaceAll('{bbox}', b)}out count;`)
+  const industries = kinds.industries && industryStatements(kinds.industries.climate)
+  if (industries) out.push((b) => `(${industries.replaceAll('{bbox}', b)});out count;`)
   return out
 }
 
@@ -133,6 +143,85 @@ const ZONES =
 /** A piece's desert, mangrove and swamp areas, with geometry. */
 export function zonesQuery(piece: QueryBox): string {
   return `[out:json][timeout:180];${ZONES.replaceAll('{bbox}', bbox(piece))}out body geom;`
+}
+
+/** Mines' tags; their `resource` picks the kind. */
+const MINES = ['["landuse"="quarry"]', '["man_made"~"^(mineshaft|adit)$"]', '["industrial"="mine"]']
+
+const RESOURCES: Partial<Record<SiteKind, string[]>> = {
+  coal: ['coal', 'lignite'],
+  iron_ore: ['iron_ore'],
+  copper: ['copper'],
+  gold: ['gold'],
+  diamonds: ['diamond'],
+}
+
+/** `industrial=*` values per kind (mines and oil fields have their own statements). */
+const INDUSTRIAL: Partial<Record<SiteKind, string[]>> = {
+  refinery: ['refinery'],
+  steelworks: ['steelworks'],
+  paper_mill: ['paper_mill'],
+  printing_works: ['printing'],
+  food_plant: ['food_industry', 'slaughterhouse', 'dairy', 'brewery'],
+  sawmill: ['sawmill'],
+  factory: ['factory'],
+}
+
+/** `man_made=works` `product` values per kind. */
+const PRODUCTS: Partial<Record<SiteKind, string[]>> = {
+  refinery: ['oil', 'fuel', 'petroleum'],
+  steelworks: ['steel'],
+  paper_mill: ['paper'],
+  printing_works: ['printing', 'newspapers'],
+  food_plant: ['food', 'dairy', 'meat', 'beer'],
+}
+
+/**
+ * The statements (with `{bbox}`) for the sites of the kinds that `climate` has, but not forests,
+ * which come with the forests download; empty when there are none. The statements may match more
+ * than the kinds (a `resource` regex matches within values); `siteKind` sorts the answer.
+ */
+export function industryStatements(climate: Climate): string {
+  const kinds = climateSiteKinds(climate)
+  const want = (k: SiteKind) => kinds.includes(k)
+  const of = (table: Partial<Record<SiteKind, string[]>>) => kinds.flatMap((k) => table[k] ?? [])
+  const out: string[] = []
+  const resources = of(RESOURCES)
+  if (resources.length) {
+    for (const tag of MINES) out.push(`nwr${tag}["resource"~"${resources.join('|')}"]{bbox};`)
+  }
+  if (want('power_station')) {
+    out.push(
+      'nwr["power"="plant"]["plant:source"~"coal|lignite|gas|oil|diesel|nuclear|biomass|biogas|waste"]{bbox};',
+    )
+  }
+  if (want('oil_field')) {
+    out.push('nwr["man_made"="petroleum_well"]{bbox};')
+    out.push('nwr["industrial"~"^(wellsite|well_cluster)$"]{bbox};')
+  }
+  if (want('offshore_platform')) out.push('nwr["man_made"="offshore_platform"]{bbox};')
+  const industrial = of(INDUSTRIAL)
+  if (industrial.length) out.push(`nwr["industrial"~"^(${industrial.join('|')})$"]{bbox};`)
+  // Every works is a factory where the climate has one; otherwise only those of a wanted product.
+  const products = of(PRODUCTS)
+  if (want('factory')) out.push('nwr["man_made"="works"]{bbox};')
+  else if (products.length)
+    out.push(`nwr["man_made"="works"]["product"~"${products.join('|')}"]{bbox};`)
+  if (want('sawmill')) out.push('nwr["craft"="sawmill"]{bbox};')
+  if (want('farmland')) out.push('wr["landuse"~"^(farmland|farmyard)$"]{bbox};')
+  if (want('orchard') || want('rubber')) out.push('wr["landuse"~"^(orchard|plantation)$"]{bbox};')
+  if (want('water_works')) out.push('nwr["man_made"="water_works"]{bbox};')
+  return out.join('')
+}
+
+/**
+ * A piece's industrial sites for `climate`: areas with geometry (`body`, so relations keep their
+ * members) and points with their position; null for a climate without any.
+ */
+export function industriesQuery(piece: QueryBox, climate: Climate): string | null {
+  const statements = industryStatements(climate)
+  if (!statements) return null
+  return `[out:json][timeout:180];(${statements.replaceAll('{bbox}', bbox(piece))});out body geom;`
 }
 
 /** Town streets of `classes` (and their `_link` roads) in each of a batch of town boxes. */
@@ -230,6 +319,13 @@ export interface ScenarioSource {
     onAreas: (areas: OverpassAreaElement[]) => void,
     opts?: PieceProgress,
   ): Promise<void>
+  /** The box's industrial sites for `climate`, piece by piece; none for toyland. */
+  fetchIndustries(
+    pieces: readonly QueryBox[],
+    climate: Climate,
+    onElements: (elements: IndustryElement[]) => void,
+    opts?: PieceProgress,
+  ): Promise<void>
   /** Town streets of `classes` in the towns' boxes, `STREET_BOX_BATCH` boxes a request. */
   fetchStreets(
     boxes: readonly QueryBox[],
@@ -307,6 +403,7 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
         riverLines: 0,
         forests: 0,
         zones: 0,
+        industries: 0,
       }
       const per = countStatements(kinds).length
       if (!per) return counts
@@ -335,6 +432,7 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
           }
           if (kinds.forests) counts.forests += own.shift()!
           if (kinds.zones) counts.zones += own.shift()!
+          if (own.length) counts.industries += own.shift()!
         }
         onPiece?.(Math.min(at + COUNT_BATCH, pieces.length), pieces.length)
       }
@@ -359,6 +457,19 @@ export function createScenarioSource(opts: OverpassSourceOptions = {}): Scenario
           request(ZONE_SOURCE, signal),
         )
         onAreas(json.elements ?? [])
+        onPiece?.(p + 1, pieces.length)
+      }
+    },
+
+    async fetchIndustries(pieces, climate, onElements, { onPiece, signal } = {}) {
+      for (let p = 0; p < pieces.length; p++) {
+        const query = industriesQuery(pieces[p], climate)
+        if (!query) break
+        const json = await overpassJson<{ elements?: IndustryElement[]; remark?: string }>(
+          query,
+          request(INDUSTRY_SOURCE, signal),
+        )
+        onElements(json.elements ?? [])
         onPiece?.(p + 1, pieces.length)
       }
     },

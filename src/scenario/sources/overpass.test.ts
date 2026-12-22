@@ -7,6 +7,8 @@ import {
   createScenarioSource,
   scenarioPieces,
   forestsQuery,
+  industriesQuery,
+  industryStatements,
   scenarioCountQuery,
   roadsQuery,
   streetsQuery,
@@ -190,6 +192,59 @@ describe('desert and rainforest', () => {
   })
 })
 
+describe('industries', () => {
+  const piece = { south: 52, west: 5, north: 52.3, east: 5.5 }
+
+  it('asks for the kinds of the climate, with geometry', () => {
+    const temperate = industriesQuery(piece, 'temperate')!
+    expect(temperate).toMatch(/^\[out:json\]\[timeout:180\];\(.*\);out body geom;$/)
+    expect(temperate).toContain(
+      'nwr["landuse"="quarry"]["resource"~"coal|lignite|iron_ore"](52,5,52.3,5.5);',
+    )
+    expect(temperate).toContain('nwr["man_made"="offshore_platform"]')
+    expect(temperate).toContain('nwr["man_made"="works"](52,5,52.3,5.5);')
+    expect(temperate).toContain('wr["landuse"~"^(farmland|farmyard)$"]')
+    expect(temperate).not.toContain('orchard')
+    expect(temperate).not.toContain('water_works')
+    expect(temperate).not.toContain('forest')
+
+    const arctic = industryStatements('arctic')
+    expect(arctic).toContain('["resource"~"coal|lignite|gold"]')
+    expect(arctic).toContain(
+      'nwr["man_made"="works"]["product"~"oil|fuel|petroleum|paper|printing|newspapers|food|dairy|meat|beer"]',
+    )
+    expect(arctic).not.toContain('offshore')
+
+    const tropic = industryStatements('tropic')
+    expect(tropic).toContain('wr["landuse"~"^(orchard|plantation)$"]')
+    expect(tropic).toContain('nwr["man_made"="water_works"]')
+    expect(tropic).not.toContain('"power"')
+
+    expect(industriesQuery(piece, 'toyland')).toBeNull()
+  })
+
+  it('hands over each piece’s elements, and fetches nothing in toyland', async () => {
+    const well = { type: 'node', id: 1, lat: 52.1, lon: 5.2, tags: { man_made: 'petroleum_well' } }
+    const { deps, queries } = overpass(() => json({ elements: [well] }))
+    const source = createScenarioSource({ deps })
+    const onElements = vi.fn()
+    await source.fetchIndustries(scenarioPieces(grid), 'temperate', onElements)
+    expect(queries).toHaveLength(1)
+    expect(onElements).toHaveBeenCalledWith([well])
+    await source.fetchIndustries(scenarioPieces(grid), 'toyland', onElements)
+    expect(queries).toHaveLength(1)
+  })
+
+  it('counts them, and nothing in toyland', () => {
+    const q = scenarioCountQuery([piece], { industries: { climate: 'tropic' } })
+    expect(q).toMatch(/\);out count;$/)
+    expect(q).toContain('water_works')
+    expect(scenarioCountQuery([piece], { industries: { climate: 'toyland' } })).toBe(
+      '[out:json][timeout:180];',
+    )
+  })
+})
+
 describe('counting', () => {
   const pieces = [
     { south: 52, west: 5, north: 52.3, east: 5.5 },
@@ -232,6 +287,7 @@ describe('counting', () => {
       riverLines: 33,
       forests: 44,
       zones: 0,
+      industries: 0,
     })
     expect(queries).toHaveLength(1)
     expect(await source.count(pieces, {})).toEqual({
@@ -240,6 +296,7 @@ describe('counting', () => {
       riverLines: 0,
       forests: 0,
       zones: 0,
+      industries: 0,
     })
     expect(queries).toHaveLength(1)
   })

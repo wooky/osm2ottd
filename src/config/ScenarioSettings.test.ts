@@ -25,7 +25,7 @@ describe('ScenarioSettings', () => {
   it('summarises the enabled features', async () => {
     setup()
     await fireEvent.click(toggle())
-    expect(summary()).toHaveTextContent('Features: 3 of 4')
+    expect(summary()).toHaveTextContent('Features: 3 of 5')
   })
 
   it('sets the start year, 1950 by default, and puts back years OpenTTD cannot use', async () => {
@@ -113,10 +113,10 @@ describe('ScenarioSettings', () => {
     await fireEvent.click(toggle())
     await fireEvent.click(checkbox(/Forests/))
     expect(selection.features.forests.enabled).toBe(true)
-    expect(summary()).toHaveTextContent('Features: 4 of 4')
+    expect(summary()).toHaveTextContent('Features: 4 of 5')
     await fireEvent.click(checkbox(/Water/))
     expect(selection.features.water.enabled).toBe(false)
-    expect(summary()).toHaveTextContent('Features: 3 of 4')
+    expect(summary()).toHaveTextContent('Features: 3 of 5')
   })
 
   it('sets sub-options, and disables them while their feature is off', async () => {
@@ -136,7 +136,7 @@ describe('ScenarioSettings', () => {
     const features = FEATURES.map((f) => (f.id === 'water' ? { ...f, supported: false } : f))
     setup({ features })
     await fireEvent.click(toggle())
-    expect(summary()).toHaveTextContent('Features: 2 of 4')
+    expect(summary()).toHaveTextContent('Features: 2 of 5')
     const water = checkbox(/Water/)
     expect(water.disabled).toBe(true)
     expect(water.checked).toBe(false)
