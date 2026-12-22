@@ -1,0 +1,209 @@
+# Caching Plan
+
+This is the build order for what [spec.md](spec.md) describes: every Overpass download cut into fixed world cells and cached one cell at a time, elevation tiles in the same cache, and the sizes shown to the player. Each phase ends with tests. Checks in a real browser (IndexedDB quotas, persistent storage, the HTTP traffic of a second run) are listed under [Deferred](#deferred), as for the other plans.
+
+## Approach
+
+- **Same output whatever is cached.** From Phase 4 on, a test generates each output with an empty cache, then again with a cache filled by other boxes, sizes and levels, and compares the files byte for byte. Moving from today's pieces to cells changes the outputs once (clipping to the box, all water areas, every climate's industries). Those changes are made on purpose, phase by phase, and the tests' expected values are updated with a note on why.
+- **One download at a time.** The cell path is built next to today's piece path. Each phase moves some downloads over and removes the piece code it replaces. So every phase leaves the app working.
+- **Keep stages pure.** Cell math, coverage, batching and answer splitting are plain functions tested without the network. Only the store touches IndexedDB, which the tests fake with `fake-indexeddb` (already a dev dependency). Only the request functions touch Overpass.
+- **One store for everything.** The Overpass cells, the counts, elevation tiles and the few text-keyed queries all go through one `DownloadCache` interface. Its IndexedDB form is used in the browser, a disk form in the dev scripts, and a memory form in tests.
+- **Tuning constants in one place:** `CELL_BOX_SHARE`, the coarsest levels, `CELL_BATCH`, `BATCH_MEGABYTES`, `CACHE_QUOTA_SHARE` and `BYTES_PER_TERRARIUM_TILE` go in `src/cache/tuning.ts`.
+
+## Stack
+
+No new dependencies. Suggested changes:
+
+```
+src/
+  cache/
+    cells.ts            the grid: levels, names, parents and children, the cells covering an area
+    clip.ts             whether an element is in the area: points, bounding boxes, building rows
+    store.ts            DownloadCache: IndexedDB store (entries, index), expiry, LRU, quota
+    coverage.ts         which needed cells the cache covers, and which to download
+    cellFetch.ts        batched cell requests, split at `out count`, checked, stored
+    downloads.ts        each download's kind name (with version), query per cell and coarsest level
+    tuning.ts           the constants above
+  heightmap/sources/
+    overpass.ts         overpassText keeps text-keyed queries; coastlines move to cells
+    overpassCache.ts    removed; its users take DownloadCache
+    terrarium.ts        tiles read from and stored in the cache
+  towns/sources/overpass.ts     places, buildings, land use on cells
+  scenario/sources/overpass.ts  roads and street layers, water, forests, zones, industries on cells
+  scenario/size.ts, towns/…     estimates split into to-download and cached
+  generate/
+    GeneratePanel.svelte  sizes in the question, the progress and the result
+  config/
+    GenerateButton.svelte the cache line with Clear and Keep
+  dev/
+    sampleData.ts       the disk DownloadCache under the new keys
+```
+
+## Phases
+
+### 1. Cells
+
+- `cells.ts`:
+  - `Cell { level, i, j }`, with `cellBounds`, `cellName` (`52,5/0312`), `parseCellName`, `parent`, `children`;
+  - `cellLevel(box, coarsest)`: the spec's rule, with `CELL_BOX_SHARE` and the level 6 floor;
+  - `cellsCovering(bounds, level)`: wraps longitudes to [-180, 180), splits at the antimeridian as `splitBounds` does, clamps latitude to ±85.05, and lists cells in name order.
+- `clip.ts`:
+  - `pointIn(area, lat, lon)`;
+  - `boundsMeet(area, element)` from an element's geometry (a way's points; a relation's members' points);
+  - `rowInCell(cell, lat, lon)`, half-open on the north and east edges.
+- Tests:
+  - names and their prefixes;
+  - a cell's four children tile it exactly;
+  - every point is in exactly one cell of each level, including on edges and at ±180°;
+  - the level for small, medium and large boxes and at the coarsest limits;
+  - a box across the antimeridian;
+  - the clip rules on hand-made elements.
+
+**Done when** the tests pass.
+
+### 2. The store
+
+- `store.ts`:
+  - `DownloadCache` with `get(key)`, `put(key, kind, body)`, `delete`, `sizeOf(keys)` and `range(prefix)` (index rows only), plus `usage()` and `clear()`.
+  - `createIndexedDbStore` on the database `osm2ottd-cache`, with the `entries` and `index` stores, `fetched` and `used` times, and the 7-day expiry. Expired entries are deleted when seen.
+  - Eviction, least recently used first: it runs when `navigator.storage.estimate()` shows usage over `CACHE_QUOTA_SHARE` of the quota, and again once after a quota error on put. Keys the current run has read or pinned are never evicted.
+  - The old `osm2ottd-overpass` database is deleted on first open.
+  - `createMemoryStore` for tests.
+- Every store failure is swallowed, as in `overpassCache.ts`, and the run goes on uncached.
+- `overpassText` takes a `DownloadCache` and keys its answers `query:<text>`. `overpassCache.ts` and its tests are removed. The disk cache in `sampleData.ts` implements `DownloadCache` (one file per key, no expiry).
+- Tests (fake IndexedDB):
+  - put/get of text and Blob bodies;
+  - expiry;
+  - LRU order after reads;
+  - eviction under a faked `estimate()`;
+  - pinned keys are kept;
+  - a put that fails for quota evicts and retries once;
+  - `range` finds the descendants of a cell name and nothing else;
+  - the old database is deleted;
+  - everything still works when `indexedDB` is missing.
+
+**Done when** the tests pass, and every existing Overpass test passes on the new store.
+
+### 3. Cell requests and coverage
+
+- `coverage.ts`: `cover(store, kind, cells)` gives, for the needed cells, the entries that cover them (the cell itself, an ancestor, or its children recursively) and the cells to download. A partly covered cell splits into its uncovered children, down to the finest level with an entry inside it. It reads only the index.
+- `downloads.ts`: a `CellDownload` per download, with its kind name and version, `query(cellBounds)` (the statements and output, without the header), `format` (`json` or `csv`) and coarsest level. In this phase only the shape exists; the downloads come in Phases 4–6.
+- `cellFetch.ts`:
+  - `cellBatches(cells, estimates)`: batches of up to `CELL_BATCH` cells and `BATCH_MEGABYTES`, in name order;
+  - `batchQuery(download, cells)`: one header, then each cell's statements, output and `out count`;
+  - `splitAnswer(format, text)`: per-cell texts, split at the `count` elements in JSON or at the `::count` rows in CSV;
+  - `fetchCells(download, cells, store, opts)`: requests the batches through `overpassText`, checks every cell's element count against its total (a mismatch fails the batch, and the next server is tried as now), stores each cell, and hands each cell's text to a callback in cell order;
+  - covered entries are read and handed on the same way, so a consumer can't tell cached from downloaded.
+- **The CSV check:** a small dev script, `npm run cellcheck`, asks a live server for two building cells in one CSV request and prints how the count rows look. If CSV can't be split, `CELL_BATCH` is 1 for CSV downloads, and the spec says so.
+- Tests:
+  - coverage by the cell itself, by a parent, by children, and partly (only the gaps are downloaded);
+  - batches stay under both limits;
+  - splitting JSON and CSV answers, including an empty cell;
+  - a cell with a short answer fails its batch;
+  - a second fetch of the same cells makes no request;
+  - fetching after a failed batch asks only for the cells that never arrived.
+
+**Done when** the tests pass and `npm run cellcheck` has been run once (its outcome written in this plan).
+
+### 4. Town downloads on cells
+
+- Places, buildings and land use become `CellDownload`s:
+  - places always include villages, and the run drops them when not wanted;
+  - buildings are CSV with the `::count` column;
+  - a building cell over `MAX_PIECE_BUILDINGS` is replaced by its four children, using the counts, down to level 7.
+- **Counts on cells.** The survey counts only the cells not covered, `COUNT_BATCH` cells a request, and stores each cell's counts under `count:<kind>:<cell>`. A run that is fully covered makes no request.
+- The town pipeline clips with `clip.ts`: places by their centre in the box; buildings by their centre in the box and in their row's cell; land use by its bounds. `townPieces`, `quarters`, `INCOMPLETE_SHARE` and the piece survey go.
+- The coastline download moves to cells too (1° coarsest, the padded box), keeping `nearestQuery` as a text-keyed query.
+- Tests:
+  - the town JSON and heightmap pipelines with fake sources give the same file from an empty cache and from caches filled by other boxes and levels;
+  - a second run of the same box asks for nothing;
+  - a nudged box asks only for the new column of cells;
+  - a dense cell is fetched as quarters.
+
+**Done when** the tests pass. The town JSON's expected outputs are updated where clipping changed them.
+
+### 5. Scenario downloads on cells
+
+- **Road layers:** four `CellDownload`s, one per class group. Main roads take the first layer, and the second with secondary roads. Streets take the layers `streetClasses` gives, less those the main roads have, on cells of at most 1/16° that touch a town's street box (`streetBoxes`). `streetsQuery` and `STREET_BOX_BATCH` go.
+- **Water:** river lines and every water area with `out body geom`, in one download. `atLeastATile`, `waterAreasQuery`, `WATER_AREA_BATCH` and `largeWaterShare` go. Small areas reach the collector, which already rasterizes or skips by size.
+- **Forests**, as now, on cells.
+- **Desert and rainforest areas** are downloaded for every scenario. The zones are written only in sub-tropical, as now.
+- **Industries:** `industryStatements` for every climate's kinds together. `IndustryCollector` already drops kinds the climate doesn't have.
+- **Order:** audit each collector (`RoadCollector`, `WaterCollector`, `ForestCollector`, `ZoneCollector`, `IndustryCollector`, and the town pipeline's tallies) for results that depend on arrival order. Sort where needed. A test feeds each one its elements in reverse and shuffled order.
+- **Mixed ages:** when two cells hold different copies of one element, the first copy in name order is kept.
+- Tests:
+  - the byte-for-byte test of Phase 4 for scenarios, with every feature on;
+  - changing only the climate, start year, rotation or snow coverage asks for nothing;
+  - a finer map size asks only for the extra street layers;
+  - turning a feature on asks only for that feature's cells.
+
+**Done when** the tests pass. The scenario's expected outputs are updated where the wider downloads changed them.
+
+### 6. Elevation in the cache
+
+- `terrarium.ts` reads each tile from the store under `terrarium:z/x/y`. It fetches only the missing tiles (`TERRARIUM_CONCURRENCY` at a time) and stores their PNG bytes as they arrive.
+- The heightmap, town and scenario pipelines share it.
+- The dev scripts keep their URL cache for tiles, or move them onto the disk store.
+- Tests:
+  - a second run fetches no tiles;
+  - a moved box fetches only the new tiles;
+  - a tile is decoded the same from the cache as from the network;
+  - an expired tile is fetched again.
+
+**Done when** the tests pass.
+
+### 7. Sizes and the cache menu
+
+- **Estimates.** `CoastlineEstimate`, `TownEstimate` and `ScenarioEstimate` gain, per download, `cachedMegabytes` (exact, from the index) next to the estimate of what is to download. Elevation joins them with `BYTES_PER_TERRARIUM_TILE`. `needsConfirmation` looks only at what is to download.
+- **Progress.** The pipelines report bytes: requests done of all, MB downloaded of the estimate, and MB read from the cache. `ScenarioStage` and the town stages show "from the cache" for a download that is fully covered.
+- **`GeneratePanel.svelte`:**
+  - the question's rows: "Buildings: about 85 MB (120 MB cached)";
+  - its total: "About 140 MB to download, 310 MB from the cache";
+  - the progress line, and the result line "Downloaded 140 MB, 310 MB from the cache".
+- **`GenerateButton.svelte`:** the menu ends with "Cached downloads: N MB", read from the store when the menu opens.
+  - **Clear** calls `clear()`, and is disabled during a run.
+  - **Keep** calls `navigator.storage.persist()` and shows "Kept" once granted. It is hidden without `persist()`.
+- Tests:
+  - estimates with a partly filled memory store;
+  - the question is skipped when the cached part is large and the rest is small;
+  - the panel's lines;
+  - Clear empties the store and is disabled while running;
+  - Keep's states with `persist` stubbed.
+
+**Done when** the tests pass.
+
+### 8. Samples and tuning
+
+- `npm run samples` and `npm run scenarios` run on the disk store. `npm run cachecheck`, a new dev script, runs every sample region through these scenarios and writes a table to the report:
+  - the first run;
+  - the same box again;
+  - nudged by a tenth of its width, east and south;
+  - grown and shrunk by a fifth;
+  - the next map size;
+  - another climate.
+
+  Each row gives the MB downloaded, the MB read from the cache, the requests made and the time.
+- Today's piece downloads are measured on the same boxes (from the existing disk cache) to give:
+  - the extra cost of all water areas;
+  - the extra cost of zones in every climate;
+  - the extra cost of every climate's industries;
+  - the extra cost of the overhang.
+- Tune `CELL_BOX_SHARE`, the coarsest levels, the street cell size, `CELL_BATCH` and `BATCH_MEGABYTES`, and remeasure the bytes-per-element constants for whole cells.
+- Settle the spec's open questions on the report, and update the spec, this plan and CLAUDE.md with what was built.
+
+**Done when** `npm run cachecheck` passes for every region, and the report shows that a second run downloads nothing and a nudge downloads roughly the share the box moved.
+
+## Deferred
+
+Checks that need a real browser, to do by hand:
+
+- The IndexedDB quota and `estimate()` in Chrome, Firefox and Safari. Whether 80% is safe.
+- `persist()`: Firefox's prompt, and Chrome's silent grant or refusal.
+- A private window with storage refused: the run still works.
+- The network panel on a second run: no Overpass requests and no tile requests.
+- Clearing the cache during an idle moment, and the size shown after.
+
+## Open questions that affect this plan
+
+- **CSV separators** (Phase 3): whether buildings can be batched or go one cell per request.
+- **Cell sizes and the cost of not narrowing** (Phase 8): whether the overhang, all water areas, zones in every climate and every climate's industries cost little enough. If one costs too much, the spec's choice for it is revisited, for example a size floor for water areas.
